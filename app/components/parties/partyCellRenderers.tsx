@@ -50,7 +50,7 @@ export function getPartyCellRenderers(
     name: (row: PartyRecord) => (
       <Link
         href={`/${slug}/${basePath}/${row.id}/edit`}
-        className="font-medium text-blue-600 dark:text-blue-400 hover:underline"
+        className="font-medium text-emerald-800 dark:text-emerald-400 hover:underline"
       >
         {row.name}
       </Link>
@@ -92,9 +92,9 @@ export function getPartyCellRenderers(
 
     status: (row: PartyRecord) => (
       <span
-        className={`px-2.5 py-0.5 rounded-full text-xs font-medium inline-block capitalize ${
+        className={`px-2 py-0.5 rounded-md text-xs font-semibold inline-block capitalize ${
           row.status?.toLowerCase() === "active"
-            ? "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300"
+            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400"
             : "bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-400"
         }`}
       >

@@ -2,20 +2,36 @@
 
 "use client";
 
-import { useMemo, useCallback } from "react";
+import { useMemo, useCallback, useState } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Icon } from "@iconify/react";
+
 import { DataTable } from "@/app/components/DataTable/DataTable";
 import { ColumnConfig, FetchParams, FetchResponse } from "@/types/table";
 import { getPartyCellRenderers, PartyRecord } from "./partyCellRenderers";
 import Breadcrumbs from "../layout/shared/breadcrumb/BreadcrumbComp";
+import PartyDashboard, {
+  PeriodSelect,
+  type PeriodKey,
+} from "./dashboard/PartyDashboard";
+
+type RoleFlag = "is_crm_lead" | "is_srm_vendor" | "is_customer" | "is_supplier";
 
 type Props = {
   slug?: string;
   title: string;
   moduleKey?: string;
-  roleFlag: "is_crm_lead" | "is_srm_vendor" | "is_customer" | "is_supplier";
+  roleFlag: RoleFlag;
   basePath: string;
+};
+
+/** Singular label for the "New …" button. */
+const NEW_LABEL: Record<RoleFlag, string> = {
+  is_customer: "New Customer",
+  is_supplier: "New Supplier",
+  is_crm_lead: "New Lead",
+  is_srm_vendor: "New Vendor",
 };
 
 export default function PartyList({
@@ -25,6 +41,25 @@ export default function PartyList({
   roleFlag,
   basePath,
 }: Props) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  /* ?view=list shows the full-page listing; otherwise the dashboard */
+  const view = searchParams.get("view") === "list" ? "list" : "dashboard";
+  const [period, setPeriod] = useState<PeriodKey>("this_year");
+
+  const changeView = useCallback(
+    (next: "list" | "dashboard") => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (next === "list") params.set("view", "list");
+      else params.delete("view");
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+
   // 1. Memoize renderers dictionary based on navigation/role props
   const cellRenderers = useMemo(() => {
     return getPartyCellRenderers(slug, roleFlag, basePath);
@@ -77,45 +112,98 @@ export default function PartyList({
     [],
   );
 
+  const isList = view === "list";
+
+  const outlineButton =
+    "flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-800 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
+
   return (
-    <div className="space-y-4">
-      <Breadcrumbs
-        items={[
-          {
-            label: `${title}`,
-          },
-        ]}
-      />
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-50 dark:bg-slate-800/80 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
-          <p className="text-xs text-slate-500">
-            {title == "Prospects"?'Leads being consider for sales.':'Manage directory records and system visibility configurations.'}
-            
-          </p>
+          <Breadcrumbs
+            items={
+              isList
+                ? [
+                    { label: title, href: pathname },
+                    { label: "List" },
+                  ]
+                : [{ label: title }]
+            }
+          />
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
+            {isList ? `${title} List` : `${title} Dashboard`}
+          </h1>
         </div>
 
-        <Button
-          asChild
-          size="sm"
-          className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold shadow-sm gap-1.5"
-        >
-          <Link href={`/${slug}/${basePath}/new`}>+ Create</Link>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isList ? (
+            <>
+              <button
+                type="button"
+                onClick={() => changeView("dashboard")}
+                className={outlineButton}
+                title="Back to the dashboard"
+              >
+                <Icon icon="tabler:layout-dashboard" className="h-4.5 w-4.5 text-emerald-700" />
+                Dashboard
+              </button>
+              <button
+                type="button"
+                onClick={() => changeView("dashboard")}
+                className={outlineButton}
+                title="Close the list"
+              >
+                <Icon icon="tabler:x" className="h-4.5 w-4.5" />
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              <PeriodSelect value={period} onChange={setPeriod} />
+              <button
+                type="button"
+                onClick={() => changeView("list")}
+                className={outlineButton}
+                title={`Show all ${title.toLowerCase()}`}
+              >
+                <Icon icon="tabler:list-details" className="h-4.5 w-4.5 text-emerald-700" />
+                {title} List
+              </button>
+            </>
+          )}
+
+          <Link
+            href={`/${slug}/${basePath}/new`}
+            className="flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900"
+          >
+            <Icon icon="tabler:plus" className="h-4.5 w-4.5" />
+            {NEW_LABEL[roleFlag]}
+          </Link>
+        </div>
       </div>
 
-      {/* Main Data Table */}
-      <div className="rounded-xl border dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-        <DataTable<PartyRecord>
-          moduleKey={moduleKey}
-          fetchApi={fetchParties}
-          columnsConfigApi={columnsConfigApi}
-          renderRowCell={renderRowCell}
-          enableRowSelection={true}
-          rowKey="id"
+      {isList ? (
+        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
+          <DataTable<PartyRecord>
+            moduleKey={moduleKey}
+            fetchApi={fetchParties}
+            columnsConfigApi={columnsConfigApi}
+            renderRowCell={renderRowCell}
+            enableRowSelection={true}
+            rowKey="id"
+          />
+        </div>
+      ) : (
+        <PartyDashboard
+          slug={slug}
+          basePath={basePath}
+          roleFlag={roleFlag}
+          period={period}
+          onViewAll={() => changeView("list")}
         />
-      </div>
+      )}
     </div>
   );
 }
