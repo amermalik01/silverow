@@ -25,14 +25,26 @@ const cardClass =
 const inputClass =
   "w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-black outline-none transition-colors placeholder:text-slate-400 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100/80 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:disabled:border-slate-800 dark:disabled:bg-slate-900/70";
 const rowClass = "grid grid-cols-12 items-center gap-x-3 gap-y-1 max-w-[560px]";
-const labelClass = "col-span-4 text-sm font-medium text-black dark:text-slate-400";
+const labelClass =
+  "col-span-4 text-sm font-medium text-black dark:text-slate-400";
 const fieldClass = "col-span-8 min-w-0";
 
-function SectionTitle({ icon, title, extra }: { icon: string; title: string; extra?: React.ReactNode }) {
+function SectionTitle({
+  icon,
+  title,
+  extra,
+}: {
+  icon: string;
+  title: string;
+  extra?: React.ReactNode;
+}) {
   return (
     <div className="mb-3.5 flex items-center justify-between gap-2">
       <div className="flex items-center gap-2 text-sm font-semibold text-black dark:text-slate-100">
-        <Icon icon={icon} className="text-2xl text-emerald-800 dark:text-emerald-400" />
+        <Icon
+          icon={icon}
+          className="text-2xl text-emerald-800 dark:text-emerald-400"
+        />
         {title}
       </div>
       {extra}
@@ -40,7 +52,10 @@ function SectionTitle({ icon, title, extra }: { icon: string; title: string; ext
   );
 }
 
-export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProps) {
+export default function GeneralTab({
+  initialProfile,
+  onUpdated,
+}: GeneralTabProps) {
   const [profile, setProfile] = useState<CompanyProfile | null>(initialProfile);
   const [loading, setLoading] = useState(!initialProfile);
   const [saving, setSaving] = useState(false);
@@ -61,11 +76,15 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
     }
   }, [initialProfile]);
 
-  const update = <K extends keyof CompanyProfile>(key: K, value: CompanyProfile[K]) =>
-    setProfile((prev) => (prev ? { ...prev, [key]: value } : prev));
+  const update = <K extends keyof CompanyProfile>(
+    key: K,
+    value: CompanyProfile[K],
+  ) => setProfile((prev) => (prev ? { ...prev, [key]: value } : prev));
 
   const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
+    e: React.ChangeEvent<
+      HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+    >,
   ) => update(e.target.name as keyof CompanyProfile, e.target.value as never);
 
   const handleSave = async (e?: React.FormEvent) => {
@@ -83,10 +102,15 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
       const res = await fetch("/api/setup/general/company", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(profile),
+        // body: JSON.stringify(profile),
+        body: JSON.stringify({
+          ...profile,
+          web_address: normalizeWebsite(profile.web_address || ""),
+        }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Could not save company configuration.");
+      if (!res.ok)
+        throw new Error(body.error || "Could not save company configuration.");
 
       toast.success("Company settings updated successfully.");
       notifyCompanyBrandingChanged({ name: profile.name.trim() });
@@ -106,17 +130,29 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
   const removeLogo = async () => {
     setRemovingLogo(true);
     try {
-      const res = await fetch("/api/setup/general/company/logo", { method: "DELETE" });
+      const res = await fetch("/api/setup/general/company/logo", {
+        method: "DELETE",
+      });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Failed to remove the logo.");
       update("logo_url", undefined);
       notifyCompanyBrandingChanged({ logo_url: null });
       toast.success("Company logo removed.");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to remove the logo.");
+      toast.error(
+        err instanceof Error ? err.message : "Failed to remove the logo.",
+      );
     } finally {
       setRemovingLogo(false);
     }
+  };
+
+  const normalizeWebsite = (website: string) => {
+    const trimmed = website.trim();
+
+    if (!trimmed) return "";
+
+    return trimmed.includes("://") ? trimmed : `https://${trimmed}`;
   };
 
   if (loading) {
@@ -139,7 +175,12 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
           These details appear on printed documents and in the app header.
         </p>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={handleReset} disabled={saving} className={outlineButton}>
+          <button
+            type="button"
+            onClick={handleReset}
+            disabled={saving}
+            className={outlineButton}
+          >
             <Icon icon="tabler:arrow-back-up" className="h-4 w-4" />
             Reset
           </button>
@@ -148,7 +189,10 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
             disabled={saving}
             className="flex h-9 items-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-60"
           >
-            <Icon icon={saving ? "svg-spinners:180-ring-with-bg" : "lucide:save"} className="h-4 w-4" />
+            <Icon
+              icon={saving ? "svg-spinners:180-ring-with-bg" : "lucide:save"}
+              className="h-4 w-4"
+            />
             {saving ? "Saving..." : "Save Changes"}
           </button>
         </div>
@@ -175,36 +219,71 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
                   }}
                   className={`${inputClass} ${nameError ? "border-red-500 focus:border-red-500 focus:ring-red-500" : ""}`}
                 />
-                {nameError && <p className="mt-0.5 text-[11px] text-red-500">{nameError}</p>}
+                {nameError && (
+                  <p className="mt-0.5 text-[11px] text-red-500">{nameError}</p>
+                )}
               </div>
             </div>
 
             <div className={rowClass}>
               <label className={labelClass}>Address Line 1</label>
               <div className={fieldClass}>
-                <input type="text" name="address_line1" value={profile?.address_line1 || ""} onChange={handleChange} className={inputClass} />
+                <input
+                  type="text"
+                  name="address_line1"
+                  value={profile?.address_line1 || ""}
+                  onChange={handleChange}
+                  className={inputClass}
+                />
               </div>
             </div>
 
             <div className={rowClass}>
               <label className={labelClass}>Address Line 2</label>
               <div className={fieldClass}>
-                <input type="text" name="address_line2" value={profile?.address_line2 || ""} onChange={handleChange} className={inputClass} />
+                <input
+                  type="text"
+                  name="address_line2"
+                  value={profile?.address_line2 || ""}
+                  onChange={handleChange}
+                  className={inputClass}
+                />
               </div>
             </div>
 
             <div className={rowClass}>
               <label className={labelClass}>City / County</label>
               <div className={`${fieldClass} grid grid-cols-2 gap-2`}>
-                <input type="text" name="city" placeholder="City / Town" value={profile?.city || ""} onChange={handleChange} className={inputClass} />
-                <input type="text" name="county" placeholder="County" value={profile?.county || ""} onChange={handleChange} className={inputClass} />
+                <input
+                  type="text"
+                  name="city"
+                  placeholder="City / Town"
+                  value={profile?.city || ""}
+                  onChange={handleChange}
+                  className={inputClass}
+                />
+                <input
+                  type="text"
+                  name="county"
+                  placeholder="County"
+                  value={profile?.county || ""}
+                  onChange={handleChange}
+                  className={inputClass}
+                />
               </div>
             </div>
 
             <div className={rowClass}>
               <label className={labelClass}>Postcode / Country</label>
               <div className={`${fieldClass} grid grid-cols-2 gap-2`}>
-                <input type="text" name="postal_code" placeholder="Postcode" value={profile?.postal_code || ""} onChange={handleChange} className={`${inputClass} uppercase`} />
+                <input
+                  type="text"
+                  name="postal_code"
+                  placeholder="Postcode"
+                  value={profile?.postal_code || ""}
+                  onChange={handleChange}
+                  className={`${inputClass} uppercase`}
+                />
                 <MasterDropdown
                   type="Country"
                   value={profile?.country_code || "GB"}
@@ -219,26 +298,52 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
             <div className={rowClass}>
               <label className={labelClass}>Telephone</label>
               <div className={fieldClass}>
-                <input type="tel" name="telephone" value={profile?.telephone || ""} onChange={handleChange} className={inputClass} />
+                <input
+                  type="tel"
+                  name="telephone"
+                  value={profile?.telephone || ""}
+                  onChange={handleChange}
+                  className={inputClass}
+                />
               </div>
             </div>
 
             <div className={rowClass}>
               <label className={labelClass}>Fax</label>
               <div className={fieldClass}>
-                <input type="text" name="fax" value={profile?.fax || ""} onChange={handleChange} className={inputClass} />
+                <input
+                  type="text"
+                  name="fax"
+                  value={profile?.fax || ""}
+                  onChange={handleChange}
+                  className={inputClass}
+                />
               </div>
             </div>
 
             <div className={rowClass}>
               <label className={labelClass}>Web Address</label>
               <div className={fieldClass}>
-                <input type="text" name="web_address" placeholder="www.example.com" value={profile?.web_address || ""} onChange={handleChange} className={inputClass} />
+                <input
+                  type="text"
+                  name="web_address"
+                  value={profile?.web_address || ""}
+                  onChange={handleChange}
+                  onBlur={(e) =>
+                    update("web_address", normalizeWebsite(e.target.value))
+                  }
+                  className={`${inputClass} text-emerald-800 underline dark:text-emerald-400`}
+                  placeholder="https://example.com"
+                />
+
+                {/* <input type="text" name="web_address" placeholder="www.example.com" value={profile?.web_address || ""} onChange={handleChange} className={inputClass} /> */}
               </div>
             </div>
 
             <div className={`${rowClass} items-start`}>
-              <label className={`${labelClass} pt-1.5`}>Additional Printable Info</label>
+              <label className={`${labelClass} pt-1.5`}>
+                Additional Printable Info
+              </label>
               <div className={fieldClass}>
                 <textarea
                   rows={3}
@@ -267,7 +372,14 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
                     disabled={removingLogo || uploading}
                     className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:hover:bg-red-950/40"
                   >
-                    <Icon icon={removingLogo ? "svg-spinners:180-ring-with-bg" : "tabler:trash"} className="h-4 w-4" />
+                    <Icon
+                      icon={
+                        removingLogo
+                          ? "svg-spinners:180-ring-with-bg"
+                          : "tabler:trash"
+                      }
+                      className="h-4 w-4"
+                    />
                     Remove
                   </button>
                 ) : null
@@ -280,7 +392,11 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
                 <div className="flex h-36 items-center justify-center rounded-xl border border-slate-200 bg-[linear-gradient(45deg,#f8fafc_25%,transparent_25%),linear-gradient(-45deg,#f8fafc_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#f8fafc_75%),linear-gradient(-45deg,transparent_75%,#f8fafc_75%)] bg-[length:16px_16px] bg-[position:0_0,0_8px,8px_-8px,-8px_0] p-3 dark:border-slate-700 dark:bg-slate-900">
                   {profile?.logo_url ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={profile.logo_url} alt="Company logo" className="max-h-full max-w-full object-contain" />
+                    <img
+                      src={profile.logo_url}
+                      alt="Company logo"
+                      className="max-h-full max-w-full object-contain"
+                    />
                   ) : (
                     <div className="text-center">
                       <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-800 text-base font-bold text-white">
@@ -291,11 +407,15 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
                           .map((p) => p.charAt(0).toUpperCase())
                           .join("")}
                       </span>
-                      <p className="mt-2 text-[11px] text-slate-500">No logo — the name is shown</p>
+                      <p className="mt-2 text-[11px] text-slate-500">
+                        No logo — the name is shown
+                      </p>
                     </div>
                   )}
                 </div>
-                <p className="mt-1.5 text-center text-[11px] text-slate-500">Header preview</p>
+                <p className="mt-1.5 text-center text-[11px] text-slate-500">
+                  Header preview
+                </p>
               </div>
 
               {/* Upload */}
@@ -309,7 +429,8 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
                       setUploading(false);
                       const file = res?.[0];
                       const url =
-                        (file?.serverData as { fileUrl?: string } | undefined)?.fileUrl ||
+                        (file?.serverData as { fileUrl?: string } | undefined)
+                          ?.fileUrl ||
                         file?.ufsUrl ||
                         file?.url;
                       if (url) {
@@ -324,27 +445,45 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
                     }}
                     appearance={{
                       container: "w-full border-0 bg-transparent p-0 gap-1.5",
-                      label: "text-sm font-bold text-black dark:text-slate-100 cursor-pointer",
-                      allowedContent: "text-[11px] text-slate-600 dark:text-slate-400",
+                      label:
+                        "text-sm font-bold text-black dark:text-slate-100 cursor-pointer",
+                      allowedContent:
+                        "text-[11px] text-slate-600 dark:text-slate-400",
                       button: `h-9 px-4 rounded-lg text-sm font-semibold text-white ${
-                        uploading ? "bg-slate-400 cursor-not-allowed" : "bg-emerald-700 hover:bg-emerald-800"
+                        uploading
+                          ? "bg-slate-400 cursor-not-allowed"
+                          : "bg-emerald-700 hover:bg-emerald-800"
                       }`,
                     }}
                     content={{
                       uploadIcon: (
                         <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-200/70 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400">
-                          <Icon icon="tabler:cloud-upload" className="text-xl" />
+                          <Icon
+                            icon="tabler:cloud-upload"
+                            className="text-xl"
+                          />
                         </div>
                       ),
-                      label: uploading ? "Uploading..." : profile?.logo_url ? "Replace logo" : "Upload logo",
+                      label: uploading
+                        ? "Uploading..."
+                        : profile?.logo_url
+                          ? "Replace logo"
+                          : "Upload logo",
                       allowedContent: "PNG, JPG, WEBP or SVG • max 2 MB",
-                      button: uploading ? "Uploading..." : profile?.logo_url ? "Replace" : "Upload",
+                      button: uploading
+                        ? "Uploading..."
+                        : profile?.logo_url
+                          ? "Replace"
+                          : "Upload",
                     }}
                   />
                 </div>
                 <ul className="mt-2 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                   <li>• Saved straight away — no need to press Save.</li>
-                  <li>• Best results: a wide logo on a transparent background, about 300 × 100 px.</li>
+                  <li>
+                    • Best results: a wide logo on a transparent background,
+                    about 300 × 100 px.
+                  </li>
                 </ul>
               </div>
             </div>
@@ -376,7 +515,9 @@ export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProp
                     onChange={() => {}}
                     className={`${inputClass} tabular-nums`}
                   />
-                  <p className="mt-0.5 text-[11px] text-slate-500">Set by your subscription plan.</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Set by your subscription plan.
+                  </p>
                 </div>
               </div>
             </div>

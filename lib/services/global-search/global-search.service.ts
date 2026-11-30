@@ -87,7 +87,7 @@ export class GlobalSearchService {
       journalsResult,
     ] = await Promise.all([
       // ---------------------------------------------------------
-      // Parties: CRM leads, SRM vendors, customers and suppliers
+      // Parties: CRM leads, SRM, customers and suppliers
       // ---------------------------------------------------------
       pool.query<GlobalSearchRow>(
         `

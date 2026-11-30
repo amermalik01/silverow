@@ -7,22 +7,10 @@ export default async function SRMPage({ params }: { params: Promise<{ slug: stri
   return (
     <PartyList
       slug={slug}
-      title="SRM Vendors"
+      title="SRM"
       moduleKey="srm_vendors"
       roleFlag="is_srm_vendor"
       basePath="purchases/srm"
     />
   );
 }
-
-/* export default function SRMPage() {
-  return (
-    <div>
-      <PartyList
-        title="SRM Vendors"
-        roleFlag="is_srm_vendor"
-        basePath="./srm"
-      />
-    </div>
-  );
-} */
