@@ -88,6 +88,11 @@ type Props = {
   priceOffers: ItemPriceOfferDraft[];
   setPriceOffers: React.Dispatch<React.SetStateAction<ItemPriceOfferDraft[]>>;
   onRequestEdit?: () => void;
+  /**
+   * Which offers to show: "sales" (customer offers, for the Sales tab),
+   * "purchase" (supplier offers, for the Purchase tab) or "all" (both).
+   */
+  section?: "all" | "sales" | "purchase";
 };
 
 function parseStoredDate(value?: string): Date | undefined {
@@ -113,7 +118,10 @@ export default function PriceOffersTab({
   priceOffers = [],
   setPriceOffers,
   onRequestEdit,
+  section = "all",
 }: Props) {
+  const showSales = section !== "purchase";
+  const showPurchase = section !== "sales";
   const [activeTierOfferIdx, setActiveTierOfferIdx] = useState<number | null>(
     null,
   );
@@ -595,6 +603,7 @@ export default function PriceOffersTab({
   return (
     <div className="space-y-4 text-sm">
       {/* ================= 1. CUSTOMER PRICE OFFERS (SALES) ================= */}
+      {showSales && (
       <section className="rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#11161D] shadow-2xs overflow-hidden">
         <div className="flex flex-wrap justify-between items-center gap-2 px-4 py-3 border-b border-slate-200/80 dark:border-slate-800">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-black dark:text-slate-100">
@@ -799,8 +808,10 @@ export default function PriceOffersTab({
           </table>
         </div>
       </section>
+      )}
 
       {/* ================= 2. SUPPLIER PRICE OFFERS (PURCHASE) ================= */}
+      {showPurchase && (
       <section className="rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#11161D] shadow-2xs overflow-hidden">
         <div className="flex flex-wrap justify-between items-center gap-2 px-4 py-3 border-b border-slate-200/80 dark:border-slate-800">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-black dark:text-slate-100">
@@ -1032,9 +1043,14 @@ export default function PriceOffersTab({
           </table>
         </div>
       </section>
+      )}
 
       {/* ================= 3. VOLUME DISCOUNT TIERS DRAWER/SECTION ================= */}
-      {activeTierOfferIdx !== null && validList[activeTierOfferIdx] && (
+      {activeTierOfferIdx !== null &&
+        validList[activeTierOfferIdx] &&
+        (validList[activeTierOfferIdx].list_type === "SALES"
+          ? showSales
+          : showPurchase) && (
         <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/30 dark:bg-emerald-950/10 space-y-3">
           <div className="flex justify-between items-center">
             <h5 className="flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300">

@@ -39,7 +39,7 @@ export default function ProspectWorkspaceTabs({
 }: Props) {
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex overflow-x-auto border-b border-slate-200 px-3">
+      <div className="flex overflow-x-auto border-b border-slate-200 bg-emerald-50 px-3">
         {tabs.map((tab) => (
           <button
             key={tab.id}

@@ -314,6 +314,11 @@ export default function PartyDetailHeader({
             </button>
             )}
 
+            
+          </div>
+
+          {/* RIGHT: conversions + edit / save / cancel / close */}
+          <div className="flex flex-wrap items-center gap-2 xl:justify-end">
             {/* Activity link — opens the Activity view in the tab area */}
             {!isNew && onOpenActivities && (
               <button
@@ -363,10 +368,7 @@ export default function PartyDetailHeader({
                 />
               </button>
             )}
-          </div>
-
-          {/* RIGHT: conversions + edit / save / cancel / close */}
-          <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+            
             {!isNew && !isEditing && party.is_crm_lead && !party.is_customer && (
               <Button
                 type="button"

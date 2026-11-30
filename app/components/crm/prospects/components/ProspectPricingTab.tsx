@@ -634,7 +634,7 @@ export default function ProspectPricingTab({
   return (
     <div className="space-y-4">
       {/* HEADER */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-1">
         <div className="flex flex-wrap items-center gap-3">
           <h3 className="flex items-center gap-2 text-lg font-bold text-slate-900">
             <Icon icon="lucide:layers" className="text-2xl text-emerald-700" />
@@ -653,10 +653,14 @@ export default function ProspectPricingTab({
                 <select
                   value={offer.id}
                   onChange={(event) => setSelectedOfferId(event.target.value)}
-                  className="h-7 rounded-md border border-emerald-800 bg-emerald-100 pl-2 pr-6 text-xs text-emerald-800"
+                  className="h-7 rounded-md border border-emerald-800 bg-emerald-100 pl-2 pr-6 text-xs text-emerald-800 w-[180px]"
                 >
                   {offers.map((o) => (
-                    <option key={o.id} value={o.id} className="text-emerald-800">
+                    <option
+                      key={o.id}
+                      value={o.id}
+                      className="text-emerald-800"
+                    >
                       {o.offer_no}
                       {/* {o.is_primary ? " · Primary" : ""} */}
                     </option>
@@ -668,11 +672,11 @@ export default function ProspectPricingTab({
                 </span>
               )}
 
-              <span
+              {/* <span
                 className={`rounded-full px-2 py-0.5 font-semibold ${STATUS_BADGE[offer.status]}`}
               >
                 {offer.status.charAt(0) + offer.status.slice(1).toLowerCase()}
-              </span>
+              </span> */}
 
               {/* {offer.sales_quote_id && (
                 <a
@@ -695,7 +699,6 @@ export default function ProspectPricingTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-
           {!editing &&
             offer &&
             (offer.sales_quote_id ? (
@@ -725,18 +728,14 @@ export default function ProspectPricingTab({
               )
             ))}
 
-            
-
-                  <Button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => startEdit(null)}
-                    // className="rounded-md px-2 py-1 font-medium text-emerald-700 hover:bg-emerald-50"
-                    variant="save"
-                  >
-                    + New offer
-                  </Button>
-
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={() => startEdit(null)}
+            // className="rounded-md px-2 py-1 font-medium text-emerald-700 hover:bg-emerald-50"
+            variant="save"
+          ><Icon icon="lucide:plus" /> New offer
+          </Button>
 
           {editing ? (
             <>
@@ -806,7 +805,6 @@ export default function ProspectPricingTab({
               </Button>
             </>
           )}
-          
         </div>
       </div>
 

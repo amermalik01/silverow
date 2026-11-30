@@ -452,12 +452,29 @@ export default function ProspectListView({ slug }: Props) {
       />
 
       {/* PIPELINE + FOLLOW-UPS */}
-      {/* <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         
-        <div className="xl:col-span-5">
+        <div className=" xl:col-span-7">{/* xl:col-span-5 */}
+            <ProspectPipelineCard
+              data={dashboard}
+              loading={dashboardLoading}
+              onSelectStatus={selectStatus}
+            />
           
         </div>
-      </div> */}
+
+        <div className="xl:col-span-5">
+
+            <ProspectFollowUpsCard
+              slug={slug}
+              data={dashboard}
+              loading={dashboardLoading}
+              onViewAll={() => {
+                setFollowUpsOnly(true);
+                scrollToTable();
+              }}
+            /></div>
+      </div>
 
       {/* PROSPECTS TABLE + RECENT ACTIVITY */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
@@ -517,7 +534,7 @@ export default function ProspectListView({ slug }: Props) {
           />
         </section>
 
-        <div className="xl:col-span-4">
+        {/* <div className="xl:col-span-4">
           <div className="grid grid-cols-1 gap-4">
             <ProspectPipelineCard
               data={dashboard}
@@ -535,15 +552,15 @@ export default function ProspectListView({ slug }: Props) {
               }}
             />
           </div>
-        </div>
+        </div> */}
 
-        {/* <div className="xl:col-span-4">
+        <div className="xl:col-span-4">
           <ProspectRecentActivityCard
             slug={slug}
             data={dashboard}
             loading={dashboardLoading}
           />
-        </div> */}
+        </div>
       </div>
     </div>
   );

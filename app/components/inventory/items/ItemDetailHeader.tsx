@@ -420,6 +420,12 @@ export default function ItemDetailHeader({
               </button>
             )}
 
+            
+          </div>
+
+          {/* RIGHT: edit / save / cancel / close */}
+          <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+
             {/* Activity link — opens the Activity view in the tab area */}
             {item.id && onOpenActivities && (
               <button
@@ -465,10 +471,8 @@ export default function ItemDetailHeader({
                 />
               </button>
             )}
-          </div>
 
-          {/* RIGHT: edit / save / cancel / close */}
-          <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+            
             {isEditing ? (
               <>
                 <button

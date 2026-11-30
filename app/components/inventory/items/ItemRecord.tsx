@@ -478,7 +478,6 @@ export default function ItemRecord({
     { key: "general", label: "General", icon: "tabler:box" },
     { key: "purchase", label: "Purchase", icon: "tabler:shopping-cart" },
     { key: "sales", label: "Sales", icon: "tabler:receipt" },
-    { key: "price_offers", label: "Price Offers", icon: "tabler:tags" },
     { key: "warehouse", label: "Warehouse & Cost", icon: "tabler:building-warehouse" },
   ];
 
@@ -580,33 +579,47 @@ export default function ItemRecord({
               effectiveReadonly={effectiveReadonly}
             />
           )}
+          {/* Purchase tab: purchase settings + supplier price offers below */}
           {activeTab === "purchase" && (
-            <PurchaseTab
-              item={item}
-              setItem={setItem}
-              uoms={uoms}
-              costingMethod={costingMethod}
-              isReadonly={effectiveReadonly}
-            />
-          )}
-          {activeTab === "sales" && (
-            <SalesTab
-              item={item}
-              setItem={setItem}
-              uoms={uoms}
-              isReadonly={effectiveReadonly}
-            />
+            <div className="space-y-4">
+              <PurchaseTab
+                item={item}
+                setItem={setItem}
+                uoms={uoms}
+                costingMethod={costingMethod}
+                isReadonly={effectiveReadonly}
+              />
+              <PriceOffersTab
+                section="purchase"
+                itemId={id}
+                baseCurrencyId={baseCurrencyId}
+                isReadonly={effectiveReadonly}
+                priceOffers={priceOffers}
+                setPriceOffers={setPriceOffers}
+                onRequestEdit={startEditing}
+              />
+            </div>
           )}
 
-          {activeTab === "price_offers" && (
-            <PriceOffersTab
-              itemId={id}
-              baseCurrencyId={baseCurrencyId}
-              isReadonly={effectiveReadonly}
-              priceOffers={priceOffers}
-              setPriceOffers={setPriceOffers}
-              onRequestEdit={startEditing}
-            />
+          {/* Sales tab: sales pricing + customer price offers below */}
+          {activeTab === "sales" && (
+            <div className="space-y-4">
+              <SalesTab
+                item={item}
+                setItem={setItem}
+                uoms={uoms}
+                isReadonly={effectiveReadonly}
+              />
+              <PriceOffersTab
+                section="sales"
+                itemId={id}
+                baseCurrencyId={baseCurrencyId}
+                isReadonly={effectiveReadonly}
+                priceOffers={priceOffers}
+                setPriceOffers={setPriceOffers}
+                onRequestEdit={startEditing}
+              />
+            </div>
           )}
 
           {activeTab === "warehouse" && (
