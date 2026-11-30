@@ -2,103 +2,161 @@
 
 "use client";
 
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Icon } from "@iconify/react";
+
 import { ColumnConfig, FetchParams, FetchResponse } from "@/types/table";
 import { DataTable } from "@/app/components/DataTable/DataTable";
 import { getItemCellRenderers } from "./ItemCellRenderers";
 import { ItemListing } from "@/lib/services/inventory/Items.service";
 import Breadcrumbs from "../../layout/shared/breadcrumb/BreadcrumbComp";
+import { PeriodSelect, type PeriodKey } from "@/app/components/parties/dashboard/PartyDashboard";
+import ItemDashboard from "./dashboard/ItemDashboard";
 
 type Props = {
   slug: string;
 };
 
 export default function ItemList({ slug }: Props) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  /* ?view=list shows the full-page listing; otherwise the dashboard */
+  const view = searchParams.get("view") === "list" ? "list" : "dashboard";
+  const [period, setPeriod] = useState<PeriodKey>("this_year");
+
+  const changeView = useCallback(
+    (next: "list" | "dashboard") => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (next === "list") params.set("view", "list");
+      else params.delete("view");
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+
   // 1. Cell renderers registry
-  const cellRenderers = getItemCellRenderers(slug);
+  const cellRenderers = useMemo(() => getItemCellRenderers(slug), [slug]);
 
   // 2. Cell dispatcher
-  const renderRowCell = (row: ItemListing, columnKey: string) => {
-    const renderer = cellRenderers[columnKey as keyof typeof cellRenderers];
-    return renderer ? renderer(row) : undefined;
-  };
-
-  // 3. Data Fetcher
-  const fetchItems = async (
-    params: FetchParams,
-  ): Promise<FetchResponse<ItemListing>> => {
-    const res = await fetch("/api/inventory/items/listings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params),
-    });
-    return res.json();
-  };
-
-  // 4. Configuration APIs
-  const columnsConfigApi = {
-    get: async (moduleKey: string): Promise<ColumnConfig[]> => {
-      const res = await fetch(`/api/table-config?moduleKey=${moduleKey}`);
-      return res.json();
+  const renderRowCell = useCallback(
+    (row: ItemListing, columnKey: string) => {
+      const renderer = cellRenderers[columnKey as keyof typeof cellRenderers];
+      return renderer ? renderer(row) : undefined;
     },
-    save: async (moduleKey: string, configs: ColumnConfig[]): Promise<void> => {
-      await fetch("/api/table-config", {
+    [cellRenderers],
+  );
+
+  // 3. Data fetcher (stable so the table does not reload on every render)
+  const fetchItems = useCallback(
+    async (params: FetchParams): Promise<FetchResponse<ItemListing>> => {
+      const res = await fetch("/api/inventory/items/listings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ moduleKey, configs }),
+        body: JSON.stringify(params),
       });
-    },
-    reset: async (moduleKey: string): Promise<ColumnConfig[]> => {
-      await fetch(`/api/table-config/reset?moduleKey=${moduleKey}`, {
-        method: "POST",
-      });
-      const res = await fetch(`/api/table-config?moduleKey=${moduleKey}`);
       return res.json();
     },
-  };
+    [],
+  );
+
+  // 4. Configuration APIs
+  const columnsConfigApi = useMemo(
+    () => ({
+      get: async (moduleKey: string): Promise<ColumnConfig[]> => {
+        const res = await fetch(`/api/table-config?moduleKey=${moduleKey}`);
+        return res.json();
+      },
+      save: async (moduleKey: string, configs: ColumnConfig[]): Promise<void> => {
+        await fetch("/api/table-config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ moduleKey, configs }),
+        });
+      },
+      reset: async (moduleKey: string): Promise<ColumnConfig[]> => {
+        await fetch(`/api/table-config/reset?moduleKey=${moduleKey}`, {
+          method: "POST",
+        });
+        const res = await fetch(`/api/table-config?moduleKey=${moduleKey}`);
+        return res.json();
+      },
+    }),
+    [],
+  );
+
+  const isList = view === "list";
+
+  const outlineButton =
+    "flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-800 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
 
   return (
-    <div className="space-y-4 ">
-      <Breadcrumbs
-        items={[
-          {
-            label: "Items",
-          },
-        ]}
-      />
-
-      {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-50 dark:bg-slate-800/80 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2 className="text-xl font-semibold">Items</h2>
-          {/* Inventory/ */}
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Manage inventory items, categories, brands, and product
-            configurations
-          </p>
+          <Breadcrumbs
+            items={
+              isList
+                ? [{ label: "Items", href: pathname }, { label: "List" }]
+                : [{ label: "Items" }]
+            }
+          />
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
+            {isList ? "Items List" : "Items Dashboard"}
+          </h1>
         </div>
 
-        <Button
-          asChild
-          size="sm"
-          className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold shadow-sm gap-1.5"
-        >
-          <Link href={`/${slug}/inventory/items/new`}>+ Create</Link>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isList ? (
+            <>
+              <button type="button" onClick={() => changeView("dashboard")} className={outlineButton} title="Back to the dashboard">
+                <Icon icon="tabler:layout-dashboard" className="h-4.5 w-4.5 text-emerald-700" />
+                Dashboard
+              </button>
+              <button type="button" onClick={() => changeView("dashboard")} className={outlineButton} title="Close the list">
+                <Icon icon="tabler:x" className="h-4.5 w-4.5" />
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              <PeriodSelect value={period} onChange={setPeriod} />
+              <button type="button" onClick={() => changeView("list")} className={outlineButton} title="Show all items">
+                <Icon icon="tabler:list-details" className="h-4.5 w-4.5 text-emerald-700" />
+                Items List
+              </button>
+            </>
+          )}
+
+          <Link
+            href={`/${slug}/inventory/items/new`}
+            className="flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900"
+          >
+            <Icon icon="tabler:plus" className="h-4.5 w-4.5" />
+            New Item
+          </Link>
+        </div>
       </div>
 
-      {/* Main Data Table */}
-      <div className="rounded-xl border dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-        <DataTable<ItemListing>
-          moduleKey="inventory_items"
-          fetchApi={fetchItems}
-          columnsConfigApi={columnsConfigApi}
-          renderRowCell={renderRowCell}
-          enableRowSelection={true}
-          rowKey="id"
-        />
-      </div>
+      {isList ? (
+        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
+          <DataTable<ItemListing>
+            moduleKey="inventory_items"
+            fetchApi={fetchItems}
+            columnsConfigApi={columnsConfigApi}
+            renderRowCell={renderRowCell}
+            enableRowSelection={true}
+            rowKey="id"
+          />
+        </div>
+      ) : (
+        <ItemDashboard slug={slug} period={period} onViewAll={() => changeView("list")} />
+      )}
     </div>
   );
 }

@@ -10,7 +10,7 @@ export function getItemCellRenderers(slug: string) {
     item_code: (row: ItemListRow) => (
       <Link
         href={`/${slug}/inventory/items/${row.id}/edit`}
-        className="font-medium text-emerald-600 dark:text-emerald-400 hover:underline"
+        className="font-mono font-medium text-emerald-800 dark:text-emerald-400 hover:underline"
       >
         {row.item_code || "-"}
       </Link>
@@ -25,11 +25,11 @@ export function getItemCellRenderers(slug: string) {
       const isStatusActive = row.status === 1 || row.status_label === "Active";
       return (
         <span
-          className={
+          className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${
             isStatusActive
-              ? "text-emerald-600 dark:text-emerald-400 font-medium"
-              : "text-rose-500 dark:text-rose-400 font-medium"
-          }
+              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400"
+              : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+          }`}
         >
           {row.status_label || "-"}
         </span>
@@ -39,7 +39,7 @@ export function getItemCellRenderers(slug: string) {
       <div className="flex items-center gap-1.5">
         <Link
           href={`/${slug}/inventory/items/${row.id}/edit`}
-          className="rounded border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/30 transition-colors"
         >
           Edit
         </Link>

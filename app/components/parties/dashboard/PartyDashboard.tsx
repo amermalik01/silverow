@@ -169,7 +169,7 @@ const cardClass =
 
 const SEGMENT_COLORS = ["#14532d", "#4ade80", "#bbf7d0", "#e7f8ec", "#166534", "#86efac"];
 
-function useMoney(currencyCode: string) {
+export function useMoney(currencyCode: string) {
   return useMemo(() => {
     const full = (value: number) => {
       try {
@@ -225,7 +225,7 @@ const relativeDay = (iso: string) => {
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 };
 
-function Change({ value, suffix }: { value: number | null; suffix?: string }) {
+export function Change({ value, suffix }: { value: number | null; suffix?: string }) {
   if (value === null) {
     return <span className="text-xs font-medium text-slate-400">New this period</span>;
   }
@@ -247,7 +247,7 @@ function Change({ value, suffix }: { value: number | null; suffix?: string }) {
 /* Charts (plain SVG)                                                  */
 /* ------------------------------------------------------------------ */
 
-function Donut({
+export function Donut({
   rows,
   centerValue,
   centerLabel,
@@ -295,7 +295,7 @@ function Donut({
   );
 }
 
-function AreaChart({
+export function AreaChart({
   points,
   format,
 }: {
