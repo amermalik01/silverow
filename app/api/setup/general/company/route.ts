@@ -17,6 +17,7 @@ export async function GET() {
     const result = await pool.query(
       `SELECT 
         id, name, slug, legal_name, tax_identifier, website, email, phone, fax,
+        phone AS telephone, website AS web_address,
         address_line1, address_line2, city, state_province AS county, postal_code, 
         country_code, base_currency, logo_url, additional_printable_info,
         inventory_system, plan, subscription_status, max_users AS number_of_users,

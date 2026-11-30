@@ -1,13 +1,20 @@
 // app/api/uploadthing/core.ts
 
 import { createUploadthing, type FileRouter } from "uploadthing/next";
-import { UploadThingError } from "uploadthing/server";
+import { UploadThingError, UTApi } from "uploadthing/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { pool } from "@/lib/db";
 import { z } from "zod";
 
 const f = createUploadthing();
+
+/** UploadThing file key from a ufs.sh / utfs.io URL ("…/f/<key>"). */
+export function uploadThingKeyFromUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const match = /\/f\/([^/?#]+)/.exec(url);
+  return match ? decodeURIComponent(match[1]) : null;
+}
 
 export const OurFileRouter = {
   attachmentUploader: f({
@@ -81,6 +88,46 @@ export const OurFileRouter = {
           "File uploaded but attachment record could not be saved",
         );
       }
+    }),
+
+  /* Company logo (Setup › Company › General). Saved straight to companies.logo_url */
+  companyLogoUploader: f({
+    "image/png": { maxFileSize: "2MB", maxFileCount: 1 },
+    "image/jpeg": { maxFileSize: "2MB", maxFileCount: 1 },
+    "image/webp": { maxFileSize: "2MB", maxFileCount: 1 },
+    "image/svg+xml": { maxFileSize: "2MB", maxFileCount: 1 },
+  })
+    .middleware(async () => {
+      const session = await getServerSession(authOptions);
+      if (!session?.user?.company_id) {
+        throw new UploadThingError("Unauthorized access to company tenant");
+      }
+      return { companyId: session.user.company_id };
+    })
+    .onUploadComplete(async ({ metadata, file }) => {
+      const fileUrl = file.ufsUrl ?? file.url;
+
+      const previous = await pool.query<{ logo_url: string | null }>(
+        `SELECT logo_url FROM companies WHERE id = $1`,
+        [metadata.companyId],
+      );
+
+      await pool.query(
+        `UPDATE companies SET logo_url = $1, updated_at = NOW() WHERE id = $2`,
+        [fileUrl, metadata.companyId],
+      );
+
+      /* Remove the replaced logo from storage (best effort) */
+      const oldKey = uploadThingKeyFromUrl(previous.rows[0]?.logo_url);
+      if (oldKey && oldKey !== file.key) {
+        try {
+          await new UTApi().deleteFiles(oldKey);
+        } catch (error) {
+          console.error("Failed to delete previous company logo:", error);
+        }
+      }
+
+      return { fileUrl, fileKey: file.key };
     }),
 } satisfies FileRouter;
 

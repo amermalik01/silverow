@@ -19,6 +19,7 @@ import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
 
 import { getCompanySidebarItems } from "../sidebar/company_sidebaritems";
 import Search from "./Search";
+import CompanyBrand from "./CompanyBrand";
 
 // interface CompanyHeaderProps {
 //   sidebarCollapsed?: boolean;
@@ -275,7 +276,8 @@ const CompanyHeader = () => {
               <Search />
             </div>
 
-            <div className="flex shrink-0 items-center">
+            <div className="flex shrink-0 items-center gap-1">
+              <CompanyBrand compact />
               <Profile />
             </div>
           </div>
@@ -317,6 +319,11 @@ const CompanyHeader = () => {
             {/* Right Side Actions */}
 
             <div className="flex items-center justify-end gap-3">
+              {/* Company logo (or name when no logo is uploaded) */}
+              <CompanyBrand />
+
+              <div className="mx-1 h-8 w-px bg-slate-200 dark:bg-slate-700" />
+
               <Notifications />
 
               {/* Management Settings */}

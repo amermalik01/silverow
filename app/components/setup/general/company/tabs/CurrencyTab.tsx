@@ -7,7 +7,21 @@ import CurrencyDropdown from "@/app/components/common/CurrencyDropdown";
 import { CompanyCurrency, CurrencyRateHistoryItem } from "@/types/currency";
 import { format } from "date-fns";
 import { DatePicker } from "@/components/ui/date-picker";
-import { Button } from "@/components/ui/button";
+import { Icon } from "@iconify/react";
+import {
+  EmptyState,
+  FieldRow,
+  ListToolbar,
+  SectionTitle,
+  cardClass,
+  iconButtonClass,
+  inputClass,
+  outlineButtonClass,
+  primaryButtonClass,
+  tableHeadRowClass,
+  tableRowClass,
+  tableWrapClass,
+} from "./setupKit";
 import NumericTextInput from "@/components/ui/NumericTextInput";
 type FormMode = "list" | "form";
 
@@ -466,343 +480,298 @@ export default function CurrencyTab() {
    * ----------------------------------------------------------
    */
 
+  const baseCurrency = data.find((c) => c.is_base);
+
   return (
-    <div className="space-y-4 text-xs">
+    <div className="space-y-4">
       {error && (
-        <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-red-700">
+        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-400">
+          <Icon icon="tabler:alert-circle" className="h-4 w-4 shrink-0" />
           {error}
         </div>
       )}
 
       {mode === "list" ? (
-        <div>
-          {/* LIST HEADER */}
+        <>
+          <ListToolbar
+            search={search}
+            onSearch={setSearch}
+            placeholder="Search currencies..."
+            count={data.length}
+            addLabel="Add Currency"
+            onAdd={handleAdd}
+          />
 
-          <div className="flex items-center justify-between mb-3">
-            <div className="relative w-64">
-              <input
-                type="text"
-                placeholder="Search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full border px-3 py-1.5 pr-8 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
-              />
-
-              <span className="absolute right-2.5 top-2 text-gray-400">🔍</span>
+          {baseCurrency && (
+            <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-[12px] text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300">
+              <Icon icon="tabler:coins" className="h-4 w-4 shrink-0" />
+              Base currency is <strong>{baseCurrency.code}</strong> ({baseCurrency.name}). Exchange
+              rates are against this currency. Click a row to view or update its rate.
             </div>
+          )}
 
-            <Button type="button" onClick={handleAdd} variant="add_line">
-              Add
-            </Button>
-          </div>
-
-          {/* LIST */}
-
-          <div className="border rounded overflow-hidden">
-            <table className="w-full text-left table-fixed border-collapse">
-              <thead className="bg-gray-100 border-b text-gray-800">
-                <tr>
-                  <th className="p-2.5 font-semibold">Code</th>
-
-                  <th className="p-2.5 font-semibold">Name</th>
-
-                  <th className="p-2.5 font-semibold">Start Date</th>
-
-                  <th className="p-2.5 font-semibold">Exchange Rate</th>
-
-                  <th className="p-2.5 font-semibold">
-                    Inverted Exchange Rate
-                  </th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={5} className="p-6 text-center text-gray-500">
-                      Loading currencies...
-                    </td>
-                  </tr>
-                ) : filteredData.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="p-6 text-center text-gray-500">
-                      {search
-                        ? "No currencies match your search."
-                        : "No currencies configured for this company."}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredData.map((currency) => {
-                    const exchangeRate = Number(currency.exchange_rate);
-
-                    return (
-                      <tr
-                        key={currency.company_currency_id}
-                        onClick={() => handleRowClick(currency)}
-                        className="border-b hover:bg-gray-50 cursor-pointer"
-                      >
-                        <td className="p-2.5 font-medium">
-                          <div className="flex items-center gap-2">
-                            <span>{currency.code}</span>
-
-                            {currency.is_base && (
-                              <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] text-emerald-700">
-                                BASE
+          {loading ? (
+            <div className="h-40 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+          ) : filteredData.length === 0 ? (
+            <EmptyState
+              icon="tabler:currency-off"
+              text={search ? "No currencies match your search." : "No currencies configured for this company."}
+            />
+          ) : (
+            <div className={tableWrapClass}>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+                  <thead>
+                    <tr className={tableHeadRowClass}>
+                      <th className="px-4 py-2.5">Currency</th>
+                      <th className="px-3 py-2.5">Start Date</th>
+                      <th className="px-3 py-2.5 text-right">Exchange Rate</th>
+                      <th className="px-3 py-2.5 text-right">Inverted Rate</th>
+                      <th className="w-12 px-4 py-2.5" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredData.map((currency) => {
+                      const exchangeRate = Number(currency.exchange_rate);
+                      return (
+                        <tr
+                          key={currency.company_currency_id}
+                          onClick={() => handleRowClick(currency)}
+                          className={`${tableRowClass} cursor-pointer`}
+                        >
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center gap-2.5">
+                              <span className="flex h-8 w-12 shrink-0 items-center justify-center rounded-lg bg-emerald-50 font-mono text-xs font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
+                                {currency.code}
                               </span>
-                            )}
-                          </div>
-                        </td>
-
-                        <td className="p-2.5">{currency.name}</td>
-
-                        <td className="p-2.5">
-                          {formatDisplayDate(currency.effective_date)}
-                        </td>
-
-                        <td className="p-2.5 font-mono">
-                          {formatNumber(exchangeRate)}
-                        </td>
-
-                        <td className="p-2.5 font-mono text-emerald-700 font-medium">
-                          {exchangeRate > 0
-                            ? formatNumber(1 / exchangeRate)
-                            : ""}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                              <span className="font-medium text-black dark:text-slate-100">{currency.name}</span>
+                              {currency.is_base && (
+                                <span className="rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-transparent dark:text-emerald-400">
+                                  BASE
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 tabular-nums text-slate-700 dark:text-slate-300">
+                            {formatDisplayDate(currency.effective_date) || "—"}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                            {formatNumber(exchangeRate)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                            {exchangeRate > 0 ? formatNumber(1 / exchangeRate) : ""}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <Icon icon="tabler:chevron-right" className="ml-auto h-4 w-4 text-slate-400" />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </>
       ) : (
         /* FORM */
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("list");
+                  setError(null);
+                }}
+                disabled={saving}
+                className={iconButtonClass}
+                title="Back to list"
+              >
+                <Icon icon="tabler:arrow-left" className="h-4.5 w-4.5" />
+              </button>
+              <div>
+                <h3 className="text-base font-bold text-slate-950 dark:text-white">
+                  {selectedCurrency ? `${currencyCode} – ${currencyName}` : "Add Currency"}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {selectedCurrency
+                    ? isEditMode
+                      ? "Enter a new rate and the date it starts from."
+                      : "Current exchange rate."
+                    : "Pick a currency and set its exchange rate."}
+                </p>
+              </div>
+            </div>
 
-        <div className="space-y-4 pt-2">
-          <div className="space-y-3 max-w-xl">
-            {/* CURRENCY */}
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedCurrency && (
+                <button type="button" onClick={openConversionHistory} className={outlineButtonClass}>
+                  <Icon icon="tabler:history" className="h-4 w-4 text-emerald-700" />
+                  Conversion History
+                </button>
+              )}
+              {!isEditMode ? (
+                <button type="button" onClick={() => setIsEditMode(true)} className={outlineButtonClass}>
+                  <Icon icon="lucide:pencil" className="h-4 w-4 text-emerald-600" />
+                  Edit
+                </button>
+              ) : (
+                <button type="button" onClick={handleSaveCurrency} disabled={saving} className={primaryButtonClass}>
+                  <Icon icon={saving ? "svg-spinners:180-ring-with-bg" : "lucide:save"} className="h-4 w-4" />
+                  {saving ? "Saving..." : "Save"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("list");
+                  setError(null);
+                }}
+                disabled={saving}
+                className={outlineButtonClass}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
 
-            <div className="grid grid-cols-3 items-center gap-2">
-              <label className="font-medium text-gray-700">
-                Currency Name <span className="text-red-500">*</span>
-              </label>
-
-              <div className="col-span-2 flex items-center gap-2">
+          <section className={`${cardClass} max-w-2xl`}>
+            <SectionTitle icon="tabler:arrows-exchange" title="Exchange Rate" />
+            <div className="space-y-3">
+              <FieldRow label="Currency" required>
                 {selectedCurrency ? (
-                  <>
-                    <input
-                      type="text"
-                      readOnly
-                      value={currencyName}
-                      className="border px-2.5 py-1.5 rounded bg-gray-50 w-full"
-                    />
-
-                    <span className="border px-3 py-1.5 rounded bg-gray-50 text-gray-600 font-medium">
+                  <div className="flex items-center gap-2">
+                    <input type="text" readOnly value={currencyName} className={inputClass} />
+                    <span className="flex h-[34px] shrink-0 items-center rounded-lg border border-emerald-200 bg-emerald-50 px-3 font-mono text-sm font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
                       {currencyCode}
                     </span>
-                  </>
+                  </div>
                 ) : (
                   <CurrencyDropdown
                     value={masterCurrencyId}
-                    onChange={(value) => {
-                      setMasterCurrencyId(value || "");
-                    }}
+                    onChange={(value) => setMasterCurrencyId(value || "")}
+                    className={inputClass}
                   />
                 )}
-              </div>
-            </div>
+              </FieldRow>
 
-            {/* EXCHANGE RATE */}
+              <FieldRow label="Exchange Rate" required>
+                <NumericTextInput
+                  allowDecimals
+                  decimalScale={6}
+                  value={Number(rate)}
+                  disabled={!isEditMode || Boolean(selectedCurrency?.is_base)}
+                  onChange={(value) => setRate(value === 0 ? "" : Number(value))}
+                  className={`${inputClass} font-mono tabular-nums`}
+                />
+                {selectedCurrency?.is_base && (
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    The base currency rate is always 1.000000.
+                  </p>
+                )}
+              </FieldRow>
 
-            <div className="grid grid-cols-3 items-center gap-2">
-              <label className="font-medium text-gray-700">
-                Exchange Rate <span className="text-red-500">*</span>
-              </label>
+              <FieldRow label="Inverted Rate">
+                <input
+                  type="text"
+                  readOnly
+                  value={invertedRate}
+                  className={`${inputClass} font-mono tabular-nums text-emerald-700 dark:text-emerald-400`}
+                />
+              </FieldRow>
 
-              <NumericTextInput
-                allowDecimals
-                decimalScale={6}
-                value={Number(rate)}
-                disabled={!isEditMode || Boolean(selectedCurrency?.is_base)}
-                onChange={(value) => setRate(value === 0 ? "" : Number(value))}
-                className="col-span-2 border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600 font-mono"
-              />
-            </div>
-
-            {selectedCurrency?.is_base && (
-              <div className="ml-[33.333%] text-[11px] text-gray-500">
-                Base currency exchange rate is permanently locked at 1.000000.
-              </div>
-            )}
-
-            {/* INVERTED */}
-
-            <div className="grid grid-cols-3 items-center gap-2">
-              <label className="font-medium text-gray-700">
-                Inverted Exchange Rate
-              </label>
-
-              <input
-                type="text"
-                readOnly
-                value={invertedRate}
-                className="col-span-2 border px-2.5 py-1.5 rounded bg-gray-50 font-mono text-gray-600"
-              />
-            </div>
-
-            {/* START DATE */}
-
-            <div className="grid grid-cols-3 items-center gap-2">
-              <label className="font-medium text-gray-700">
-                Start Date <span className="text-red-500">*</span>
-              </label>
-
-              <div className="col-span-2">
+              <FieldRow label="Start Date" required>
                 <DatePicker
                   value={startDate}
                   onChange={setStartDate}
                   disabled={!isEditMode}
-                  className="w-full border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                  className={inputClass}
                 />
-              </div>
+              </FieldRow>
             </div>
-          </div>
-
-          {/* ACTIONS */}
-
-          <div className="flex justify-end gap-2 pt-6 border-t">
-            {selectedCurrency && (
-              <Button
-                type="button"
-                onClick={openConversionHistory}
-                variant="post"
-              >
-                Conversion History
-              </Button>
-            )}
-
-            {!isEditMode ? (
-              <Button
-                type="button"
-                variant="edit"
-                onClick={() => setIsEditMode(true)}
-              >
-                Edit
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="save"
-                onClick={handleSaveCurrency}
-                disabled={saving}
-              >
-                {saving ? "Saving..." : "Save"}
-              </Button>
-            )}
-
-            <Button
-              type="button"
-              onClick={() => {
-                setMode("list");
-
-                setError(null);
-              }}
-              variant="cancel"
-              disabled={saving}
-            >
-              Cancel
-            </Button>
-          </div>
+          </section>
         </div>
       )}
 
       {/* HISTORY MODAL */}
-
       {showHistoryModal && (
         <div
-          className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              closeHistory();
-            }
+            if (event.target === event.currentTarget) closeHistory();
           }}
         >
-          <div className="bg-white rounded shadow-xl w-full max-w-4xl overflow-hidden border">
-            {/* HEADER */}
-
-            <div className="flex justify-between items-center p-4 border-b">
-              <h3 className="font-bold text-gray-800 text-sm">
-                {currencyCode} - Currency Exchange Rate History
-              </h3>
-
-              <button
-                type="button"
-                onClick={closeHistory}
-                className="text-gray-400 hover:text-gray-600 text-lg font-bold"
-                aria-label="Close"
-              >
-                ×
+          <div className="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-[#11161D]">
+            <div className="flex items-center justify-between border-b border-slate-200 p-4 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20">
+                  <Icon icon="tabler:history" className="text-xl text-emerald-800 dark:text-emerald-400" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-950 dark:text-white">
+                    {currencyCode} — Exchange Rate History
+                  </h3>
+                  <p className="text-[11px] text-slate-500">{currencyName}</p>
+                </div>
+              </div>
+              <button type="button" onClick={closeHistory} className={iconButtonClass} aria-label="Close">
+                <Icon icon="tabler:x" className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="space-y-4 overflow-y-auto p-4">
               {historyLoading ? (
-                <div className="py-10 text-center text-gray-500">
+                <p className="animate-pulse py-10 text-center text-sm text-slate-400">
                   Loading conversion history...
-                </div>
+                </p>
               ) : (
                 <>
-                  <div className="border rounded overflow-hidden">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {[
+                      { label: "Average inverted rate – previous year(s)", value: avgPrevYears },
+                      { label: "Average inverted rate – current year", value: avgCurrentYear },
+                    ].map((tile) => (
+                      <div
+                        key={tile.label}
+                        className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 px-3.5 py-2.5 dark:border-emerald-900/60 dark:bg-emerald-950/20"
+                      >
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400">{tile.label}</p>
+                        <p className="font-mono text-base font-bold text-emerald-800 dark:text-emerald-400">
+                          {tile.value !== null ? formatNumber(tile.value) : "N/A"}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className={tableWrapClass}>
                     <div className="max-h-[400px] overflow-auto">
-                      <table className="w-full text-left table-fixed border-collapse">
-                        <thead className="bg-gray-50 border-b text-gray-700 font-semibold sticky top-0">
-                          <tr>
-                            <th className="p-2.5">Start Date</th>
-
-                            <th className="p-2.5">Exchange Rate</th>
-
-                            <th className="p-2.5">Inverted Exchange Rate</th>
-
-                            <th className="p-2.5">Created Date</th>
+                      <table className="w-full border-collapse text-left text-sm">
+                        <thead className="sticky top-0">
+                          <tr className={tableHeadRowClass}>
+                            <th className="px-4 py-2.5">Start Date</th>
+                            <th className="px-3 py-2.5 text-right">Exchange Rate</th>
+                            <th className="px-3 py-2.5 text-right">Inverted Rate</th>
+                            <th className="px-4 py-2.5">Created</th>
                           </tr>
                         </thead>
-
                         <tbody>
                           {historyData.length === 0 ? (
                             <tr>
-                              <td
-                                colSpan={4}
-                                className="p-8 text-center text-gray-500"
-                              >
+                              <td colSpan={4} className="p-8 text-center text-sm text-slate-400">
                                 No exchange rate history found.
                               </td>
                             </tr>
                           ) : (
                             historyData.map((item) => (
-                              <tr
-                                key={item.id}
-                                className="border-b hover:bg-gray-50"
-                              >
-                                <td className="p-2.5">
-                                  {formatDisplayDate(item.effective_date)}
-                                </td>
-
-                                <td className="p-2.5 font-mono">
-                                  {formatNumber(item.rate)}
-                                </td>
-
-                                <td className="p-2.5 font-mono text-emerald-700">
+                              <tr key={item.id} className={tableRowClass}>
+                                <td className="px-4 py-2.5 tabular-nums">{formatDisplayDate(item.effective_date)}</td>
+                                <td className="px-3 py-2.5 text-right font-mono tabular-nums">{formatNumber(item.rate)}</td>
+                                <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
                                   {formatNumber(item.inverted_exchange_rate)}
                                 </td>
-
-                                <td className="p-2.5">
-                                  {item.created_at
-                                    ? format(
-                                        new Date(item.created_at),
-                                        "dd/MM/yyyy HH:mm",
-                                      )
-                                    : ""}
+                                <td className="px-4 py-2.5 tabular-nums text-slate-600 dark:text-slate-400">
+                                  {item.created_at ? format(new Date(item.created_at), "dd/MM/yyyy HH:mm") : ""}
                                 </td>
                               </tr>
                             ))
@@ -810,26 +779,6 @@ export default function CurrencyTab() {
                         </tbody>
                       </table>
                     </div>
-                  </div>
-
-                  <div className="space-y-1 text-gray-700 font-medium pt-2">
-                    <p>
-                      Average Inverted Rate Previous Year(s):{" "}
-                      <span className="font-mono">
-                        {avgPrevYears !== null
-                          ? formatNumber(avgPrevYears)
-                          : "N/A"}
-                      </span>
-                    </p>
-
-                    <p>
-                      Average Inverted Rate Current Year:{" "}
-                      <span className="font-mono">
-                        {avgCurrentYear !== null
-                          ? formatNumber(avgCurrentYear)
-                          : "N/A"}
-                      </span>
-                    </p>
                   </div>
                 </>
               )}

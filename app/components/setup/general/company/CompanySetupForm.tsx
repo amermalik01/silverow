@@ -1,7 +1,5 @@
 // app/components/setup/general/company/CompanySetupForm.tsx
 
-// app/components/setup/general/company/CompanySetupForm.tsx
-
 "use client";
 
 import React, { useEffect, useState } from "react";
@@ -14,6 +12,10 @@ import FinancialSettingsTab from "./tabs/FinancialSettingsTab";
 import CurrencyTab from "./tabs/CurrencyTab";
 import SequenceList from "./tabs/SequenceList";
 import PasswordSettingsTab from "./tabs/PasswordSettingsTab";
+import {
+  COMPANY_BRANDING_EVENT,
+  type CompanyBranding,
+} from "@/app/components/layout/header/CompanyBrand";
 
 export interface CompanyProfile {
   name: string;
@@ -147,40 +149,82 @@ export default function CompanySetupForm() {
     fetchProfile();
   }, []);
 
+  /* Keep the header avatar in sync with logo uploads / removals */
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent<Partial<CompanyBranding>>).detail || {};
+      if (detail.logo_url === undefined) return;
+      setProfile((prev) =>
+        prev ? { ...prev, logo_url: detail.logo_url ?? undefined } : prev,
+      );
+    };
+    window.addEventListener(COMPANY_BRANDING_EVENT, onChanged);
+    return () => window.removeEventListener(COMPANY_BRANDING_EVENT, onChanged);
+  }, []);
+
+  const initials =
+    (profile?.name || "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part.charAt(0).toUpperCase())
+      .join("") || "C";
+
+  const location = [profile?.city, profile?.country_code].filter(Boolean).join(", ");
+
   const activeTabInfo = tabs.find(
     (tab) => tab.id === activeTab
   );
 
   return (
-    <div className="w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="w-full space-y-4">
       {/* =====================================================
-          Header
+          Header (same style as the parties / items / HR records)
           ===================================================== */}
-      <div className="flex flex-col gap-3 border-b border-slate-200 px-4 py-4 dark:border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-            <Icon
-              icon="solar:buildings-2-linear"
-              width={21}
-              height={21}
-            />
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#11161D]">
+        <div className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-emerald-100 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/50">
+              {profile?.logo_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={profile.logo_url}
+                  alt="Company logo"
+                  className="h-full w-full object-contain p-1.5"
+                />
+              ) : (
+                <span className="text-lg font-bold text-emerald-700 dark:text-emerald-400">
+                  {loading ? "…" : initials}
+                </span>
+              )}
+            </div>
+
+            <div className="min-w-0">
+              <h2 className="truncate text-xl font-bold text-slate-950 dark:text-white">
+                {loading ? "Loading..." : profile?.name || "Company Profile"}
+              </h2>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
+                  Base Currency {profile?.base_currency || "—"}
+                </span>
+                {location && (
+                  <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+                    <Icon icon="tabler:map-pin" className="h-3.5 w-3.5" />
+                    {location}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
 
-          <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-              {loading
-                ? "Loading..."
-                : profile?.name || "Company Profile"}
-            </h2>
-
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Manage your company profile, financial settings,
-              accounts and system configuration.
-            </p>
-          </div>
+          <p className="max-w-sm text-[12px] text-slate-500 dark:text-slate-400 sm:text-right">
+            Manage your company profile, financial settings, accounts and
+            system configuration.
+          </p>
         </div>
       </div>
 
+      <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
       {/* =====================================================
           Message
           ===================================================== */}
@@ -212,71 +256,34 @@ export default function CompanySetupForm() {
       {/* =====================================================
           Tabs
           ===================================================== */}
-      <div className="border-b border-slate-200 bg-slate-50/70 px-3 py-3 dark:border-slate-800 dark:bg-slate-950/40">
+      <div className="px-6 pt-4">
         <div
-          className="flex flex-wrap items-center gap-1.5"
+          className="flex flex-wrap gap-1 border-b border-slate-200 pb-px dark:border-slate-800"
           role="tablist"
           aria-label="Company setup sections"
         >
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
-
             return (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
-                aria-selected={isActive}
                 role="tab"
-                className={`
-                  group inline-flex items-center gap-1.5
-                  rounded-lg border px-3 py-2
-                  text-xs font-semibold
-                  transition-all duration-200
-                  focus:outline-none
-                  focus:ring-2
-                  focus:ring-emerald-500/30
-                  ${
-                    isActive
-                      ? `
-                        border-emerald-200
-                        bg-white
-                        text-emerald-700
-                        shadow-sm
-                        dark:border-emerald-800
-                        dark:bg-slate-900
-                        dark:text-emerald-400
-                      `
-                      : `
-                        border-transparent
-                        bg-transparent
-                        text-slate-500
-                        hover:border-slate-200
-                        hover:bg-white
-                        hover:text-slate-800
-                        dark:text-slate-400
-                        dark:hover:border-slate-700
-                        dark:hover:bg-slate-900
-                        dark:hover:text-slate-200
-                      `
-                  }
-                `}
+                aria-selected={isActive}
+                onClick={() => setActiveTab(tab.id)}
+                className={`-mb-px flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-medium transition-all ${
+                  isActive
+                    ? "border-emerald-600 font-semibold text-emerald-600"
+                    : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                }`}
               >
                 <Icon
                   icon={tab.icon}
                   width={16}
                   height={16}
-                  className={`
-                    shrink-0 transition-colors
-                    ${
-                      isActive
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300"
-                    }
-                  `}
+                  className={isActive ? "text-emerald-600" : "text-slate-400"}
                 />
-
-                <span>{tab.label}</span>
+                {tab.label}
               </button>
             );
           })}
@@ -286,7 +293,7 @@ export default function CompanySetupForm() {
       {/* =====================================================
           Active Section Header
           ===================================================== */}
-      <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 dark:border-slate-800/80">
+      <div className="flex items-center gap-3 px-6 pt-4">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
           <Icon
             icon={
@@ -312,7 +319,7 @@ export default function CompanySetupForm() {
       {/* =====================================================
           Content
           ===================================================== */}
-      <div className="p-3 sm:p-4">
+      <div className="px-6 pb-6 pt-4">
         {activeTab === "general" && (
           <GeneralTab
             initialProfile={profile}
@@ -359,6 +366,7 @@ export default function CompanySetupForm() {
             </p>
           </div>
         )}
+      </div>
       </div>
     </div>
   );

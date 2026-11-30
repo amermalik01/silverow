@@ -2,37 +2,58 @@
 
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState } from "react";
+import { Icon } from "@iconify/react";
+import { toast } from "sonner";
+
 import MasterDropdown from "@/app/components/common/MasterDropdown";
 import CurrencyDropdown from "@/app/components/common/CurrencyDropdown";
+import NumericTextInput from "@/components/ui/NumericTextInput";
+import { UploadDropzone } from "@/lib/uploadthing";
+import { notifyCompanyBrandingChanged } from "@/app/components/layout/header/CompanyBrand";
 
 import { CompanyProfile } from "../CompanySetupForm";
-import { Button } from "@/components/ui/button";
-import NumericTextInput from "@/components/ui/NumericTextInput";
 
 interface GeneralTabProps {
   initialProfile: CompanyProfile | null;
   onUpdated?: () => void;
 }
 
-export default function GeneralTab({
-  initialProfile,
-  onUpdated,
-}: GeneralTabProps) {
+/* ---- theme (same as the parties / items / HR records) ---- */
+const cardClass =
+  "rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#11161D] p-4 shadow-2xs";
+const inputClass =
+  "w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-black outline-none transition-colors placeholder:text-slate-400 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100/80 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:disabled:border-slate-800 dark:disabled:bg-slate-900/70";
+const rowClass = "grid grid-cols-12 items-center gap-x-3 gap-y-1 max-w-[560px]";
+const labelClass = "col-span-4 text-sm font-medium text-black dark:text-slate-400";
+const fieldClass = "col-span-8 min-w-0";
+
+function SectionTitle({ icon, title, extra }: { icon: string; title: string; extra?: React.ReactNode }) {
+  return (
+    <div className="mb-3.5 flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2 text-sm font-semibold text-black dark:text-slate-100">
+        <Icon icon={icon} className="text-2xl text-emerald-800 dark:text-emerald-400" />
+        {title}
+      </div>
+      {extra}
+    </div>
+  );
+}
+
+export default function GeneralTab({ initialProfile, onUpdated }: GeneralTabProps) {
   const [profile, setProfile] = useState<CompanyProfile | null>(initialProfile);
   const [loading, setLoading] = useState(!initialProfile);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState({ type: "", text: "" });
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const noop = () => {};
+  const [uploading, setUploading] = useState(false);
+  const [removingLogo, setRemovingLogo] = useState(false);
+  const [nameError, setNameError] = useState("");
 
   useEffect(() => {
     if (!initialProfile) {
       fetch("/api/setup/general/company")
         .then((res) => res.json())
         .then((data) => setProfile(data.profile || data))
-        .catch((err) => setMessage({ type: "error", text: err.message }))
+        .catch((err) => toast.error(err.message))
         .finally(() => setLoading(false));
     } else {
       setProfile(initialProfile);
@@ -40,33 +61,23 @@ export default function GeneralTab({
     }
   }, [initialProfile]);
 
+  const update = <K extends keyof CompanyProfile>(key: K, value: CompanyProfile[K]) =>
+    setProfile((prev) => (prev ? { ...prev, [key]: value } : prev));
+
   const handleChange = (
-    e: React.ChangeEvent<
-      HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
-    >,
-  ) => {
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
+  ) => update(e.target.name as keyof CompanyProfile, e.target.value as never);
+
+  const handleSave = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!profile) return;
-    setProfile({ ...profile, [e.target.name]: e.target.value });
-  };
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 2 * 1024 * 1024) {
-      setMessage({ type: "error", text: "File size must be under 2MB" });
+    if (!profile.name?.trim()) {
+      setNameError("Company name is required.");
       return;
     }
-
-    const previewUrl = URL.createObjectURL(file);
-    setProfile((prev) => (prev ? { ...prev, logo_url: previewUrl } : null));
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!profile) return;
+    setNameError("");
     setSaving(true);
-    setMessage({ type: "", text: "" });
 
     try {
       const res = await fetch("/api/setup/general/company", {
@@ -74,250 +85,303 @@ export default function GeneralTab({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(profile),
       });
-      if (!res.ok) throw new Error("Could not save company configuration.");
-      setMessage({
-        type: "success",
-        text: "Company settings updated successfully.",
-      });
-      if (onUpdated) onUpdated();
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Could not save company configuration.");
+
+      toast.success("Company settings updated successfully.");
+      notifyCompanyBrandingChanged({ name: profile.name.trim() });
+      onUpdated?.();
     } catch (err) {
-      setMessage({
-        type: "error",
-        text: err instanceof Error ? err.message : "An error occurred.",
-      });
+      toast.error(err instanceof Error ? err.message : "An error occurred.");
     } finally {
       setSaving(false);
     }
   };
 
+  const handleReset = () => {
+    setProfile(initialProfile);
+    setNameError("");
+  };
+
+  const removeLogo = async () => {
+    setRemovingLogo(true);
+    try {
+      const res = await fetch("/api/setup/general/company/logo", { method: "DELETE" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Failed to remove the logo.");
+      update("logo_url", undefined);
+      notifyCompanyBrandingChanged({ logo_url: null });
+      toast.success("Company logo removed.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to remove the logo.");
+    } finally {
+      setRemovingLogo(false);
+    }
+  };
+
   if (loading) {
     return (
-      <div className="text-gray-500 py-4">Loading general configuration...</div>
+      <div className="animate-pulse space-y-4">
+        <div className="h-48 rounded-xl bg-slate-100 dark:bg-slate-800" />
+        <div className="h-32 rounded-xl bg-slate-100 dark:bg-slate-800" />
+      </div>
     );
   }
 
+  const outlineButton =
+    "flex h-9 items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800";
+
   return (
-    <form onSubmit={handleSave} className="space-y-6">
-      {message.text && (
-        <div
-          className={`p-3 border text-xs rounded ${
-            message.type === "success"
-              ? "bg-green-50 border-green-200 text-green-700"
-              : "bg-red-50 border-red-200 text-red-700"
-          }`}
-        >
-          {message.text}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        {/* Left Column */}
-        <div className="space-y-3">
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">
-              Name <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="text"
-              name="name"
-              required
-              className="col-span-2 border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
-              value={profile?.name || ""}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">Address Line 1</label>
-            <input
-              type="text"
-              name="address_line1"
-              className="col-span-2 border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
-              value={profile?.address_line1 || ""}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">Address Line 2</label>
-            <input
-              type="text"
-              name="address_line2"
-              className="col-span-2 border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
-              value={profile?.address_line2 || ""}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div className="grid grid-cols-3 items-center gap-2">
-            <span />
-            <div className="col-span-2 grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                name="city"
-                placeholder="City / Town"
-                className="border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
-                value={profile?.city || ""}
-                onChange={handleChange}
-              />
-              <input
-                type="text"
-                name="county"
-                placeholder="County"
-                className="border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
-                value={profile?.county || ""}
-                onChange={handleChange}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 items-center gap-2">
-            <span />
-            <div className="col-span-2 grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                name="postal_code"
-                placeholder="Postcode"
-                className="border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
-                value={profile?.postal_code || ""}
-                onChange={handleChange}
-              />
-              <MasterDropdown
-                type="Country"
-                value={profile?.country_code || "United Kingdom"}
-                onChange={(val) =>
-                  setProfile((prev) =>
-                    prev ? { ...prev, country_code: val || "" } : null,
-                  )
-                }
-                className="border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">Telephone</label>
-            <input
-              type="text"
-              name="telephone"
-              className="col-span-2 border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
-              value={profile?.telephone || ""}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">Fax</label>
-            <input
-              type="text"
-              name="fax"
-              className="col-span-2 border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
-              value={profile?.fax || ""}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div className="grid grid-cols-3 items-start gap-2 pt-1">
-            <label className="font-medium text-gray-700 pt-1">
-              Additional Printable Info
-            </label>
-            <textarea
-              rows={3}
-              name="additional_printable_info"
-              className="col-span-2 border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600 resize-none"
-              value={profile?.additional_printable_info || ""}
-              onChange={handleChange}
-            />
-          </div>
-        </div>
-
-        {/* Right Column */}
-        <div className="space-y-3">
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">Web Address</label>
-            <input
-              type="text"
-              name="web_address"
-              className="col-span-2 border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600"
-              value={profile?.web_address || ""}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">Base Currency</label>
-
-            <CurrencyDropdown
-              value={profile?.base_currency} // e.g. "GBP"
-              valueKey="code"
-              onChange={(val) =>
-                setProfile((prev) =>
-                  prev ? { ...prev, base_currency: val || "" } : null,
-                )
-              }
-              className="border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600 bg-white"
-            />
-          </div>
-
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">Number of Users</label>
-            {/* <input
-              type="number"
-              disabled
-              className="col-span-2 border px-2.5 py-1.5 rounded bg-gray-50 text-gray-500 cursor-not-allowed"
-              value={profile?.number_of_users || 100}
-            /> */}
-            <NumericTextInput
-              allowDecimals={false}
-              value={Number(profile?.number_of_users) || 100}
-              disabled
-              onChange={noop}
-              className="col-span-2 border px-2.5 py-1.5 rounded bg-gray-50 text-gray-500 cursor-not-allowed"
-            />
-          </div>
-
-          <div className="grid grid-cols-3 items-start gap-2 pt-2">
-            <label className="font-medium text-gray-700 pt-1">
-              Company Logo
-            </label>
-            <div className="col-span-2 space-y-3">
-              <Button
-                type="button"
-                className="border border-gray-300 px-3 py-1.5 rounded bg-gray-50 hover:bg-gray-100 font-medium text-gray-700"
-              >
-                Change File
-              </Button>
-              <div className="p-3 border rounded bg-white w-48 h-20 flex items-center justify-center border-dashed">
-                {profile?.logo_url ? (
-                  <img
-                    src={profile.logo_url}
-                    alt="Company Logo"
-                    className="max-h-full max-w-full object-contain"
-                  />
-                ) : (
-                  <span className="text-gray-400 font-semibold tracking-wider">
-                    LOGOTYPE
-                  </span>
-                )}
-              </div>
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded text-amber-900 space-y-1 text-[11px]">
-                <p className="font-semibold">Note</p>
-                <p>Supported file formats are jpg / png / jpeg</p>
-                <p>File size should be less than 2 MB</p>
-                <p>For best results, upload with dimensions 200 × 200 px</p>
-              </div>
-            </div>
-          </div>
+    <form onSubmit={handleSave} className="space-y-4">
+      {/* Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[12px] text-slate-500 dark:text-slate-400">
+          These details appear on printed documents and in the app header.
+        </p>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={handleReset} disabled={saving} className={outlineButton}>
+            <Icon icon="tabler:arrow-back-up" className="h-4 w-4" />
+            Reset
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="flex h-9 items-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-60"
+          >
+            <Icon icon={saving ? "svg-spinners:180-ring-with-bg" : "lucide:save"} className="h-4 w-4" />
+            {saving ? "Saving..." : "Save Changes"}
+          </button>
         </div>
       </div>
 
-      <div className="flex justify-end gap-2 pt-4 border-t">
-        <Button type="submit" disabled={saving} variant="save">
-          {saving ? "Saving..." : "Edit / Save"}
-        </Button>
-        <Button type="button" variant="cancel">
-          Cancel
-        </Button>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        {/* Company details */}
+        <section className={`${cardClass} xl:col-span-7`}>
+          <SectionTitle icon="tabler:building" title="Company Details" />
+
+          <div className="space-y-3">
+            <div className={rowClass}>
+              <label className={labelClass}>
+                Name <span className="text-red-500">*</span>
+              </label>
+              <div className={fieldClass}>
+                <input
+                  type="text"
+                  name="name"
+                  value={profile?.name || ""}
+                  onChange={(e) => {
+                    handleChange(e);
+                    if (nameError) setNameError("");
+                  }}
+                  className={`${inputClass} ${nameError ? "border-red-500 focus:border-red-500 focus:ring-red-500" : ""}`}
+                />
+                {nameError && <p className="mt-0.5 text-[11px] text-red-500">{nameError}</p>}
+              </div>
+            </div>
+
+            <div className={rowClass}>
+              <label className={labelClass}>Address Line 1</label>
+              <div className={fieldClass}>
+                <input type="text" name="address_line1" value={profile?.address_line1 || ""} onChange={handleChange} className={inputClass} />
+              </div>
+            </div>
+
+            <div className={rowClass}>
+              <label className={labelClass}>Address Line 2</label>
+              <div className={fieldClass}>
+                <input type="text" name="address_line2" value={profile?.address_line2 || ""} onChange={handleChange} className={inputClass} />
+              </div>
+            </div>
+
+            <div className={rowClass}>
+              <label className={labelClass}>City / County</label>
+              <div className={`${fieldClass} grid grid-cols-2 gap-2`}>
+                <input type="text" name="city" placeholder="City / Town" value={profile?.city || ""} onChange={handleChange} className={inputClass} />
+                <input type="text" name="county" placeholder="County" value={profile?.county || ""} onChange={handleChange} className={inputClass} />
+              </div>
+            </div>
+
+            <div className={rowClass}>
+              <label className={labelClass}>Postcode / Country</label>
+              <div className={`${fieldClass} grid grid-cols-2 gap-2`}>
+                <input type="text" name="postal_code" placeholder="Postcode" value={profile?.postal_code || ""} onChange={handleChange} className={`${inputClass} uppercase`} />
+                <MasterDropdown
+                  type="Country"
+                  value={profile?.country_code || "GB"}
+                  valueKey="code"
+                  displayFormat="name"
+                  onChange={(val) => update("country_code", val || "")}
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            <div className={rowClass}>
+              <label className={labelClass}>Telephone</label>
+              <div className={fieldClass}>
+                <input type="tel" name="telephone" value={profile?.telephone || ""} onChange={handleChange} className={inputClass} />
+              </div>
+            </div>
+
+            <div className={rowClass}>
+              <label className={labelClass}>Fax</label>
+              <div className={fieldClass}>
+                <input type="text" name="fax" value={profile?.fax || ""} onChange={handleChange} className={inputClass} />
+              </div>
+            </div>
+
+            <div className={rowClass}>
+              <label className={labelClass}>Web Address</label>
+              <div className={fieldClass}>
+                <input type="text" name="web_address" placeholder="www.example.com" value={profile?.web_address || ""} onChange={handleChange} className={inputClass} />
+              </div>
+            </div>
+
+            <div className={`${rowClass} items-start`}>
+              <label className={`${labelClass} pt-1.5`}>Additional Printable Info</label>
+              <div className={fieldClass}>
+                <textarea
+                  rows={3}
+                  name="additional_printable_info"
+                  value={profile?.additional_printable_info || ""}
+                  onChange={handleChange}
+                  placeholder="Shown on printed documents (e.g. registration details)"
+                  className={`${inputClass} resize-none`}
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div className="space-y-4 xl:col-span-5">
+          {/* Logo */}
+          <section className={cardClass}>
+            <SectionTitle
+              icon="tabler:photo"
+              title="Company Logo"
+              extra={
+                profile?.logo_url ? (
+                  <button
+                    type="button"
+                    onClick={() => void removeLogo()}
+                    disabled={removingLogo || uploading}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:hover:bg-red-950/40"
+                  >
+                    <Icon icon={removingLogo ? "svg-spinners:180-ring-with-bg" : "tabler:trash"} className="h-4 w-4" />
+                    Remove
+                  </button>
+                ) : null
+              }
+            />
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-5">
+              {/* Preview */}
+              <div className="sm:col-span-2">
+                <div className="flex h-36 items-center justify-center rounded-xl border border-slate-200 bg-[linear-gradient(45deg,#f8fafc_25%,transparent_25%),linear-gradient(-45deg,#f8fafc_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#f8fafc_75%),linear-gradient(-45deg,transparent_75%,#f8fafc_75%)] bg-[length:16px_16px] bg-[position:0_0,0_8px,8px_-8px,-8px_0] p-3 dark:border-slate-700 dark:bg-slate-900">
+                  {profile?.logo_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={profile.logo_url} alt="Company logo" className="max-h-full max-w-full object-contain" />
+                  ) : (
+                    <div className="text-center">
+                      <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-800 text-base font-bold text-white">
+                        {(profile?.name || "C")
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((p) => p.charAt(0).toUpperCase())
+                          .join("")}
+                      </span>
+                      <p className="mt-2 text-[11px] text-slate-500">No logo — the name is shown</p>
+                    </div>
+                  )}
+                </div>
+                <p className="mt-1.5 text-center text-[11px] text-slate-500">Header preview</p>
+              </div>
+
+              {/* Upload */}
+              <div className="sm:col-span-3">
+                <div className="rounded-xl border border-dashed border-emerald-400/80 bg-emerald-50/15 p-3 dark:border-emerald-800/80 dark:bg-[#11161D]">
+                  <UploadDropzone
+                    endpoint="companyLogoUploader"
+                    config={{ mode: "auto" }}
+                    onUploadBegin={() => setUploading(true)}
+                    onClientUploadComplete={(res) => {
+                      setUploading(false);
+                      const file = res?.[0];
+                      const url =
+                        (file?.serverData as { fileUrl?: string } | undefined)?.fileUrl ||
+                        file?.ufsUrl ||
+                        file?.url;
+                      if (url) {
+                        update("logo_url", url);
+                        notifyCompanyBrandingChanged({ logo_url: url });
+                      }
+                      toast.success("Company logo uploaded.");
+                    }}
+                    onUploadError={(error: Error) => {
+                      setUploading(false);
+                      toast.error(error.message || "Logo upload failed.");
+                    }}
+                    appearance={{
+                      container: "w-full border-0 bg-transparent p-0 gap-1.5",
+                      label: "text-sm font-bold text-black dark:text-slate-100 cursor-pointer",
+                      allowedContent: "text-[11px] text-slate-600 dark:text-slate-400",
+                      button: `h-9 px-4 rounded-lg text-sm font-semibold text-white ${
+                        uploading ? "bg-slate-400 cursor-not-allowed" : "bg-emerald-700 hover:bg-emerald-800"
+                      }`,
+                    }}
+                    content={{
+                      uploadIcon: (
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-200/70 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400">
+                          <Icon icon="tabler:cloud-upload" className="text-xl" />
+                        </div>
+                      ),
+                      label: uploading ? "Uploading..." : profile?.logo_url ? "Replace logo" : "Upload logo",
+                      allowedContent: "PNG, JPG, WEBP or SVG • max 2 MB",
+                      button: uploading ? "Uploading..." : profile?.logo_url ? "Replace" : "Upload",
+                    }}
+                  />
+                </div>
+                <ul className="mt-2 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <li>• Saved straight away — no need to press Save.</li>
+                  <li>• Best results: a wide logo on a transparent background, about 300 × 100 px.</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          {/* Preferences */}
+          <section className={cardClass}>
+            <SectionTitle icon="tabler:adjustments" title="Preferences" />
+            <div className="space-y-3">
+              <div className={rowClass}>
+                <label className={labelClass}>Base Currency</label>
+                <div className={fieldClass}>
+                  <CurrencyDropdown
+                    value={profile?.base_currency}
+                    valueKey="code"
+                    onChange={(val) => update("base_currency", val || "")}
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div className={rowClass}>
+                <label className={labelClass}>Number of Users</label>
+                <div className={fieldClass}>
+                  <NumericTextInput
+                    allowDecimals={false}
+                    value={Number(profile?.number_of_users) || 100}
+                    disabled
+                    onChange={() => {}}
+                    className={`${inputClass} tabular-nums`}
+                  />
+                  <p className="mt-0.5 text-[11px] text-slate-500">Set by your subscription plan.</p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
     </form>
   );

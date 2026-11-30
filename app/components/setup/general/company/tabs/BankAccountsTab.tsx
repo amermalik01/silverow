@@ -3,9 +3,27 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { Icon } from "@iconify/react";
+import { toast } from "sonner";
+
 import MasterDropdown from "@/app/components/common/MasterDropdown";
 import CurrencyDropdown from "@/app/components/common/CurrencyDropdown";
-import { Button } from "@/components/ui/button";
+import {
+  ConfirmDeleteModal,
+  EmptyState,
+  FieldRow,
+  FormHeader,
+  ListToolbar,
+  SectionTitle,
+  cardClass,
+  errorInputClass,
+  iconButtonClass,
+  iconDangerButtonClass,
+  inputClass,
+  tableHeadRowClass,
+  tableRowClass,
+  tableWrapClass,
+} from "./setupKit";
 
 interface BankAccount {
   id?: string;
@@ -31,6 +49,18 @@ interface BankAccount {
   email: string;
 }
 
+type RequiredKey = "account_name" | "account_no" | "bank_name";
+
+const REQUIRED: Record<RequiredKey, string> = {
+  account_name: "Account name is required.",
+  account_no: "Account number is required.",
+  bank_name: "Bank name is required.",
+};
+
+/** "****1234" style mask for the list */
+const maskAccount = (value?: string) =>
+  value && value.length > 4 ? `•••• ${value.slice(-4)}` : value || "—";
+
 export default function BankAccountsTab() {
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
   const [mode, setMode] = useState<"list" | "form">("list");
@@ -38,19 +68,19 @@ export default function BankAccountsTab() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<Partial<Record<RequiredKey, string>>>({});
+  const [deleteTarget, setDeleteTarget] = useState<BankAccount | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-  // Fetch accounts from API for this specific company
   const fetchAccounts = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch(
-        `/api/setup/general/company/bank-accounts?search=${encodeURIComponent(
-          search,
-        )}`,
+        `/api/setup/general/company/bank-accounts?search=${encodeURIComponent(search)}`,
       );
       if (res.ok) {
         const data = await res.json();
-        setBankAccounts(data);
+        setBankAccounts(Array.isArray(data) ? data : data.bankAccounts || []);
       }
     } catch (err) {
       console.error("Failed to fetch bank accounts:", err);
@@ -60,415 +90,270 @@ export default function BankAccountsTab() {
   }, [search]);
 
   useEffect(() => {
-    fetchAccounts();
+    void fetchAccounts();
   }, [fetchAccounts]);
 
-  // Save/Update record handler
+  const set = <K extends keyof BankAccount>(key: K, value: BankAccount[K]) => {
+    setCurrent((prev) => ({ ...prev, [key]: value }));
+    if (key in REQUIRED && errors[key as RequiredKey]) {
+      setErrors((prev) => ({ ...prev, [key]: undefined }));
+    }
+  };
+
+  const openForm = (bank?: BankAccount) => {
+    setCurrent(bank ? { ...bank } : { currency: "GBP", country_code: "GB" });
+    setErrors({});
+    setMode("form");
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const nextErrors: Partial<Record<RequiredKey, string>> = {};
+    (Object.keys(REQUIRED) as RequiredKey[]).forEach((key) => {
+      if (!String(current[key] ?? "").trim()) nextErrors[key] = REQUIRED[key];
+    });
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
     setSaving(true);
     try {
-      const payload = { ...current };
-      const method = current.id ? "PUT" : "POST";
-
       const res = await fetch("/api/setup/general/company/bank-accounts", {
-        method,
+        method: current.id ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(current),
       });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Failed to save bank account.");
 
-      if (res.ok) {
-        setMode("list");
-        setCurrent({});
-        fetchAccounts();
-      } else {
-        const err = await res.json();
-        alert(`Error: ${err.error}`);
-      }
+      toast.success(current.id ? "Bank account updated." : "Bank account added.");
+      setMode("list");
+      setCurrent({});
+      void fetchAccounts();
     } catch (err) {
-      console.error("Failed to save bank account:", err);
+      toast.error(err instanceof Error ? err.message : "Failed to save bank account.");
     } finally {
       setSaving(false);
     }
   };
 
-  // Delete handler
-  const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this bank account?")) return;
+  const confirmDelete = async () => {
+    if (!deleteTarget?.id) return;
+    setDeleting(true);
     try {
-      const res = await fetch(
-        `/api/setup/general/company/bank-accounts?id=${id}`,
-        { method: "DELETE" },
-      );
-      if (res.ok) {
-        fetchAccounts();
-      }
+      const res = await fetch(`/api/setup/general/company/bank-accounts?id=${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Failed to delete bank account.");
+      toast.success("Bank account deleted.");
+      setDeleteTarget(null);
+      void fetchAccounts();
     } catch (err) {
-      console.error("Failed to delete bank account:", err);
+      toast.error(err instanceof Error ? err.message : "Failed to delete bank account.");
+    } finally {
+      setDeleting(false);
     }
   };
 
+  /* ------------------------------ FORM ------------------------------ */
+  if (mode === "form") {
+    return (
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <FormHeader
+          title={current.id ? "Edit Bank Account" : "Add Bank Account"}
+          subtitle="Shown on invoices and used for payments."
+          onBack={() => setMode("list")}
+          saving={saving}
+        />
+
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <section className={cardClass}>
+            <SectionTitle icon="tabler:credit-card" title="Account Details" />
+            <div className="space-y-3">
+              <FieldRow label="Account Name" required error={errors.account_name}>
+                <input type="text" value={current.account_name || ""} onChange={(e) => set("account_name", e.target.value)} className={`${inputClass} ${errors.account_name ? errorInputClass : ""}`} />
+              </FieldRow>
+              <FieldRow label="Preferred Name">
+                <input type="text" placeholder="e.g. Main GBP account" value={current.preferred_name || ""} onChange={(e) => set("preferred_name", e.target.value)} className={inputClass} />
+              </FieldRow>
+              <FieldRow label="Sort Code">
+                <input type="text" placeholder="00-00-00" value={current.sort_code || ""} onChange={(e) => set("sort_code", e.target.value)} className={`${inputClass} font-mono`} />
+              </FieldRow>
+              <FieldRow label="Account No." required error={errors.account_no}>
+                <input type="text" value={current.account_no || ""} onChange={(e) => set("account_no", e.target.value)} className={`${inputClass} font-mono ${errors.account_no ? errorInputClass : ""}`} />
+              </FieldRow>
+              <FieldRow label="Swift Code / BIC">
+                <input type="text" value={current.swift_code || ""} onChange={(e) => set("swift_code", e.target.value.toUpperCase())} className={`${inputClass} font-mono uppercase`} />
+              </FieldRow>
+              <FieldRow label="IBAN">
+                <input type="text" value={current.iban || ""} onChange={(e) => set("iban", e.target.value.toUpperCase())} className={`${inputClass} font-mono uppercase`} />
+              </FieldRow>
+              <FieldRow label="Currency">
+                <CurrencyDropdown
+                  value={current.currency}
+                  valueKey="code"
+                  onChange={(val) => set("currency", val || "")}
+                  className={inputClass}
+                />
+              </FieldRow>
+              <FieldRow label="G/L No.">
+                <input type="text" value={current.gl_no || ""} onChange={(e) => set("gl_no", e.target.value)} className={inputClass} />
+              </FieldRow>
+            </div>
+          </section>
+
+          <div className="space-y-4">
+            <section className={cardClass}>
+              <SectionTitle icon="tabler:building-bank" title="Bank" />
+              <div className="space-y-3">
+                <FieldRow label="Bank Name" required error={errors.bank_name}>
+                  <input type="text" value={current.bank_name || ""} onChange={(e) => set("bank_name", e.target.value)} className={`${inputClass} ${errors.bank_name ? errorInputClass : ""}`} />
+                </FieldRow>
+                <FieldRow label="Address Line 1">
+                  <input type="text" value={current.address_line1 || ""} onChange={(e) => set("address_line1", e.target.value)} className={inputClass} />
+                </FieldRow>
+                <FieldRow label="Address Line 2">
+                  <input type="text" value={current.address_line2 || ""} onChange={(e) => set("address_line2", e.target.value)} className={inputClass} />
+                </FieldRow>
+                <FieldRow label="City / County">
+                  <div className="grid grid-cols-2 gap-2">
+                    <input type="text" placeholder="City" value={current.city || ""} onChange={(e) => set("city", e.target.value)} className={inputClass} />
+                    <input type="text" placeholder="County" value={current.county || ""} onChange={(e) => set("county", e.target.value)} className={inputClass} />
+                  </div>
+                </FieldRow>
+                <FieldRow label="Postcode / Country">
+                  <div className="grid grid-cols-2 gap-2">
+                    <input type="text" placeholder="Postcode" value={current.postal_code || ""} onChange={(e) => set("postal_code", e.target.value)} className={`${inputClass} uppercase`} />
+                    <MasterDropdown
+                      type="Country"
+                      value={current.country_code || "GB"}
+                      valueKey="code"
+                      displayFormat="name"
+                      onChange={(val) => set("country_code", val || "")}
+                      className={inputClass}
+                    />
+                  </div>
+                </FieldRow>
+              </div>
+            </section>
+
+            <section className={cardClass}>
+              <SectionTitle icon="tabler:address-book" title="Bank Contact" />
+              <div className="space-y-3">
+                <FieldRow label="Contact Name">
+                  <input type="text" value={current.contact_name || ""} onChange={(e) => set("contact_name", e.target.value)} className={inputClass} />
+                </FieldRow>
+                <FieldRow label="Mobile / Telephone">
+                  <div className="grid grid-cols-2 gap-2">
+                    <input type="tel" placeholder="Mobile" value={current.mobile || ""} onChange={(e) => set("mobile", e.target.value)} className={inputClass} />
+                    <input type="tel" placeholder="Telephone" value={current.telephone || ""} onChange={(e) => set("telephone", e.target.value)} className={inputClass} />
+                  </div>
+                </FieldRow>
+                <FieldRow label="Fax">
+                  <input type="text" value={current.fax || ""} onChange={(e) => set("fax", e.target.value)} className={inputClass} />
+                </FieldRow>
+                <FieldRow label="Email">
+                  <input type="email" placeholder="e.g. myname@example.com" value={current.email || ""} onChange={(e) => set("email", e.target.value)} className={inputClass} />
+                </FieldRow>
+              </div>
+            </section>
+          </div>
+        </div>
+      </form>
+    );
+  }
+
+  /* ------------------------------ LIST ------------------------------ */
   return (
     <div className="space-y-4">
-      {mode === "list" ? (
-        <div>
-          <div className="flex justify-between items-center mb-4">
-            <input
-              type="text"
-              placeholder="Search bank accounts..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="border px-3 py-1.5 rounded w-64 focus:outline-none focus:ring-1 focus:ring-emerald-600 text-xs"
-            />
-            <Button
-              type="button"
-              onClick={() => {
-                setCurrent({
-                  currency: "British Pound",
-                });
-                setMode("form");
-              }}
-              variant="add_line"
-              // className="bg-emerald-800 hover:bg-emerald-900 text-white px-4 py-1.5 rounded font-medium text-xs"
-            >
-              Add
-            </Button>
-          </div>
+      <ListToolbar
+        search={search}
+        onSearch={setSearch}
+        placeholder="Search bank accounts..."
+        count={bankAccounts.length}
+        addLabel="Add Bank Account"
+        onAdd={() => openForm()}
+      />
 
-          <div className="border rounded overflow-hidden">
-            <table className="w-full text-left table-fixed border-collapse text-xs">
-              <thead className="bg-gray-100 border-b">
-                <tr>
-                  <th className="p-2.5 font-semibold">Preferred Name</th>
-                  <th className="p-2.5 font-semibold">Bank Name</th>
-                  <th className="p-2.5 font-semibold">Currency</th>
-                  <th className="p-2.5 font-semibold">Account Name</th>
-                  <th className="p-2.5 font-semibold">Sort Code</th>
-                  <th className="p-2.5 font-semibold">Account No.</th>
-                  <th className="p-2.5 font-semibold text-right">Actions</th>
+      {loading && bankAccounts.length === 0 ? (
+        <div className="h-40 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+      ) : bankAccounts.length === 0 ? (
+        <EmptyState
+          icon="tabler:building-bank"
+          text={search ? "No bank accounts match your search." : 'No bank accounts yet. Click "Add Bank Account" to add one.'}
+        />
+      ) : (
+        <div className={tableWrapClass}>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] border-collapse text-left text-sm">
+              <thead>
+                <tr className={tableHeadRowClass}>
+                  <th className="px-4 py-2.5">Account</th>
+                  <th className="px-3 py-2.5">Bank</th>
+                  <th className="px-3 py-2.5">Currency</th>
+                  <th className="px-3 py-2.5">Sort Code</th>
+                  <th className="px-3 py-2.5">Account No.</th>
+                  <th className="w-24 px-4 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={7} className="text-center py-6 text-gray-500">
-                      Loading bank accounts...
+                {bankAccounts.map((bank) => (
+                  <tr key={bank.id} className={tableRowClass}>
+                    <td className="px-4 py-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
+                          <Icon icon="tabler:building-bank" className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-black dark:text-slate-100">
+                            {bank.preferred_name || bank.account_name}
+                          </p>
+                          {bank.preferred_name && (
+                            <p className="truncate text-[11px] text-slate-500">{bank.account_name}</p>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300">{bank.bank_name}</td>
+                    <td className="px-3 py-2.5">
+                      <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
+                        {bank.currency || "—"}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 font-mono text-slate-700 dark:text-slate-300">{bank.sort_code || "—"}</td>
+                    <td className="px-3 py-2.5 font-mono text-slate-700 dark:text-slate-300">{maskAccount(bank.account_no)}</td>
+                    <td className="px-4 py-2.5">
+                      <div className="flex justify-end gap-1">
+                        <button type="button" onClick={() => openForm(bank)} className={iconButtonClass} title="Edit">
+                          <Icon icon="tabler:pencil" className="h-4 w-4" />
+                        </button>
+                        <button type="button" onClick={() => setDeleteTarget(bank)} className={iconDangerButtonClass} title="Delete">
+                          <Icon icon="tabler:trash" className="h-4 w-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
-                ) : bankAccounts.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="text-center py-6 text-gray-500">
-                      No bank account configuration registered.
-                    </td>
-                  </tr>
-                ) : (
-                  bankAccounts.map((bank) => (
-                    <tr key={bank.id} className="border-b hover:bg-gray-50">
-                      <td className="p-2.5 font-medium">
-                        {bank.preferred_name || "-"}
-                      </td>
-                      <td className="p-2.5">{bank.bank_name}</td>
-                      <td className="p-2.5">{bank.currency}</td>
-                      <td className="p-2.5">{bank.account_name}</td>
-                      <td className="p-2.5">{bank.sort_code || "-"}</td>
-                      <td className="p-2.5">{bank.account_no}</td>
-                      <td className="p-2.5 text-right space-x-2">
-                        <Button
-                          type="button"
-                          onClick={() => {
-                            setCurrent(bank);
-                            setMode("form");
-                          }}
-                          variant="edit"
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          type="button"
-                          onClick={() => bank.id && handleDelete(bank.id)}
-                          variant="cancel"
-                        >
-                          Delete
-                        </Button>
-                      </td>
-                    </tr>
-                  ))
-                )}
+                ))}
               </tbody>
             </table>
           </div>
         </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="space-y-6 text-xs">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div className="space-y-3">
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">
-                  Account Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.account_name || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, account_name: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">
-                  Preferred Name
-                </label>
-                <input
-                  type="text"
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.preferred_name || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, preferred_name: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">Sort Code</label>
-                <div className="col-span-2 flex items-center gap-2">
-                  <input
-                    type="text"
-                    className="border px-2.5 py-1.5 rounded w-full"
-                    value={current.sort_code || ""}
-                    onChange={(e) =>
-                      setCurrent({ ...current, sort_code: e.target.value })
-                    }
-                  />
-                  <label className="font-medium text-gray-700 whitespace-nowrap">
-                    Account No. <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    className="border px-2.5 py-1.5 rounded w-full"
-                    value={current.account_no || ""}
-                    onChange={(e) =>
-                      setCurrent({ ...current, account_no: e.target.value })
-                    }
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">
-                  Swift Code / BIC
-                </label>
-                <input
-                  type="text"
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.swift_code || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, swift_code: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">IBAN</label>
-                <input
-                  type="text"
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.iban || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, iban: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">Currency</label>
-                <CurrencyDropdown
-                  value={current?.currency} // e.g. "GBP"
-                  valueKey="code"
-                  onChange={(val) =>
-                    setCurrent({ ...current, currency: val || "" })
-                  }
-                  className="border px-2.5 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-emerald-600 bg-white"
-                />
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">G/L No.</label>
-                <input
-                  type="text"
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.gl_no || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, gl_no: e.target.value })
-                  }
-                />
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">
-                  Bank Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.bank_name || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, bank_name: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">
-                  Address Line 1
-                </label>
-                <input
-                  type="text"
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.address_line1 || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, address_line1: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">
-                  Address Line 2
-                </label>
-                <input
-                  type="text"
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.address_line2 || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, address_line2: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <span />
-                <div className="col-span-2 grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    placeholder="City"
-                    className="border px-2.5 py-1.5 rounded"
-                    value={current.city || ""}
-                    onChange={(e) =>
-                      setCurrent({ ...current, city: e.target.value })
-                    }
-                  />
-                  <input
-                    type="text"
-                    placeholder="County"
-                    className="border px-2.5 py-1.5 rounded"
-                    value={current.county || ""}
-                    onChange={(e) =>
-                      setCurrent({ ...current, county: e.target.value })
-                    }
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <span />
-                <div className="col-span-2 grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    placeholder="Postcode"
-                    className="border px-2.5 py-1.5 rounded"
-                    value={current.postal_code || ""}
-                    onChange={(e) =>
-                      setCurrent({ ...current, postal_code: e.target.value })
-                    }
-                  />
-                  <MasterDropdown
-                    type="Country"
-                    value={current.country_code || "Select Country"}
-                    onChange={(val) =>
-                      setCurrent((prev) => ({
-                        ...prev,
-                        country_code: val || "",
-                      }))
-                    }
-                    className="border px-2.5 py-1.5 rounded"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">
-                  Contact Name
-                </label>
-                <input
-                  type="text"
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.contact_name || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, contact_name: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">Mobile</label>
-                <input
-                  type="text"
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.mobile || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, mobile: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">Telephone</label>
-                <input
-                  type="text"
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.telephone || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, telephone: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">Fax</label>
-                <input
-                  type="text"
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.fax || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, fax: e.target.value })
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-3 items-center gap-2">
-                <label className="font-medium text-gray-700">Email</label>
-                <input
-                  type="email"
-                  placeholder="e.g. myname@example.com"
-                  className="col-span-2 border px-2.5 py-1.5 rounded"
-                  value={current.email || ""}
-                  onChange={(e) =>
-                    setCurrent({ ...current, email: e.target.value })
-                  }
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-4 border-t">
-            <Button
-              type="submit"
-              variant="save"
-            >
-              Save
-            </Button>
-            <Button
-              type="button"
-              onClick={() => setMode("list")}
-              variant="cancel"
-            >
-              Cancel
-            </Button>
-          </div>
-        </form>
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        title="Delete bank account?"
+        message={
+          <>
+            <strong>{deleteTarget?.preferred_name || deleteTarget?.account_name}</strong> at{" "}
+            {deleteTarget?.bank_name} will be removed. This cannot be undone.
+          </>
+        }
+        busy={deleting}
+        onConfirm={() => void confirmDelete()}
+        onClose={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

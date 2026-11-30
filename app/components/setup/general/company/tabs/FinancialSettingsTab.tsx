@@ -5,7 +5,18 @@
 import React, { useState, useEffect } from "react";
 import { DatePicker } from "@/components/ui/date-picker";
 import { format, parseISO } from "date-fns";
-import { Button } from "@/components/ui/button";
+import { Icon } from "@iconify/react";
+import { toast } from "sonner";
+
+import {
+  FieldRow,
+  SectionTitle,
+  cardClass,
+  errorInputClass,
+  inputClass,
+  outlineButtonClass,
+  primaryButtonClass,
+} from "./setupKit";
 
 export interface FinancialSettingsData {
   business_type: string;
@@ -45,10 +56,8 @@ export default function FinancialSettingsTab({
   const [loading, setLoading] = useState(!initialData);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [message, setMessage] = useState<{ type: string; text: string }>({
-    type: "",
-    text: "",
-  });
+  /* Last saved values, for Reset */
+  const [savedData, setSavedData] = useState<FinancialSettingsData | null>(null);
 
   // Sync props or fetch default financial settings if missing
   useEffect(() => {
@@ -62,7 +71,10 @@ export default function FinancialSettingsTab({
           return res.json();
         })
         .then((data) => {
-          if (data) setFormData(data);
+          if (data) {
+            setFormData(data);
+            setSavedData(data);
+          }
         })
         .catch(() => {
           // Fallback or ignore if endpoint isn't ready
@@ -144,7 +156,6 @@ export default function FinancialSettingsTab({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setMessage({ type: "", text: "" });
 
     if (!validateForm()) return;
 
@@ -163,15 +174,10 @@ export default function FinancialSettingsTab({
         if (!res.ok) throw new Error("Failed to save financial settings.");
       }
 
-      setMessage({
-        type: "success",
-        text: "Financial settings saved successfully.",
-      });
+      toast.success("Financial settings saved successfully.");
+      setSavedData(formData);
     } catch (err) {
-      setMessage({
-        type: "error",
-        text: err instanceof Error ? err.message : "An error occurred.",
-      });
+      toast.error(err instanceof Error ? err.message : "An error occurred.");
     } finally {
       setSaving(false);
     }
@@ -180,303 +186,188 @@ export default function FinancialSettingsTab({
   const isVatDisabled =
     formData.vat_scheme === "no_vat" || !formData.vat_scheme;
 
+  const handleReset = () => {
+    if (savedData) setFormData(savedData);
+    setErrors({});
+    onCancel?.();
+  };
+
+  /* Length of the financial year in months (for the badge) */
+  const yearMonths = (() => {
+    if (!formData.financial_year_start_date || !formData.financial_year_end_date) return null;
+    const s = parseISO(formData.financial_year_start_date);
+    const e = parseISO(formData.financial_year_end_date);
+    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || e <= s) return null;
+    return Math.round((e.getTime() - s.getTime()) / (86_400_000 * 30.44));
+  })();
+
+  const dateField = (
+    key: "financial_year_start_date" | "financial_year_end_date" | "date_of_incorporation",
+    maxDate?: Date,
+  ) => (
+    <DatePicker
+      value={formData[key] ? parseISO(formData[key]) : undefined}
+      onChange={(date) => handleChange(key, date ? format(date, "yyyy-MM-dd") : "")}
+      maxDate={maxDate}
+      className={`${inputClass} ${errors[key] ? errorInputClass : ""}`}
+    />
+  );
+
   if (loading) {
     return (
-      <div className="text-gray-500 py-4 text-xs">
-        Loading financial settings...
+      <div className="animate-pulse space-y-4">
+        <div className="h-40 rounded-xl bg-slate-100 dark:bg-slate-800" />
+        <div className="h-32 rounded-xl bg-slate-100 dark:bg-slate-800" />
       </div>
     );
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      {message.text && (
-        <div
-          className={`p-3 border text-xs rounded ${
-            message.type === "success"
-              ? "bg-green-50 border-green-200 text-green-700"
-              : "bg-red-50 border-red-200 text-red-700"
-          }`}
-        >
-          {message.text}
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {/* Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[12px] text-slate-500 dark:text-slate-400">
+          Legal and tax details used for accounting periods and VAT returns.
+        </p>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={handleReset} disabled={saving} className={outlineButtonClass}>
+            <Icon icon="tabler:arrow-back-up" className="h-4 w-4" />
+            Reset
+          </button>
+          <button type="submit" disabled={saving} className={primaryButtonClass}>
+            <Icon icon={saving ? "svg-spinners:180-ring-with-bg" : "lucide:save"} className="h-4 w-4" />
+            {saving ? "Saving..." : "Save Changes"}
+          </button>
         </div>
-      )}
+      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-4 text-xs text-gray-700">
-        {/* Left Column */}
-        <div className="space-y-4">
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">
-              Business Type <span className="text-red-500">*</span>
-            </label>
-            <div className="col-span-2">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        {/* Business */}
+        <section className={cardClass}>
+          <SectionTitle icon="tabler:briefcase" title="Business" />
+          <div className="space-y-3">
+            <FieldRow label="Business Type" required error={errors.business_type}>
               <select
                 value={formData.business_type}
                 onChange={(e) => handleChange("business_type", e.target.value)}
-                className={`w-full border rounded px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-600 bg-white ${
-                  errors.business_type ? "border-red-500" : "border-gray-300"
-                }`}
+                className={`${inputClass} ${errors.business_type ? errorInputClass : ""}`}
               >
                 <option value="">Select Business Type</option>
                 <option value="sole_trader">Sole Trader</option>
                 <option value="partnership">Partnership</option>
                 <option value="limited_company">Limited Company (Ltd)</option>
-                <option value="public_limited_company">
-                  Public Limited Company (PLC)
-                </option>
-                <option value="limited_liability_partnership">
-                  Limited Liability Partnership (LLP)
-                </option>
+                <option value="public_limited_company">Public Limited Company (PLC)</option>
+                <option value="limited_liability_partnership">Limited Liability Partnership (LLP)</option>
               </select>
-              {errors.business_type && (
-                <p className="text-red-500 text-[10px] mt-1">
-                  {errors.business_type}
-                </p>
-              )}
-            </div>
-          </div>
+            </FieldRow>
 
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">Wholesaler</label>
-            <div className="col-span-2">
-              <input
-                type="checkbox"
-                checked={formData.is_wholesaler}
-                onChange={(e) =>
-                  handleChange("is_wholesaler", e.target.checked)
-                }
-                className="h-4 w-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">
-              Financial Year Start Date <span className="text-red-500">*</span>
-            </label>
-            <div className="col-span-2">
-              {/* <input
-                type="date"
-                value={formData.financial_year_start_date}
-                onChange={(e) =>
-                  handleChange("financial_year_start_date", e.target.value)
-                }
-                className={`w-full border rounded px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-600 bg-white ${
-                  errors.financial_year_start_date
-                    ? "border-red-500"
-                    : "border-gray-300"
-                }`}
-              /> */}
-
-              <DatePicker
-                value={
-                  formData.financial_year_start_date
-                    ? parseISO(formData.financial_year_start_date)
-                    : undefined
-                }
-                onChange={(date) =>
-                  handleChange(
-                    "financial_year_start_date",
-                    date ? format(date, "yyyy-MM-dd") : "",
-                  )
-                }
-                className={`w-full ${
-                  errors.financial_year_start_date
-                    ? "border-red-500"
-                    : "border-gray-300"
-                }`}
-              />
-              {errors.financial_year_start_date && (
-                <p className="text-red-500 text-[10px] mt-1">
-                  {errors.financial_year_start_date}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">
-              Financial Year End Date <span className="text-red-500">*</span>
-            </label>
-            <div className="col-span-2">
-              {/* <input
-                type="date"
-                value={formData.financial_year_end_date}
-                onChange={(e) =>
-                  handleChange("financial_year_end_date", e.target.value)
-                }
-                className={`w-full border rounded px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-600 bg-white ${
-                  errors.financial_year_end_date
-                    ? "border-red-500"
-                    : "border-gray-300"
-                }`}
-              /> */}
-
-              <DatePicker
-                value={
-                  formData.financial_year_end_date
-                    ? parseISO(formData.financial_year_end_date)
-                    : undefined
-                }
-                onChange={(date) =>
-                  handleChange(
-                    "financial_year_end_date",
-                    date ? format(date, "yyyy-MM-dd") : "",
-                  )
-                }
-                className={`w-full ${
-                  errors.financial_year_end_date
-                    ? "border-red-500"
-                    : "border-gray-300"
-                }`}
-              />
-              {errors.financial_year_end_date && (
-                <p className="text-red-500 text-[10px] mt-1">
-                  {errors.financial_year_end_date}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">
-              Date of Incorporation
-            </label>
-            <div className="col-span-2">
-              <DatePicker
-                value={
-                  formData.date_of_incorporation
-                    ? parseISO(formData.date_of_incorporation)
-                    : undefined
-                }
-                onChange={(date) =>
-                  handleChange(
-                    "date_of_incorporation",
-                    date ? format(date, "yyyy-MM-dd") : "",
-                  )
-                }
-                className={`w-full ${
-                  errors.date_of_incorporation
-                    ? "border-red-500"
-                    : "border-gray-300"
-                }`}
-              />
-              {/* <input
-                type="date"
-                value={formData.date_of_incorporation}
-                onChange={(e) =>
-                  handleChange("date_of_incorporation", e.target.value)
-                }
-                className={`w-full border rounded px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-600 bg-white ${
-                  errors.date_of_incorporation
-                    ? "border-red-500"
-                    : "border-gray-300"
-                }`}
-              /> */}
-              {errors.date_of_incorporation && (
-                <p className="text-red-500 text-[10px] mt-1">
-                  {errors.date_of_incorporation}
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column */}
-        <div className="space-y-4">
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">
-              (If applicable) Company Reg. No.
-            </label>
-            <input
-              type="text"
-              value={formData.company_reg_no}
-              onChange={(e) => handleChange("company_reg_no", e.target.value)}
-              placeholder="e.g. 12907830"
-              className="col-span-2 border border-gray-300 rounded px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-600 bg-white"
-            />
-          </div>
-
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">VAT Scheme</label>
-            <div className="col-span-2">
-              <select
-                value={formData.vat_scheme}
-                onChange={(e) => handleChange("vat_scheme", e.target.value)}
-                className="w-full border border-gray-300 rounded px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-600 bg-white"
+            <FieldRow label="Wholesaler">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={formData.is_wholesaler}
+                onClick={() => handleChange("is_wholesaler", !formData.is_wholesaler)}
+                className="inline-flex items-center gap-2 text-sm font-medium"
               >
-                <option value="no_vat">No VAT</option>
-                <option value="standard">Standard</option>
-              </select>
-            </div>
-          </div>
+                <span
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
+                    formData.is_wholesaler
+                      ? "border-emerald-600 bg-emerald-600"
+                      : "border-slate-300 bg-slate-200 dark:border-slate-700 dark:bg-slate-800"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-2xs transition-transform ${
+                      formData.is_wholesaler ? "translate-x-4.5" : "translate-x-0.5"
+                    }`}
+                  />
+                </span>
+                <span className="text-slate-700 dark:text-slate-200">
+                  {formData.is_wholesaler ? "Yes" : "No"}
+                </span>
+              </button>
+            </FieldRow>
 
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">VAT Reg. No.</label>
-            <div className="col-span-2">
+            <FieldRow label="Company Reg. No.">
               <input
                 type="text"
-                value={formData.vat_reg_no}
-                onChange={(e) => handleChange("vat_reg_no", e.target.value)}
-                disabled={isVatDisabled}
-                className={`w-full border rounded px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
-                  isVatDisabled
-                    ? "bg-gray-100 cursor-not-allowed border-gray-200 text-gray-400"
-                    : errors.vat_reg_no
-                      ? "border-red-500 bg-white"
-                      : "bg-white border-gray-300"
-                }`}
+                value={formData.company_reg_no}
+                onChange={(e) => handleChange("company_reg_no", e.target.value)}
+                placeholder="e.g. 12907830 (if applicable)"
+                className={inputClass}
               />
-              {errors.vat_reg_no && (
-                <p className="text-red-500 text-[10px] mt-1">
-                  {errors.vat_reg_no}
-                </p>
-              )}
-            </div>
-          </div>
+            </FieldRow>
 
-          <div className="grid grid-cols-3 items-center gap-2">
-            <label className="font-medium text-gray-700">
-              VAT Submission Freq.
-            </label>
-            <select
-              value={formData.vat_submission_freq}
-              onChange={(e) =>
-                handleChange("vat_submission_freq", e.target.value)
+            <FieldRow label="Date of Incorporation" error={errors.date_of_incorporation}>
+              {dateField("date_of_incorporation", new Date())}
+            </FieldRow>
+          </div>
+        </section>
+
+        <div className="space-y-4">
+          {/* Financial year */}
+          <section className={cardClass}>
+            <SectionTitle
+              icon="tabler:calendar-stats"
+              title="Financial Year"
+              extra={
+                yearMonths ? (
+                  <span className="rounded-full border border-emerald-200/70 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-400">
+                    {yearMonths} months
+                  </span>
+                ) : null
               }
-              disabled={isVatDisabled}
-              className={`col-span-2 border rounded px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-600 ${
-                isVatDisabled
-                  ? "bg-gray-100 cursor-not-allowed border-gray-200 text-gray-400"
-                  : "bg-white border-gray-300"
-              }`}
-            >
-              <option value="">Select VAT Submission Freq</option>
-              <option value="Monthly">Monthly</option>
-              <option value="Quarterly">Quarterly</option>
-              <option value="Annually">Annually</option>
-            </select>
-          </div>
-        </div>
-      </div>
+            />
+            <div className="space-y-3">
+              <FieldRow label="Start Date" required error={errors.financial_year_start_date}>
+                {dateField("financial_year_start_date")}
+              </FieldRow>
+              <FieldRow label="End Date" required error={errors.financial_year_end_date}>
+                {dateField("financial_year_end_date")}
+              </FieldRow>
+            </div>
+          </section>
 
-      <div className="flex justify-end space-x-2 pt-6 border-t border-gray-100">
-        <Button
-          type="submit"
-          disabled={saving}
-          variant="save"
-        >
-          {saving ? "Saving..." : "Save"}
-        </Button>
-        {onCancel && (
-          <Button
-            type="button"
-            onClick={onCancel}
-            variant="cancel"
-          >
-            Cancel
-          </Button>
-        )}
+          {/* VAT */}
+          <section className={cardClass}>
+            <SectionTitle icon="tabler:receipt-tax" title="VAT" />
+            <div className="space-y-3">
+              <FieldRow label="VAT Scheme">
+                <select
+                  value={formData.vat_scheme}
+                  onChange={(e) => handleChange("vat_scheme", e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="no_vat">No VAT</option>
+                  <option value="standard">Standard</option>
+                </select>
+              </FieldRow>
+              <FieldRow label="VAT Reg. No." required={!isVatDisabled} error={errors.vat_reg_no}>
+                <input
+                  type="text"
+                  value={formData.vat_reg_no}
+                  onChange={(e) => handleChange("vat_reg_no", e.target.value)}
+                  disabled={isVatDisabled}
+                  placeholder={isVatDisabled ? "Not VAT registered" : "e.g. GB123456789"}
+                  className={`${inputClass} ${errors.vat_reg_no ? errorInputClass : ""}`}
+                />
+              </FieldRow>
+              <FieldRow label="Submission Freq.">
+                <select
+                  value={formData.vat_submission_freq}
+                  onChange={(e) => handleChange("vat_submission_freq", e.target.value)}
+                  disabled={isVatDisabled}
+                  className={inputClass}
+                >
+                  <option value="">Select frequency</option>
+                  <option value="Monthly">Monthly</option>
+                  <option value="Quarterly">Quarterly</option>
+                  <option value="Annually">Annually</option>
+                </select>
+              </FieldRow>
+            </div>
+          </section>
+        </div>
       </div>
     </form>
   );
