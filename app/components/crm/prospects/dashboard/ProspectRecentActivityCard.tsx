@@ -34,12 +34,12 @@ export default function ProspectRecentActivityCard({
       {loading && !data ? (
         <div className="h-72 animate-pulse rounded-lg bg-slate-50 dark:bg-slate-800/50" />
       ) : rows.length === 0 ? (
-        <div className="flex h-56 flex-col items-center justify-center text-center">
+        <div className="flex h-48 flex-col items-center justify-center text-center">
           <Icon icon="tabler:activity" className="text-3xl text-slate-300" />
           <p className="mt-2 text-sm text-slate-500">No activity logged yet.</p>
         </div>
       ) : (
-        <div className="relative">
+        <div className="relative h-48 overflow-auto">
           <div className="absolute bottom-4 left-[17px] top-4 w-px bg-emerald-200 dark:bg-emerald-900" />
 
           <ul>

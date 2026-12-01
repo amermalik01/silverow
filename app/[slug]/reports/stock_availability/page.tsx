@@ -84,6 +84,8 @@ const inputClass =
 const labelClass = "mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300";
 const outlineButton =
   "flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-800 shadow-2xs transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
+const heroButton =
+  "flex h-10 items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-3.5 text-sm font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/20";
 const primaryButton =
   "flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900 disabled:opacity-60";
 const thClass = "whitespace-nowrap px-3 py-2.5";
@@ -141,7 +143,7 @@ function LookupField({
       </button>
       <div className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
         {count > 0 && (
-          <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
+          <span className="rounded-full bg-emerald-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
             {count}
           </span>
         )}
@@ -330,36 +332,78 @@ export default function StockAvailabilityReport() {
   const hasData = reportData.length > 0;
 
   const kpis = [
-    { label: "Total Stock Qty.", value: formatNumber(totals.stock, 2), icon: "tabler:packages" },
-    { label: "Allocated Qty.", value: formatNumber(totals.allocated, 2), icon: "tabler:lock" },
-    { label: "Available Qty.", value: formatNumber(totals.available, 2), icon: "tabler:circle-check", accent: true },
+    {
+      label: "Total Stock Qty.",
+      value: formatNumber(totals.stock, 2),
+      icon: "tabler:packages",
+      tile: "from-emerald-50 to-white border-emerald-200 dark:from-emerald-950/40 dark:border-emerald-900/60",
+      iconBox: "bg-emerald-700 text-white",
+      valueTone: "text-emerald-900 dark:text-emerald-200",
+    },
+    {
+      label: "Allocated Qty.",
+      value: formatNumber(totals.allocated, 2),
+      icon: "tabler:lock",
+      tile: "from-amber-50 to-white border-amber-200 dark:from-amber-950/30 dark:border-amber-900/60",
+      iconBox: "bg-amber-500 text-white",
+      valueTone: "text-amber-800 dark:text-amber-300",
+    },
+    {
+      label: "Available Qty.",
+      value: formatNumber(totals.available, 2),
+      icon: "tabler:circle-check",
+      tile: "from-teal-50 to-white border-teal-200 dark:from-teal-950/30 dark:border-teal-900/60",
+      iconBox: "bg-teal-600 text-white",
+      valueTone: "text-teal-800 dark:text-teal-300",
+    },
     showValue
-      ? { label: "Stock Value", value: formatNumber(totals.value, 2), icon: "tabler:coins" }
-      : { label: "Warehouses / Lines", value: `${reportData.length} / ${totals.lines}`, icon: "tabler:building-warehouse" },
+      ? {
+          label: "Stock Value",
+          value: formatNumber(totals.value, 2),
+          icon: "tabler:coins",
+          tile: "from-lime-50 to-white border-lime-200 dark:from-lime-950/30 dark:border-lime-900/60",
+          iconBox: "bg-lime-600 text-white",
+          valueTone: "text-lime-800 dark:text-lime-300",
+        }
+      : {
+          label: "Warehouses / Lines",
+          value: `${reportData.length} / ${totals.lines}`,
+          icon: "tabler:building-warehouse",
+          tile: "from-green-50 to-white border-green-200 dark:from-green-950/30 dark:border-green-900/60",
+          iconBox: "bg-green-700 text-white",
+          valueTone: "text-green-900 dark:text-green-300",
+        },
   ];
 
   return (
     <div className="w-full space-y-5">
       {/* ---------------- Header ---------------- */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between print:hidden">
-        <div>
-          <Breadcrumbs
+      <Breadcrumbs
             items={[
               { label: "All Reports", href: `/${params.slug}/reports` },
               { label: "Stock Availability" },
             ]}
           />
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
-            Stock Availability Report
-          </h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-            Stock on hand, allocated and available per warehouse as at a date.
-          </p>
-        </div>
+
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-emerald-900 via-emerald-800 to-emerald-700 px-6 py-5 text-white shadow-md print:hidden">
+        <span className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-white/10" />
+        <span className="pointer-events-none absolute right-40 -bottom-20 h-40 w-40 rounded-full bg-emerald-400/20" />
+        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-4">
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25">
+              <Icon icon="tabler:packages" className="h-8 w-8 text-white" />
+            </span>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Stock Availability Report</h1>
+              <p className="mt-0.5 text-sm text-emerald-100">
+                Stock on hand, allocated and available per warehouse as at a date.
+              </p>
+            </div>
+          </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Link href={`/${params.slug}/reports`} className={outlineButton}>
-            <Icon icon="tabler:layout-grid" className="h-4.5 w-4.5 text-emerald-700" />
+          <Link href={`/${params.slug}/reports`} className={heroButton}>
+            <Icon icon="tabler:layout-grid" className="h-4.5 w-4.5" />
             All Reports
           </Link>
 
@@ -368,9 +412,9 @@ export default function StockAvailabilityReport() {
               type="button"
               disabled={!hasData}
               onClick={() => setExportMenuOpen((v) => !v)}
-              className={outlineButton}
+              className="flex h-10 items-center gap-2 rounded-xl bg-white px-3.5 text-sm font-semibold text-emerald-800 shadow-sm transition-colors hover:bg-emerald-50 disabled:opacity-60"
             >
-              <Icon icon="tabler:download" className="h-4.5 w-4.5 text-emerald-700" />
+              <Icon icon="tabler:download" className="h-4.5 w-4.5" />
               Export
               <Icon icon="tabler:chevron-down" className="h-4 w-4" />
             </button>
@@ -391,13 +435,16 @@ export default function StockAvailabilityReport() {
             )}
           </div>
         </div>
+        </div>
       </div>
 
       {/* ---------------- Filters ---------------- */}
-      <section className={`${cardClass} p-5 print:hidden`}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <section className={`${cardClass} overflow-hidden print:hidden`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 bg-gradient-to-r from-emerald-50 to-teal-50/60 px-5 py-3 dark:border-emerald-900/50 dark:from-emerald-950/40 dark:to-teal-950/20">
           <h2 className="flex items-center gap-2 text-base font-bold text-slate-950 dark:text-white">
-            <Icon icon="tabler:adjustments-horizontal" className="h-6 w-6 text-emerald-700" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-700 text-white shadow-sm">
+              <Icon icon="tabler:adjustments-horizontal" className="h-5 w-5" />
+            </span>
             Report Filters
           </h2>
           <button
@@ -409,6 +456,8 @@ export default function StockAvailabilityReport() {
             <Icon icon={showMoreFilters ? "tabler:chevron-up" : "tabler:chevron-down"} className="h-4 w-4" />
           </button>
         </div>
+
+        <div className="bg-gradient-to-b from-emerald-50/40 to-white p-5 dark:from-emerald-950/10 dark:to-transparent">
 
         {validationError && (
           <div className="mb-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-400">
@@ -462,7 +511,7 @@ export default function StockAvailabilityReport() {
 
           <div>
             <label className={labelClass}>Report Type</label>
-            <div className="grid h-9 grid-cols-2 rounded-lg border border-slate-300 p-0.5 dark:border-slate-700">
+            <div className="grid h-9 grid-cols-2 rounded-lg border border-emerald-200 bg-emerald-50/70 p-0.5 dark:border-emerald-900 dark:bg-emerald-950/30">
               {(["summary", "detailed"] as const).map((m) => (
                 <button
                   key={m}
@@ -471,7 +520,7 @@ export default function StockAvailabilityReport() {
                   className={`rounded-md text-sm font-semibold capitalize transition-colors ${
                     reportMode === m
                       ? "bg-emerald-700 text-white shadow-sm"
-                      : "text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800"
+                      : "text-emerald-800 hover:bg-white dark:text-emerald-300 dark:hover:bg-emerald-950/50"
                   }`}
                 >
                   {m}
@@ -529,7 +578,7 @@ export default function StockAvailabilityReport() {
           )}
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-emerald-100 pt-4 dark:border-emerald-900/40">
           <button type="button" onClick={handleClearFilters} className={outlineButton}>
             <Icon icon="tabler:rotate" className="h-4.5 w-4.5" />
             Clear Filters
@@ -538,6 +587,7 @@ export default function StockAvailabilityReport() {
             <Icon icon={loading ? "svg-spinners:180-ring-with-bg" : "tabler:report-search"} className="h-4.5 w-4.5" />
             {loading ? "Generating..." : "Generate Report"}
           </button>
+        </div>
         </div>
       </section>
 
@@ -562,15 +612,17 @@ export default function StockAvailabilityReport() {
       {hasData && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {kpis.map((k) => (
-            <div key={k.label} className={`${cardClass} flex items-center gap-4 p-5`}>
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-950/40">
-                <Icon icon={k.icon} className="h-7 w-7 text-emerald-800 dark:text-emerald-400" />
+            <div
+              key={k.label}
+              className={`relative flex items-center gap-4 overflow-hidden rounded-2xl border bg-gradient-to-br p-5 shadow-2xs dark:to-[#11161D] ${k.tile}`}
+            >
+              <span className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full bg-white/60 dark:bg-white/5" />
+              <div className={`relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl shadow-sm ${k.iconBox}`}>
+                <Icon icon={k.icon} className="h-7 w-7" />
               </div>
-              <div className="min-w-0">
+              <div className="relative min-w-0">
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-300">{k.label}</p>
-                <p className={`truncate text-2xl font-bold tabular-nums ${k.accent ? "text-emerald-700 dark:text-emerald-400" : "text-slate-950 dark:text-white"}`}>
-                  {k.value}
-                </p>
+                <p className={`truncate text-2xl font-bold tabular-nums ${k.valueTone}`}>{k.value}</p>
               </div>
             </div>
           ))}
@@ -579,14 +631,14 @@ export default function StockAvailabilityReport() {
 
       {/* ---------------- Results ---------------- */}
       {loading ? (
-        <div className={`${cardClass} flex h-48 flex-col items-center justify-center text-sm text-slate-400`}>
+        <div className="flex h-48 flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50/50 text-sm text-emerald-700 dark:border-emerald-900/60 dark:from-emerald-950/30 dark:to-transparent">
           <Icon icon="svg-spinners:180-ring-with-bg" className="mb-2 h-7 w-7 text-emerald-600" />
           Generating stock availability...
         </div>
       ) : !hasData ? (
-        <div className={`${cardClass} flex flex-col items-center justify-center px-4 py-14 text-center print:hidden`}>
-          <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-950/40">
-            <Icon icon="tabler:report-analytics" className="h-7 w-7 text-emerald-700" />
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-emerald-300 bg-[radial-gradient(circle_at_1px_1px,rgb(16_185_129/0.12)_1px,transparent_0)] bg-[length:18px_18px] px-4 py-14 text-center dark:border-emerald-800 print:hidden">
+          <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-md">
+            <Icon icon="tabler:report-analytics" className="h-7 w-7" />
           </span>
           <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
             {generated ? "No stock found for these filters." : "Set your filters and generate the report."}
@@ -612,10 +664,10 @@ export default function StockAvailabilityReport() {
                 <button
                   type="button"
                   onClick={() => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }))}
-                  className="flex w-full flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5 text-left hover:bg-slate-50/60 dark:border-slate-800 dark:hover:bg-slate-900/40"
+                  className="flex w-full flex-wrap items-center justify-between gap-3 border-b border-emerald-100 bg-gradient-to-r from-emerald-50 via-emerald-50/50 to-teal-50/40 px-5 py-3.5 text-left transition-colors hover:from-emerald-100/70 dark:border-emerald-900/50 dark:from-emerald-950/40 dark:via-emerald-950/20 dark:to-transparent"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-sm">
                       <Icon icon="tabler:building-warehouse" className="h-5 w-5" />
                     </span>
                     <div className="min-w-0">
@@ -628,13 +680,13 @@ export default function StockAvailabilityReport() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    <span className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 font-semibold text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
                       Stock {formatNumber(group.total_stock_qty, 2)}
                     </span>
-                    <span className="rounded-lg bg-amber-50 px-2.5 py-1 font-semibold text-amber-700 dark:bg-amber-950/40 dark:text-amber-400">
+                    <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-semibold text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-400">
                       Allocated {formatNumber(group.total_allocated_qty, 2)}
                     </span>
-                    <span className="rounded-lg bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
+                    <span className="rounded-lg bg-emerald-700 px-2.5 py-1 font-semibold text-white shadow-sm">
                       Available {formatNumber(group.total_available_qty, 2)}
                     </span>
                     <Icon
@@ -648,7 +700,7 @@ export default function StockAvailabilityReport() {
                   <div className="overflow-x-auto">
                     <table className="w-full border-collapse text-left text-xs">
                       <thead>
-                        <tr className="border-b border-slate-200/80 bg-slate-50/60 text-[11px] font-semibold text-black dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400">
+                        <tr className="bg-emerald-800 text-[11px] font-semibold text-emerald-50 dark:bg-emerald-900">
                           <th className={`${thClass} pl-5`}>Item No.</th>
                           <th className={thClass}>Description</th>
                           <th className={thClass}>U.O.M</th>
@@ -663,7 +715,7 @@ export default function StockAvailabilityReport() {
                             </>
                           )}
                           <th className={`${thClass} text-right`}>Allocated</th>
-                          <th className={`${thClass} bg-emerald-50/60 text-right dark:bg-emerald-950/20`}>Available</th>
+                          <th className={`${thClass} bg-emerald-950/40 text-right text-white`}>Available</th>
                           {!detailed && <th className={`${thClass} text-right`}>Current</th>}
                           {detailed && (
                             <>
@@ -679,12 +731,12 @@ export default function StockAvailabilityReport() {
                           )}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 text-slate-700 dark:divide-slate-800/70 dark:text-slate-300">
+                      <tbody className="divide-y divide-emerald-100/70 text-slate-700 dark:divide-emerald-900/30 dark:text-slate-300">
                         {group.entries.map((e, eIdx) => {
                           const d = e as StockDetailEntry;
                           const s = e as StockSummaryEntry;
                           return (
-                            <tr key={eIdx} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                            <tr key={eIdx} className="even:bg-emerald-50/30 hover:bg-emerald-50/70 dark:even:bg-emerald-950/10 dark:hover:bg-emerald-950/30">
                               <td className="whitespace-nowrap px-3 py-2 pl-5 font-mono font-semibold text-emerald-800 dark:text-emerald-400">{e.item_code}</td>
                               <td className="min-w-[180px] px-3 py-2 text-slate-900 dark:text-slate-100">{e.description}</td>
                               <td className="px-3 py-2">{e.uom}</td>
@@ -703,7 +755,7 @@ export default function StockAvailabilityReport() {
                                 </>
                               )}
                               <td className="px-3 py-2 text-right tabular-nums text-amber-700 dark:text-amber-400">{formatNumber(e.allocated_qty)}</td>
-                              <td className="bg-emerald-50/30 px-3 py-2 text-right font-bold tabular-nums text-emerald-800 dark:bg-emerald-950/10 dark:text-emerald-400">
+                              <td className="bg-emerald-100/40 px-3 py-2 text-right font-bold tabular-nums text-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-400">
                                 {formatNumber(e.available_qty)}
                               </td>
                               {!detailed && <td className="px-3 py-2 text-right font-semibold tabular-nums">{formatNumber(s.current_qty)}</td>}
@@ -724,7 +776,7 @@ export default function StockAvailabilityReport() {
                         })}
                       </tbody>
                       <tfoot>
-                        <tr className="border-t border-slate-200 bg-slate-50/80 text-xs font-bold text-slate-900 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-100">
+                        <tr className="border-t-2 border-emerald-300 bg-emerald-50 text-xs font-bold text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
                           <td colSpan={detailed ? 7 : 3} className="px-3 py-2.5 pl-5 text-right">
                             Warehouse Total
                           </td>
@@ -737,7 +789,7 @@ export default function StockAvailabilityReport() {
                           <td className="px-3 py-2.5 text-right tabular-nums text-amber-700 dark:text-amber-400">
                             {formatNumber(group.total_allocated_qty, 2)}
                           </td>
-                          <td className="bg-emerald-50/60 px-3 py-2.5 text-right tabular-nums text-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-400">
+                          <td className="bg-emerald-700 px-3 py-2.5 text-right tabular-nums text-white">
                             {formatNumber(group.total_available_qty, 2)}
                           </td>
                           {!detailed && (
@@ -760,26 +812,29 @@ export default function StockAvailabilityReport() {
           })}
 
           {/* Grand total */}
-          <section className={`${cardClass} p-5`}>
-            <h3 className="mb-3 flex items-center gap-2 text-base font-bold text-slate-950 dark:text-white">
-              <Icon icon="tabler:sum" className="h-6 w-6 text-emerald-700" />
+          <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-800 via-emerald-700 to-teal-700 p-5 text-white shadow-md">
+            <span className="pointer-events-none absolute -right-12 -bottom-16 h-48 w-48 rounded-full bg-white/10" />
+            <h3 className="relative mb-3 flex items-center gap-2 text-base font-bold text-white">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/25">
+                <Icon icon="tabler:sum" className="h-5 w-5" />
+              </span>
               Grand Total as at {formatDate(generated?.asOf)}
             </h3>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="relative grid grid-cols-1 gap-3 sm:grid-cols-3">
               {[
-                { label: "Total Stock Qty.", value: totals.stock, tone: "text-slate-950 dark:text-white" },
-                { label: "Total Allocated Qty.", value: totals.allocated, tone: "text-amber-700 dark:text-amber-400" },
-                { label: "Total Available Qty.", value: totals.available, tone: "text-emerald-700 dark:text-emerald-400" },
+                { label: "Total Stock Qty.", value: totals.stock, tone: "text-white" },
+                { label: "Total Allocated Qty.", value: totals.allocated, tone: "text-amber-200" },
+                { label: "Total Available Qty.", value: totals.available, tone: "text-emerald-100" },
               ].map((t) => (
-                <div key={t.label} className="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/40">
-                  <p className="text-xs font-medium text-slate-600 dark:text-slate-400">{t.label}</p>
+                <div key={t.label} className="rounded-xl bg-white/10 px-4 py-3 ring-1 ring-white/20 backdrop-blur-sm">
+                  <p className="text-xs font-medium text-emerald-100">{t.label}</p>
                   <p className={`text-xl font-bold tabular-nums ${t.tone}`}>{formatNumber(t.value, 2)}</p>
                 </div>
               ))}
             </div>
             {showValue && (
-              <p className="mt-3 text-right text-sm font-semibold text-slate-700 dark:text-slate-300">
-                Total stock value: <span className="tabular-nums text-emerald-800 dark:text-emerald-400">{formatNumber(totals.value, 2)}</span>
+              <p className="relative mt-3 text-right text-sm font-semibold text-emerald-100">
+                Total stock value: <span className="tabular-nums text-white">{formatNumber(totals.value, 2)}</span>
               </p>
             )}
           </section>

@@ -406,7 +406,7 @@ const ROLE_TEXT: Record<
   is_customer: { one: "Customer", many: "Customers", sales: "Total Sales", orders: "Total Orders" },
   is_crm_lead: { one: "Lead", many: "Leads", sales: "Total Sales", orders: "Total Orders" },
   is_supplier: { one: "Supplier", many: "Suppliers", sales: "Total Purchases", orders: "Purchase Orders" },
-  is_srm_vendor: { one: "Vendor", many: "Vendors", sales: "Total Purchases", orders: "Purchase Orders" },
+  is_srm_vendor: { one: "SRM", many: "SRM", sales: "Total Purchases", orders: "Purchase Orders" },
 };
 
 const ACTIVITY_ICONS: Record<Activity["kind"], string> = {

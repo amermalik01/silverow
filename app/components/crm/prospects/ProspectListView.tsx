@@ -444,44 +444,51 @@ export default function ProspectListView({ slug }: Props) {
       )}
 
       {/* KPI CARDS */}
-      <ProspectKpiCards
+      {/* <ProspectKpiCards
         data={dashboard}
         loading={dashboardLoading}
         activeStatus={quickFilters.status}
         onSelect={selectStatus}
-      />
+      /> */}
 
       {/* PIPELINE + FOLLOW-UPS */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        
-        <div className=" xl:col-span-7">{/* xl:col-span-5 */}
-            <ProspectPipelineCard
-              data={dashboard}
-              loading={dashboardLoading}
-              onSelectStatus={selectStatus}
-            />
-          
+        <div className=" xl:col-span-4">
+          {/* xl:col-span-5 */}
+          <ProspectPipelineCard
+            data={dashboard}
+            loading={dashboardLoading}
+            onSelectStatus={selectStatus}
+          />
         </div>
 
-        <div className="xl:col-span-5">
+        <div className="xl:col-span-4">
+          <ProspectFollowUpsCard
+            slug={slug}
+            data={dashboard}
+            loading={dashboardLoading}
+            onViewAll={() => {
+              setFollowUpsOnly(true);
+              scrollToTable();
+            }}
+          />
+        </div>
 
-            <ProspectFollowUpsCard
-              slug={slug}
-              data={dashboard}
-              loading={dashboardLoading}
-              onViewAll={() => {
-                setFollowUpsOnly(true);
-                scrollToTable();
-              }}
-            /></div>
+        <div className="xl:col-span-4">
+          <ProspectRecentActivityCard
+            slug={slug}
+            data={dashboard}
+            loading={dashboardLoading}
+          />
+        </div>
       </div>
 
       {/* PROSPECTS TABLE + RECENT ACTIVITY */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <section
           ref={tableRef}
-          className="min-w-0 scroll-mt-4 rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 xl:col-span-8"
-        >
+          className="min-w-0 scroll-mt-4 rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900  xl:col-span-12"
+        >{/*  xl:col-span-8 */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
             <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
               <Icon icon="tabler:users" className="text-xl text-emerald-700" />
@@ -552,7 +559,7 @@ export default function ProspectListView({ slug }: Props) {
               }}
             />
           </div>
-        </div> */}
+        </div>
 
         <div className="xl:col-span-4">
           <ProspectRecentActivityCard
@@ -560,7 +567,7 @@ export default function ProspectListView({ slug }: Props) {
             data={dashboard}
             loading={dashboardLoading}
           />
-        </div>
+        </div> */}
       </div>
     </div>
   );

@@ -4,13 +4,19 @@
 
 import { useMemo, useCallback, useState } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { Icon } from "@iconify/react";
 import { DataTable } from "@/app/components/DataTable/DataTable";
 import { ColumnConfig, FetchParams, FetchResponse } from "@/types/table";
 import { getJournalCellRenderers, JournalRecord } from "./journalCellRenderers";
 import Breadcrumbs from "../../layout/shared/breadcrumb/BreadcrumbComp";
 
 type StatusFilter = "unposted" | "posted" | "all";
+
+const STATUS_TABS: { key: StatusFilter; label: string; icon: string; hint: string }[] = [
+  { key: "unposted", label: "Open", icon: "tabler:file-pencil", hint: "Draft journals waiting to be posted" },
+  { key: "posted", label: "Posted", icon: "tabler:circle-check", hint: "Journals posted to the ledger" },
+  { key: "all", label: "All Journals", icon: "tabler:list-details", hint: "Every journal for this module" },
+];
 
 type Props = {
   slug?: string;
@@ -83,66 +89,75 @@ export default function JournalList({
     [],
   );
 
+  const listPath = createPath.replace("/create", "");
+  const activeTab = STATUS_TABS.find((t) => t.key === status) ?? STATUS_TABS[0];
+
   return (
-    <div className="space-y-6 ">
-      <Breadcrumbs
-        items={[
-          {
-            label: `${title}`,
-            href: `${createPath.replace("/create", "")}`,
-          },
-        ]}
-      />
+    <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
-        <div>
-          <h2 className="text-xl font-semibold">{title}</h2>
-          {/* <p className="text-xs text-slate-500">
-            Manage, verify, and review double-entry financial journals.
-          </p> */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex items-center gap-3.5">
+          <div className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-800 text-white shadow-sm sm:flex">
+            <Icon icon="tabler:notebook" className="h-6 w-6" />
+          </div>
+          <div>
+            <Breadcrumbs items={[{ label: `${title}`, href: listPath }]} />
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
+              {title}
+            </h1>
+          </div>
         </div>
 
-        <Button
-          asChild
-          size="sm"
-          className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold shadow-sm gap-1.5"
-        >
-          <Link href={createPath}>+ Create</Link>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href={createPath}
+            className="flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900"
+          >
+            <Icon icon="tabler:plus" className="h-4.5 w-4.5" />
+            New Journal
+          </Link>
+        </div>
       </div>
 
-      <div className="space-y-2 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl shadow-sm pt-2">
-        {/* Accounting Lifecycle Status Tabs */}
-        <div className="flex border-b border-slate-200 dark:border-slate-800 text-xs gap-1 mx-4">
-          {(["unposted", "posted", "all"] as StatusFilter[]).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setStatus(tab)}
-              className={`px-4 py-2 font-medium border-b-2 -mb-[2px] transition capitalize ${
-                status === tab
-                  ? "border-emerald-600 text-emerald-600 font-bold"
-                  : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300"
-              }`}
-            >
-              {tab === "unposted"
-                ? "Open"
-                : tab === "posted"
-                  ? "Posted Journals"
-                  : "All Journals"}
-            </button>
-          ))}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
+        {/* Accounting lifecycle status tabs */}
+        <div className="flex flex-col gap-2 border-b border-slate-200/90 px-4 pt-2 dark:border-slate-800 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex gap-1 overflow-x-auto">
+            {STATUS_TABS.map((tab) => {
+              const active = status === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setStatus(tab.key)}
+                  className={`-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+                    active
+                      ? "border-emerald-600 text-emerald-700 dark:border-emerald-500 dark:text-emerald-400"
+                      : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:hover:text-slate-200"
+                  }`}
+                >
+                  <Icon
+                    icon={tab.icon}
+                    className={`h-4.5 w-4.5 ${active ? "text-emerald-600 dark:text-emerald-400" : "text-slate-400"}`}
+                  />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="hidden pb-3 text-xs text-slate-500 dark:text-slate-400 sm:block">
+            {activeTab.hint}
+          </p>
         </div>
 
-        {/* High-Volume Data Table */}
-        <div className="rounded-xl border dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-          <DataTable<JournalRecord>
-            key={status} // Resets grid parameters cleanly on tab switches
-            moduleKey={moduleKey}
-            fetchApi={fetchJournals}
-            columnsConfigApi={columnsConfigApi}
-            renderRowCell={renderRowCell}
-          />
-        </div>
+        {/* Data table */}
+        <DataTable<JournalRecord>
+          key={status} // Resets grid parameters cleanly on tab switches
+          moduleKey={moduleKey}
+          fetchApi={fetchJournals}
+          columnsConfigApi={columnsConfigApi}
+          renderRowCell={renderRowCell}
+        />
       </div>
     </div>
   );

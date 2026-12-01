@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@iconify/react";
 
 import { DatePicker } from "@/components/ui/date-picker";
-import { Button } from "@/components/ui/button";
 
 import GLAccountLookupModal, {
   GLAccountLookupRecord,
@@ -707,81 +706,293 @@ export default function JournalForm({
   const activeAllocationLine =
     allocationModalIndex !== null ? lines[allocationModalIndex] : null;
 
+  const journalLabel =
+    journalType === "customer"
+      ? "Customer Journal"
+      : journalType === "supplier"
+        ? "Supplier Journal"
+        : journalType === "item"
+          ? "Item Journal"
+          : "General Journal";
+
+  const journalIcon =
+    journalType === "customer"
+      ? "tabler:user-dollar"
+      : journalType === "supplier"
+        ? "tabler:truck-delivery"
+        : journalType === "item"
+          ? "tabler:package"
+          : "tabler:notebook";
+
+  const fmt = (n: number) =>
+    n.toLocaleString(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+
+  const postDisabled =
+    loading ||
+    isPosting ||
+    (!isBalanced && lines.every((l) => !l.balancing_account_id));
+
+  const btnBase =
+    "flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold shadow-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+  const btnPrimary = `${btnBase} bg-emerald-800 text-white hover:bg-emerald-900`;
+  const btnOutline = `${btnBase} border border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800`;
+
+  const cellInput =
+    "h-8 w-full min-w-0 rounded-md border border-slate-200 bg-white px-1.5 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60";
+  const lookupDisplay =
+    "h-8 w-full min-w-0 truncate rounded-md border border-slate-200 bg-slate-50 px-1.5 font-mono text-[11px] text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200";
+  const lookupButton =
+    "flex h-8 w-7 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800";
+  const thClass =
+    "px-1 py-2.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-50";
+
   return (
-    <div className="space-y-6 ">
-      <Breadcrumbs
-        items={[
-          {
-            label:
-              journalType == "customer"
-                ? "Customer Journal"
-                : journalType == "supplier"
-                  ? "Supplier Journal"
-                  : "General Journal",
-            href: `${redirectPath}`,
-          },
-          {
-            label: `${metadata.entry_no}` || "",
-          },
-        ]}
-      />
+    <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
-        <div>
-          <h2 className="text-xl font-semibold capitalize">
-            {journalType} Journal
-          </h2>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-800 text-white shadow-sm">
+            <Icon icon={journalIcon} className="h-6 w-6" />
+          </div>
+          <div>
+            <Breadcrumbs
+              items={[
+                { label: journalLabel, href: `${redirectPath}` },
+                { label: metadata.entry_no ? `${metadata.entry_no}` : "New" },
+              ]}
+            />
+            <div className="mt-1 flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
+                {journalLabel}
+              </h1>
+              <span className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-sm font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                #{metadata.entry_no || "DRAFT"}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${
+                  isPosted
+                    ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-950/50 dark:text-emerald-400"
+                    : "bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-950/50 dark:text-amber-400"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${isPosted ? "bg-emerald-500" : "bg-amber-500"}`}
+                />
+                {isPosted ? "Posted" : journalId ? "Draft" : "New"}
+              </span>
+              {!isPosted && isEditing && journalId && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/20 dark:bg-sky-950/50 dark:text-sky-400">
+                  <Icon icon="tabler:pencil" className="h-3.5 w-3.5" />
+                  Editing
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Header actions */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {!readOnly && (
+            <>
+              {isPosted && (
+                <button
+                  type="button"
+                  onClick={() => setShowNavigateModal(true)}
+                  className={btnOutline}
+                >
+                  <Icon icon="tabler:route" className="h-4.5 w-4.5 text-emerald-700" />
+                  Navigate
+                </button>
+              )}
+
+              {!isPosted && (
+                <button
+                  type="button"
+                  disabled={postDisabled}
+                  onClick={() => setShowPostConfirmModal(true)}
+                  className={`${btnBase} border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300`}
+                  title={
+                    postDisabled && !loading && !isPosting
+                      ? "Journal must be balanced before posting"
+                      : "Post this journal to the ledger"
+                  }
+                >
+                  <Icon icon="tabler:send" className="h-4.5 w-4.5" />
+                  {isPosting ? "Posting..." : "Post Journal"}
+                </button>
+              )}
+
+              {!isEditing ? (
+                /* VIEW MODE BUTTONS */
+                <>
+                  {!isPosted && (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditing(true)}
+                      className={btnPrimary}
+                    >
+                      <Icon icon="tabler:edit" className="h-4.5 w-4.5" />
+                      Edit
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => router.back()}
+                    className={btnOutline}
+                  >
+                    <Icon icon="tabler:x" className="h-4.5 w-4.5" />
+                    Close
+                  </button>
+                </>
+              ) : (
+                /* EDIT MODE BUTTONS */
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handlePersistAction(false)}
+                    disabled={loading}
+                    className={btnPrimary}
+                  >
+                    <Icon icon="tabler:device-floppy" className="h-4.5 w-4.5" />
+                    {loading ? "Saving..." : "Save"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={journalId ? handleCancelEdit : () => router.back()}
+                    disabled={loading}
+                    className={btnOutline}
+                  >
+                    <Icon icon="tabler:x" className="h-4.5 w-4.5" />
+                    Cancel
+                  </button>
+                </>
+              )}
+            </>
+          )}
+          {readOnly && (
+            <button type="button" onClick={() => router.back()} className={btnOutline}>
+              <Icon icon="tabler:x" className="h-4.5 w-4.5" />
+              Close
+            </button>
+          )}
         </div>
       </div>
-      <div className="space-y-6 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl shadow-sm p-6">
-        {errorMsg && (
-          <div className="p-2 bg-red-200 text-red-800 rounded font-medium">
-            {errorMsg}
-          </div>
-        )}
 
-        <div className="flex flex-wrap justify-between items-start gap-6 bg-white p-3 rounded shadow-sm border border-zinc-200">
-          <div className="flex items-center gap-2">
-            <span className="font-medium text-zinc-600">Journal No.</span>
-            <input
-              type="text"
-              readOnly
-              className="border bg-zinc-50 p-1 px-2 rounded w-32 font-bold tracking-wide outline-none text-zinc-700"
-              value={metadata.entry_no || "DRAFT"}
-            />
-          </div>
+      {/* Error banner */}
+      {errorMsg && (
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          <Icon icon="tabler:alert-triangle" className="mt-0.5 h-5 w-5 shrink-0" />
+          <span className="flex-1 font-medium">{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            className="rounded-md p-0.5 text-red-500 hover:bg-red-100 dark:hover:bg-red-900/40"
+            title="Dismiss"
+          >
+            <Icon icon="tabler:x" className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
-          <div className="flex justify-end gap-2">
-            {!formDisabled && (
-              <div className="flex justify-start">
-                <Button type="button" onClick={addLineRow} variant="add_line">
-                  Add Line
-                </Button>
-              </div>
-            )}
+      {/* Summary tiles */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50 to-white p-4 dark:border-emerald-900/60 dark:from-emerald-950/40 dark:to-[#11161D]">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+            <Icon icon="tabler:list-numbers" className="h-4 w-4" />
+            Lines
           </div>
+          <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{lines.length}</p>
+        </div>
+        <div className="rounded-2xl border border-sky-200/80 bg-gradient-to-br from-sky-50 to-white p-4 dark:border-sky-900/60 dark:from-sky-950/40 dark:to-[#11161D]">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-400">
+            <Icon icon="tabler:arrow-down-left" className="h-4 w-4" />
+            Total Debit ({baseCurrencyCode})
+          </div>
+          <p className="mt-2 font-mono text-2xl font-bold text-slate-900 dark:text-white">
+            {fmt(totalDebitConverted)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-violet-200/80 bg-gradient-to-br from-violet-50 to-white p-4 dark:border-violet-900/60 dark:from-violet-950/40 dark:to-[#11161D]">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-violet-700 dark:text-violet-400">
+            <Icon icon="tabler:arrow-up-right" className="h-4 w-4" />
+            Total Credit ({baseCurrencyCode})
+          </div>
+          <p className="mt-2 font-mono text-2xl font-bold text-slate-900 dark:text-white">
+            {fmt(totalCreditConverted)}
+          </p>
+        </div>
+        <div
+          className={`rounded-2xl border p-4 ${
+            isBalanced
+              ? "border-emerald-300 bg-gradient-to-br from-emerald-600 to-emerald-800 text-white dark:border-emerald-700"
+              : "border-red-200 bg-gradient-to-br from-red-50 to-white dark:border-red-900/60 dark:from-red-950/40 dark:to-[#11161D]"
+          }`}
+        >
+          <div
+            className={`flex items-center gap-2 text-xs font-semibold uppercase tracking-wider ${
+              isBalanced ? "text-emerald-100" : "text-red-700 dark:text-red-400"
+            }`}
+          >
+            <Icon icon={isBalanced ? "tabler:scale" : "tabler:scale-off"} className="h-4 w-4" />
+            {isBalanced ? "Balanced" : "Difference"}
+          </div>
+          <p
+            className={`mt-2 font-mono text-2xl font-bold ${
+              isBalanced ? "text-white" : "text-red-600 dark:text-red-400"
+            }`}
+          >
+            {fmt(difference)}
+          </p>
+        </div>
+      </div>
+
+      {/* Journal lines */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/90 px-5 py-4 dark:border-slate-800">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
+              <Icon icon="tabler:table" className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">Journal Lines</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {formDisabled
+                  ? "Click Edit to change the lines."
+                  : "Pick an account, enter a debit or credit, and add a balancing G/L if needed."}
+              </p>
+            </div>
+          </div>
+          {!formDisabled && (
+            <button type="button" onClick={addLineRow} className={btnPrimary}>
+              <Icon icon="tabler:row-insert-bottom" className="h-4.5 w-4.5" />
+              Add Line
+            </button>
+          )}
         </div>
 
         {/* MATRIX LAYOUT */}
-        <div className="overflow-x-auto bg-white text-zinc-600 rounded border border-zinc-200 shadow-sm">
-          <table className="w-full border-collapse table-fixed text-left min-w-[1250px]">
+        <div className="overflow-x-auto px-2">
+          <table className="w-full min-w-[940px] table-fixed border-collapse text-left text-xs">
             <thead>
-              <tr className="bg-zinc-50 border-b border-zinc-200 text-zinc-600 font-semibold select-none">
-                <th className="p-2 w-28">Posting Date</th>
-                <th className="p-2 w-32">Doc. Type</th>
-                <th className="p-2 w-24">Doc. No.</th>
-                <th className="p-2 w-32">Tx Type</th>
-                <th className="p-2 w-48">Account Selection</th>
-                <th className="p-2 w-20">Currency</th>
-                <th className="p-2 w-24">Debit</th>
-                <th className="p-2 w-24">Credit</th>
-                <th className="p-2 w-20 text-center">Cnv. Rate</th>
-                <th className="p-2 w-28">Converted</th>
-                <th className="p-2 w-64">Balancing G/L Selector</th>
-                <th className="p-2 w-20 text-center">Action</th>
+              <tr className="select-none bg-emerald-800 dark:bg-emerald-900">
+                <th className={`${thClass} w-[114px] pl-2`}>Posting Date</th>
+                <th className={`${thClass} w-[124px]`}>Doc. Type</th>
+                <th className={`${thClass} w-[68px]`}>Doc. No.</th>
+                <th className={`${thClass} w-[96px]`}>Tx Type</th>
+                <th className={`${thClass} `}>Account</th>
+                <th className={`${thClass} w-[78px]`}>Curr.</th>
+                <th className={`${thClass} w-[84px] text-right`}>Debit</th>
+                <th className={`${thClass} w-[84px] text-right`}>Credit</th>
+                <th className={`${thClass} w-[54px] text-right`}>Rate</th>
+                <th className={`${thClass} w-[88px] text-right`}>Converted</th>
+                <th className={`${thClass} `}>Balancing G/L</th>
+                <th className={`${thClass} w-[64px] text-center`}>Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-100 font-medium text-zinc-600">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {lines.map((line, index) => {
                 const localAmount = line.debit > 0 ? line.debit : line.credit;
                 const convertedValue = localAmount * line.exchange_rate;
@@ -801,12 +1012,15 @@ export default function JournalForm({
                 return (
                   <tr
                     key={index}
-                    className="hover:bg-zinc-200/50 transition-colors"
+                    className={`transition-colors hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20 ${
+                      index % 2 === 1 ? "bg-slate-50/60 dark:bg-slate-900/40" : ""
+                    }`}
                   >
-                    <td className="p-1.5 min-w-[130px]">
+                    <td className="py-1.5 pl-2 pr-1">
                       <DatePicker
                         id={`posting-date-${index}`}
                         disabled={formDisabled}
+                        className="h-8 rounded-md border-slate-200 px-1.5"
                         value={
                           line.posting_date
                             ? new Date(line.posting_date)
@@ -833,7 +1047,7 @@ export default function JournalForm({
                       />
                     </td>
 
-                    <td className="p-1.5">
+                    <td className="px-1 py-1.5">
                       <select
                         disabled={formDisabled}
                         value={line.document_type || "Payment"}
@@ -844,7 +1058,7 @@ export default function JournalForm({
                             e.target.value,
                           )
                         }
-                        className="w-full border p-1 rounded bg-white text-zinc-700 disabled:bg-zinc-100 disabled:text-zinc-500"
+                        className={cellInput}
                       >
                         {isGeneral ? (
                           <>
@@ -863,7 +1077,7 @@ export default function JournalForm({
                       </select>
                     </td>
 
-                    <td className="p-1.5">
+                    <td className="px-1 py-1.5">
                       <input
                         type="text"
                         disabled={formDisabled}
@@ -872,11 +1086,11 @@ export default function JournalForm({
                         onChange={(e) =>
                           handleLineChange(index, "document_no", e.target.value)
                         }
-                        className="w-full border bg-white p-1 rounded text-center capitalize font-mono disabled:bg-zinc-100 disabled:text-zinc-500"
+                        className={`${cellInput} text-center font-mono capitalize`}
                       />
                     </td>
 
-                    <td className="p-1.5">
+                    <td className="px-1 py-1.5">
                       <select
                         disabled={formDisabled || journalType !== "general"}
                         value={line.transaction_type}
@@ -887,7 +1101,7 @@ export default function JournalForm({
                             e.target.value,
                           )
                         }
-                        className="w-full border p-1 rounded bg-white text-zinc-700 font-semibold disabled:bg-zinc-100 disabled:text-zinc-500"
+                        className={`${cellInput} font-semibold`}
                       >
                         <option value="gl_no">G/L No.</option>
                         <option value="customer">Customer</option>
@@ -895,23 +1109,28 @@ export default function JournalForm({
                       </select>
                     </td>
 
-                    <td className="p-1.5">
-                      <div className="flex gap-1">
+                    <td className="px-1 py-1.5">
+                      <div className="flex gap-0.5">
                         <input
                           type="text"
                           readOnly
-                          placeholder={`Select ${line.transaction_type}...`}
+                          placeholder={`Select ${line.transaction_type === "gl_no" ? "G/L account" : line.transaction_type}...`}
+                          title={
+                            line.display_code
+                              ? `${line.display_code} - ${line.display_name}`
+                              : ""
+                          }
                           value={
                             line.display_code
                               ? `${line.display_code} - ${line.display_name}`
                               : ""
                           }
-                          className="w-full border p-1 rounded bg-zinc-50 text-zinc-700 font-mono text-[11px] outline-none truncate"
+                          className={lookupDisplay}
                         />
-
-                        <Button
+                        <button
                           type="button"
                           disabled={formDisabled}
+                          title="Look up account"
                           onClick={() =>
                             setActiveModal({
                               index,
@@ -922,24 +1141,21 @@ export default function JournalForm({
                                   : line.transaction_type,
                             })
                           }
-                          className="px-2 bg-slate-100 hover:bg-slate-300 dark:bg-slate-800 border dark:border-slate-700 rounded text-slate-600"
+                          className={lookupButton}
                         >
-                          <Icon
-                            icon="tabler:external-link"
-                            className="w-4 h-4"
-                          />
-                        </Button>
+                          <Icon icon="tabler:search" className="h-4 w-4" />
+                        </button>
                       </div>
                     </td>
 
-                    <td className="p-1.5">
+                    <td className="px-1 py-1.5">
                       <select
                         disabled={formDisabled}
                         value={line.currency_id}
                         onChange={(e) =>
                           handleLineChange(index, "currency_id", e.target.value)
                         }
-                        className="w-full border p-1 rounded bg-white font-bold text-center"
+                        className={`${cellInput} text-center font-bold`}
                       >
                         <option value="">{baseCurrencyCode}</option>
                         {currencies
@@ -952,7 +1168,7 @@ export default function JournalForm({
                       </select>
                     </td>
 
-                    <td className="p-1.5">
+                    <td className="px-1 py-1.5">
                       <NumericTextInput
                         value={Number(line.debit)}
                         allowDecimals
@@ -961,14 +1177,12 @@ export default function JournalForm({
                         onChange={(val) =>
                           handleLineChange(index, "debit", String(val))
                         }
-                        className={`w-full border p-1 rounded text-right font-mono ${
-                          debitDisabled
-                            ? "bg-zinc-100 text-zinc-400 cursor-not-allowed"
-                            : "bg-white"
+                        className={`${cellInput} text-right font-mono ${
+                          Number(line.debit) > 0 ? "font-semibold text-sky-700 dark:text-sky-400" : ""
                         }`}
                       />
                     </td>
-                    <td className="p-1.5">
+                    <td className="px-1 py-1.5">
                       <NumericTextInput
                         value={Number(line.credit)}
                         allowDecimals
@@ -977,15 +1191,13 @@ export default function JournalForm({
                         onChange={(val) =>
                           handleLineChange(index, "credit", String(val))
                         }
-                        className={`w-full border p-1 rounded text-right font-mono ${
-                          creditDisabled
-                            ? "bg-zinc-100 text-zinc-400 cursor-not-allowed"
-                            : "bg-white"
+                        className={`${cellInput} text-right font-mono ${
+                          Number(line.credit) > 0 ? "font-semibold text-violet-700 dark:text-violet-400" : ""
                         }`}
                       />
                     </td>
 
-                    <td className="p-1.5">
+                    <td className="px-1 py-1.5">
                       <NumericTextInput
                         value={Number(
                           line.currency_id ? line.exchange_rate : 1,
@@ -996,32 +1208,30 @@ export default function JournalForm({
                         onChange={(val) =>
                           handleLineChange(index, "exchange_rate", String(val))
                         }
-                        className={`w-full border p-1 rounded text-right font-mono bg-white`}
-                        // className={`w-full border p-1 rounded text-right font-mono ${
-                        //   creditDisabled
-                        //     ? "bg-zinc-100 text-zinc-400 cursor-not-allowed"
-                        //     : "bg-white"
-                        // }`}
+                        className={`${cellInput} text-right font-mono`}
                       />
                     </td>
 
-                    <td className="p-1.5 text-right font-mono bg-zinc-50/60 text-zinc-600 font-semibold pr-3">
-                      {convertedValue > 0 ? convertedValue.toFixed(2) : "0.00"}
+                    <td className="px-1 py-1.5 text-right">
+                      <span title={convertedValue > 0 ? fmt(convertedValue) : "0.00"} className="block w-full truncate rounded-md bg-emerald-50 px-1.5 py-1.5 font-mono font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                        {convertedValue > 0 ? fmt(convertedValue) : "0.00"}
+                      </span>
                     </td>
 
-                    <td className="p-1.5">
-                      <div className="flex gap-1">
+                    <td className="px-1 py-1.5">
+                      <div className="flex gap-0.5">
                         <input
                           type="text"
                           readOnly
                           placeholder="None"
+                          title={line.balancing_display_name || ""}
                           value={line.balancing_display_name || ""}
-                          className="w-full border p-1 rounded bg-zinc-50 text-zinc-700 font-mono text-[11px] outline-none truncate"
+                          className={lookupDisplay}
                         />
-
-                        <Button
+                        <button
                           type="button"
                           disabled={formDisabled}
+                          title="Look up balancing G/L account"
                           onClick={() =>
                             setActiveModal({
                               index,
@@ -1029,252 +1239,168 @@ export default function JournalForm({
                               target: "gl",
                             })
                           }
-                          className="px-2 bg-slate-100 hover:bg-slate-300 dark:bg-slate-800 border dark:border-slate-700 rounded text-slate-600"
+                          className={lookupButton}
                         >
-                          <Icon
-                            icon="tabler:external-link"
-                            className="w-4 h-4"
-                          />
-                        </Button>
+                          <Icon icon="tabler:search" className="h-4 w-4" />
+                        </button>
                       </div>
                     </td>
 
-                    <td className="p-1.5 ">
-                      <div className="flex flex-row gap-1">
-                        {isPartyLine ? (
-                          <Button
+                    <td className="px-1 py-1.5">
+                      <div className="flex items-center justify-center gap-1">
+                        {isPartyLine && (
+                          <button
                             type="button"
                             title={
                               totalLineAllocated > 0
-                                ? `$${totalLineAllocated.toFixed(2)}`
-                                : "Allocate"
+                                ? `Allocated ${fmt(totalLineAllocated)}`
+                                : "Allocate to invoices"
                             }
                             disabled={
                               formDisabled || !line.party_id || localAmount <= 0
                             }
                             onClick={() => setAllocationModalIndex(index)}
-                            className={`flex items-center justify-center gap-1 p-1  rounded  hover:bg-slate-100 dark:hover:bg-slate-800 font-medium transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
+                            className={`flex h-7 w-7 items-center justify-center rounded-md border transition disabled:cursor-not-allowed disabled:opacity-40 ${
                               totalLineAllocated > 0
-                                ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                                : "bg-zinc-100 text-zinc-700  hover:bg-zinc-200"
-                            } `}
+                                ? "border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                            }`}
                           >
-                            <Icon icon="tabler:box-seam" className="w-4 h-4" />
-                          </Button>
-                        ) : (
-                          <span className="text-zinc-300">-</span>
+                            <Icon icon="tabler:box-seam" className="h-4 w-4" />
+                          </button>
                         )}
-                        <Button
+                        <button
                           type="button"
+                          title="Remove line"
                           disabled={lines.length === 1 || formDisabled}
                           onClick={() => removeLineRow(index)}
-                          className="text-red-600 hover:text-red-800 p-1 rounded font-medium bg-slate-100  dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200"
+                          className="flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-300 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800"
                         >
-                          <Icon icon="lucide:x" className="w-4 h-4" />
-                        </Button>
+                          <Icon icon="tabler:trash" className="h-4 w-4" />
+                        </button>
                       </div>
                     </td>
                   </tr>
                 );
               })}
             </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-emerald-200 bg-emerald-50/70 font-semibold text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+                <td colSpan={9} className="px-3 py-3 text-right text-xs uppercase tracking-wider">
+                  Converted totals ({baseCurrencyCode}) &middot; Dr {fmt(totalDebitConverted)} &middot; Cr{" "}
+                  {fmt(totalCreditConverted)}
+                </td>
+                <td colSpan={3} className="px-3 py-3">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${
+                      isBalanced
+                        ? "bg-emerald-600 text-white"
+                        : "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300"
+                    }`}
+                  >
+                    <Icon
+                      icon={isBalanced ? "tabler:circle-check" : "tabler:alert-circle"}
+                      className="h-3.5 w-3.5"
+                    />
+                    {isBalanced ? "Balanced" : `Out by ${fmt(difference)}`}
+                  </span>
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
-
-        {journalType == "general" && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-2 bg-white rounded border border-zinc-200">
-            <div className="flex justify-start"></div>
-
-            <div className="flex items-center justify-end gap-6 font-mono text-zinc-600 bg-zinc-50 border p-2 px-4 rounded font-bold">
-              <div>
-                Total Converted Debit:{" "}
-                <span className="text-zinc-800">
-                  {totalDebitConverted.toFixed(2)}
-                </span>
-              </div>
-              <div>
-                Total Converted Credit:{" "}
-                <span className="text-zinc-800">
-                  {totalCreditConverted.toFixed(2)}
-                </span>
-              </div>
-              <div className="border-l pl-6">
-                Difference:{" "}
-                <span
-                  className={isBalanced ? "text-emerald-600" : "text-red-500"}
-                >
-                  {difference.toFixed(2)}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div className="flex justify-end items-center gap-2 pt-5 border-t border-slate-100 dark:border-slate-800">
-          {!readOnly && (
-            <>
-              {isPosted && (
-                <Button
-                  type="button"
-                  onClick={() => setShowNavigateModal(true)}
-                  variant="add_line"
-                >
-                  Navigate
-                </Button>
-              )}
-
-              {!isPosted && (
-                <Button
-                  type="button"
-                  disabled={
-                    loading ||
-                    isPosting ||
-                    (!isBalanced && lines.every((l) => !l.balancing_account_id))
-                  }
-                  onClick={() => setShowPostConfirmModal(true)}
-                  variant="post"
-                >
-                  {loading ? "Posting..." : "Post Journal"}
-                </Button>
-              )}
-              {!isEditing ? (
-                /* VIEW MODE BUTTONS */
-                <>
-                  <Button
-                    type="button"
-                    onClick={() => setIsEditing(true)}
-                    disabled={isPosted}
-                    variant="edit"
-                  >
-                    Edit
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => router.back()}
-                    className="px-5 font-semibold text-zinc-700 hover:bg-zinc-50 bg-white dark:bg-slate-800 dark:text-zinc-200"
-                  >
-                    Close
-                  </Button>
-                </>
-              ) : (
-                /* EDIT MODE BUTTONS */
-                <>
-                  <Button
-                    type="button"
-                    onClick={() => handlePersistAction(false)}
-                    disabled={loading}
-                    variant="save"
-                  >
-                    {loading ? "Saving..." : "Save"}
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="cancel"
-                    onClick={journalId ? handleCancelEdit : () => router.back()}
-                    disabled={loading}
-                  >
-                    Cancel
-                  </Button>
-                </>
-              )}
-            </>
-          )}
-        </div>
-
-        {activeModal?.target === "gl" && (
-          <GLAccountLookupModal
-            open={true}
-            onClose={() => setActiveModal(null)}
-            onSelect={(rec: GLAccountLookupRecord) =>
-              handleModalSelection({
-                id: rec.id,
-                code: rec.code,
-                name: rec.name,
-              })
-            }
-          />
-        )}
-
-        {activeModal?.target === "customer" && (
-          <CustomerLookupModal
-            open={true}
-            onClose={() => setActiveModal(null)}
-            onSelect={(rec: CustomerLookupItem) =>
-              handleModalSelection({
-                id: rec.id,
-                code: rec.customer_code || "CUST",
-                name: rec.name,
-                currency_id: rec.currency_id,
-                gl_account_receivable: rec.gl_account_receivable,
-              })
-            }
-          />
-        )}
-
-        {activeModal?.target === "supplier" && (
-          <SupplierLookupModal
-            open={true}
-            onClose={() => setActiveModal(null)}
-            onSelect={(rec: SupplierLookupItem) =>
-              handleModalSelection({
-                id: rec.id,
-                code: rec.supplier_code || "SUPP",
-                name: rec.name,
-                currency_id: rec.currency_id,
-                gl_account_payable: rec.gl_account_payable,
-              })
-            }
-          />
-        )}
-
-        {/* ALLOCATION MODAL BINDING */}
-        {activeAllocationLine && allocationModalIndex !== null && (
-          <AllocateJournalPaymentModal
-            isOpen={allocationModalIndex !== null}
-            onClose={() => setAllocationModalIndex(null)}
-            partyId={activeAllocationLine.party_id}
-            partyType={
-              activeAllocationLine.transaction_type as "supplier" | "customer"
-            }
-            documentType={activeAllocationLine.document_type}
-            paymentAmount={
-              activeAllocationLine.debit > 0
-                ? activeAllocationLine.debit
-                : activeAllocationLine.credit
-            }
-            currencyIsoCode={
-              currencies.find((c) => c.id === activeAllocationLine.currency_id)
-                ?.code || baseCurrencyCode
-            }
-            initialAllocations={activeAllocationLine.allocations || []}
-            onApplyAllocations={(allocations) =>
-              handleApplyAllocations(allocationModalIndex, allocations)
-            }
-          />
-        )}
-
-        {isPosted && journalId && (
-          <PostedTransactionsModal
-            isOpen={showNavigateModal}
-            onClose={() => setShowNavigateModal(false)}
-            documentNo={metadata.entry_no}
-            documentTitle="Journal"
-            fetchEndpoint={`/api/finance/general-journal/${journalId}/posted-entries`}
-          />
-        )}
-
-        <GeneralConfirmModal
-          isOpen={showPostConfirmModal}
-          title="Confirmation"
-          message="Are you sure you want to post this Journal?"
-          onConfirm={handlePostJournal}
-          onCancel={() => setShowPostConfirmModal(false)}
-          loading={isPosting}
-        />
       </div>
+
+      {activeModal?.target === "gl" && (
+        <GLAccountLookupModal
+          open={true}
+          onClose={() => setActiveModal(null)}
+          onSelect={(rec: GLAccountLookupRecord) =>
+            handleModalSelection({
+              id: rec.id,
+              code: rec.code,
+              name: rec.name,
+            })
+          }
+        />
+      )}
+
+      {activeModal?.target === "customer" && (
+        <CustomerLookupModal
+          open={true}
+          onClose={() => setActiveModal(null)}
+          onSelect={(rec: CustomerLookupItem) =>
+            handleModalSelection({
+              id: rec.id,
+              code: rec.customer_code || "CUST",
+              name: rec.name,
+              currency_id: rec.currency_id,
+              gl_account_receivable: rec.gl_account_receivable,
+            })
+          }
+        />
+      )}
+
+      {activeModal?.target === "supplier" && (
+        <SupplierLookupModal
+          open={true}
+          onClose={() => setActiveModal(null)}
+          onSelect={(rec: SupplierLookupItem) =>
+            handleModalSelection({
+              id: rec.id,
+              code: rec.supplier_code || "SUPP",
+              name: rec.name,
+              currency_id: rec.currency_id,
+              gl_account_payable: rec.gl_account_payable,
+            })
+          }
+        />
+      )}
+
+      {/* ALLOCATION MODAL BINDING */}
+      {activeAllocationLine && allocationModalIndex !== null && (
+        <AllocateJournalPaymentModal
+          isOpen={allocationModalIndex !== null}
+          onClose={() => setAllocationModalIndex(null)}
+          partyId={activeAllocationLine.party_id}
+          partyType={
+            activeAllocationLine.transaction_type as "supplier" | "customer"
+          }
+          documentType={activeAllocationLine.document_type}
+          paymentAmount={
+            activeAllocationLine.debit > 0
+              ? activeAllocationLine.debit
+              : activeAllocationLine.credit
+          }
+          currencyIsoCode={
+            currencies.find((c) => c.id === activeAllocationLine.currency_id)
+              ?.code || baseCurrencyCode
+          }
+          initialAllocations={activeAllocationLine.allocations || []}
+          onApplyAllocations={(allocations) =>
+            handleApplyAllocations(allocationModalIndex, allocations)
+          }
+        />
+      )}
+
+      {isPosted && journalId && (
+        <PostedTransactionsModal
+          isOpen={showNavigateModal}
+          onClose={() => setShowNavigateModal(false)}
+          documentNo={metadata.entry_no}
+          documentTitle="Journal"
+          fetchEndpoint={`/api/finance/general-journal/${journalId}/posted-entries`}
+        />
+      )}
+
+      <GeneralConfirmModal
+        isOpen={showPostConfirmModal}
+        title="Post Journal"
+        message="Are you sure you want to post this journal? Posted journals can't be edited."
+        onConfirm={handlePostJournal}
+        onCancel={() => setShowPostConfirmModal(false)}
+        loading={isPosting}
+      />
     </div>
   );
 }

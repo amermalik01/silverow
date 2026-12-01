@@ -78,7 +78,7 @@ export default function ProspectPipelineCard({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] ">
           {/* Visual */}
           {view === "funnel" ? (
             <div className="flex flex-col items-center gap-1">
@@ -97,7 +97,7 @@ export default function ProspectPipelineCard({
                       width: `${width}%`,
                       clipPath: "polygon(0 0, 100% 0, 96% 100%, 4% 100%)",
                     }}
-                    className={`flex h-8 items-center justify-center rounded-sm text-sm font-bold tabular-nums transition hover:brightness-110 ${colors.bar} ${colors.text}`}
+                    className={`flex h-6 items-center justify-center rounded-sm text-sm font-bold tabular-nums transition hover:brightness-110 ${colors.bar} ${colors.text}`}
                   >
                     {row.count.toLocaleString("en-GB")}
                   </button>

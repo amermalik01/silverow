@@ -9,7 +9,7 @@ export default function GeneralCompanySetupPage() {
       <Breadcrumbs
         items={[
           {
-            label: "Master Setup",
+            label: "Company Setup",
           },
         ]}
       />
@@ -21,7 +21,7 @@ export default function GeneralCompanySetupPage() {
         </p>
       </div> */}
 
-      <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      {/* <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="absolute inset-x-0 top-0 h-1 bg-[#103701] dark:bg-emerald-500" />
 
         <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
@@ -63,7 +63,7 @@ export default function GeneralCompanySetupPage() {
             Company Configuration
           </div>
         </div>
-      </div>
+      </div> */}
 
       <CompanySetupForm />
     </div>

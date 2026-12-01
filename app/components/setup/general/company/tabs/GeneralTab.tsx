@@ -102,7 +102,6 @@ export default function GeneralTab({
       const res = await fetch("/api/setup/general/company", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        // body: JSON.stringify(profile),
         body: JSON.stringify({
           ...profile,
           web_address: normalizeWebsite(profile.web_address || ""),
@@ -336,7 +335,6 @@ export default function GeneralTab({
                   placeholder="https://example.com"
                 />
 
-                {/* <input type="text" name="web_address" placeholder="www.example.com" value={profile?.web_address || ""} onChange={handleChange} className={inputClass} /> */}
               </div>
             </div>
 

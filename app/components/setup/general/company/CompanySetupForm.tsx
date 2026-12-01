@@ -181,7 +181,8 @@ export default function CompanySetupForm() {
       {/* =====================================================
           Header (same style as the parties / items / HR records)
           ===================================================== */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#11161D]">
+      <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#11161D]">
+        <div className="absolute inset-x-0 top-0 h-1 bg-[#103701] dark:bg-emerald-500" />
         <div className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-emerald-100 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/50">
@@ -216,11 +217,15 @@ export default function CompanySetupForm() {
               </div>
             </div>
           </div>
-
-          <p className="max-w-sm text-[12px] text-slate-500 dark:text-slate-400 sm:text-right">
+          <div className=" hidden rounded-lg text-right border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-400 sm:block">
+            Company Configuration
+            <p className="max-w-sm text-[12px] text-slate-500 dark:text-slate-400 sm:text-right">
             Manage your company profile, financial settings, accounts and
             system configuration.
           </p>
+          </div>
+
+          
         </div>
       </div>
 

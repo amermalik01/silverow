@@ -63,7 +63,7 @@ export default function ProspectFollowUpsCard({
           <p className="mt-2 text-sm text-slate-500">No follow-ups due today.</p>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto ">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-100 text-left text-xs font-semibold text-slate-600 dark:border-slate-800 dark:text-slate-400">

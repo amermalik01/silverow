@@ -31,7 +31,7 @@ const NEW_LABEL: Record<RoleFlag, string> = {
   is_customer: "New Customer",
   is_supplier: "New Supplier",
   is_crm_lead: "New Lead",
-  is_srm_vendor: "New Vendor",
+  is_srm_vendor: "New SRM",
 };
 
 export default function PartyList({
