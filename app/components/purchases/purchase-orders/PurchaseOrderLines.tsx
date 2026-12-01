@@ -24,7 +24,6 @@ import WarehouseLookupModal, {
 } from "@/app/components/shared/modals/WarehouseLookupModal";
 
 import PO_StockAllocationModal from "@/app/components/shared/modals/PO_StockAllocationModal";
-import { Button } from "@/components/ui/button";
 import NumericTextInput from "@/components/ui/NumericTextInput";
 
 import {
@@ -562,43 +561,55 @@ export default function PurchaseOrderLines({
 
   return (
     <div className="space-y-2 w-full text-slate-900 dark:text-slate-100">
-      <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 px-4">
-          Purchase Order Lines
-        </h3>
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
+            <Icon icon="tabler:list-details" className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+              Purchase Order Lines
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {linesWithKeys.length} line{linesWithKeys.length === 1 ? "" : "s"}
+            </p>
+          </div>
+        </div>
 
         <div className="flex items-center gap-2">
-          <Button
+          <button
             type="button"
             onClick={onImportItems}
-            variant="save"
             disabled={isReadonly}
+            className="flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            <span>⇧</span>
+            <Icon icon="tabler:file-upload" className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
             Import Items
-          </Button>
+          </button>
 
-          <Button
+          <button
             type="button"
             onClick={addItemLine}
-            variant="add_line"
             disabled={isReadonly}
+            className="flex h-9 items-center gap-1.5 rounded-xl bg-emerald-800 px-3 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Select Item
-          </Button>
+            <Icon icon="tabler:package" className="h-4 w-4" />
+            Add Item
+          </button>
 
-          <Button
+          <button
             type="button"
             onClick={addGLLine}
-            variant="add_line"
             disabled={isReadonly}
+            className="flex h-9 items-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 shadow-2xs transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
           >
-            Select G/L
-          </Button>
+            <Icon icon="tabler:book-2" className="h-4 w-4" />
+            Add G/L
+          </button>
         </div>
       </div>
 
-      <div className="w-full overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 shadow-sm ">
+      <div className="w-full overflow-x-auto rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-[#11161D]">
         <table className="w-full table-fixed text-left text-xs border-collapse min-w-[1300px] p-2">
           <colgroup>
             <col className="w-[80px]" />
@@ -618,7 +629,7 @@ export default function PurchaseOrderLines({
             <col className="w-[80px]" />
           </colgroup>
           <thead>
-            <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 capitalize font-semibold text-slate-600 dark:text-slate-400">
+            <tr className="bg-emerald-800 text-[11px] font-semibold uppercase tracking-wide text-emerald-50 dark:bg-emerald-900">
               <th className="p-2 w-[80px]">Type</th>
               <th className="p-2 w-[120px]">No</th>
               <th className="p-2 w-[180px]">Description</th>
@@ -643,11 +654,12 @@ export default function PurchaseOrderLines({
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-900">
+          <tbody className="divide-y divide-slate-100 bg-white dark:divide-slate-800 dark:bg-[#11161D]">
             {linesWithKeys.length === 0 && (
               <tr>
-                <td colSpan={16} className="text-center p-8 text-gray-500 ">
-                  No lines added
+                <td colSpan={16} className="p-10 text-center text-slate-500">
+                  <Icon icon="tabler:shopping-cart-off" className="mx-auto mb-2 h-8 w-8 text-emerald-300" />
+                  No lines added yet. Use Add Item or Add G/L to start.
                 </td>
               </tr>
             )}
@@ -691,14 +703,16 @@ export default function PurchaseOrderLines({
                 <tr
                   // key={index}
                   key={line._stableKey}
-                  className={`border-b transition-colors ${
+                  className={`transition-colors ${
                     isStockReceived
-                      ? "bg-slate-50/70 dark:bg-slate-800/30"
-                      : "bg-white dark:bg-slate-900 hover:bg-slate-50/50 dark:hover:bg-slate-800/40"
+                      ? "bg-amber-50/40 dark:bg-amber-950/10"
+                      : index % 2 === 1
+                        ? "bg-slate-50/60 hover:bg-emerald-50/60 dark:bg-slate-900/40 dark:hover:bg-emerald-950/20"
+                        : "bg-white hover:bg-emerald-50/60 dark:bg-transparent dark:hover:bg-emerald-950/20"
                   }`}
                 >
                   <td className="p-2">
-                    <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    <div className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${line.line_type === "ITEM" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300"}`}>
                       {line.line_type === "ITEM" ? "Item" : "G/L"}
                     </div>
                   </td>
@@ -711,7 +725,7 @@ export default function PurchaseOrderLines({
                           disabled={isLineDisabled}
                           title={line.item_name}
                           onClick={() => setItemIndex(index)}
-                          className="border dark:border-slate-700 rounded px-2 py-1.5 bg-white dark:bg-slate-800 text-left w-full text-[11px] truncate disabled:opacity-60 disabled:cursor-not-allowed"
+                          className="w-full truncate rounded-md border border-emerald-200 bg-emerald-50/60 px-2 py-1.5 text-left font-mono text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"
                         >
                           {line.item_code || "Select Item"}
                         </button>
@@ -725,7 +739,7 @@ export default function PurchaseOrderLines({
                           title={line.account_name}
                           disabled={isLineDisabled}
                           onClick={() => setGlIndex(index)}
-                          className="border dark:border-slate-700 rounded px-2 py-1.5 bg-white dark:bg-slate-800 text-left w-full text-[11px] truncate disabled:opacity-60 disabled:cursor-not-allowed"
+                          className="w-full truncate rounded-md border border-emerald-200 bg-emerald-50/60 px-2 py-1.5 text-left font-mono text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"
                         >
                           {line.account_code || "Select GL"}
                         </button>
@@ -741,7 +755,7 @@ export default function PurchaseOrderLines({
                       onChange={(e) =>
                         updateLine(index, "description", e.target.value)
                       }
-                      className="border dark:border-slate-700 dark:bg-slate-800 rounded px-2 py-1.5 w-full text-[11px] disabled:opacity-60 disabled:cursor-not-allowed"
+                      className="rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 w-full text-[11px] disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
                       // rows={1}
                     />
                   </td>
@@ -752,7 +766,7 @@ export default function PurchaseOrderLines({
                       allowDecimals={false}
                       disabled={isLineDisabled || line.line_type === "COMMENT"}
                       onChange={(val) => updateLine(index, "quantity", val)}
-                      className="border dark:border-slate-700 dark:bg-slate-800 rounded px-2 py-1.5 w-full text-[11px] text-right disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 w-full text-[11px] text-right disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
                     />
                   </td>
 
@@ -773,7 +787,7 @@ export default function PurchaseOrderLines({
                             `${line.warehouse_code || ""} - ${line.warehouse_name}  - (${Number(line.reserved_quantity)})`
                           }
                           onClick={() => setWarehouseIndex(index)}
-                          className="w-full border dark:border-slate-700 rounded px-2 py-1.5 text-[11px] bg-white dark:bg-slate-800 flex items-center justify-between gap-3 disabled:opacity-60 disabled:cursor-not-allowed"
+                          className="flex w-full rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 text-[11px] items-center justify-between gap-3 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
                         >
                           {!line.warehouse_id && (
                             <span className="text-red-500 text-[11px]">
@@ -801,7 +815,7 @@ export default function PurchaseOrderLines({
                       decimalScale={2}
                       disabled={isLineDisabled}
                       onChange={(val) => updateLine(index, "unit_cost", val)}
-                      className="border dark:border-slate-700 dark:bg-slate-800 rounded px-2 py-1.5 w-full text-right text-[11px] disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 w-full text-right text-[11px] disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
                     />
                   </td>
 
@@ -812,7 +826,7 @@ export default function PurchaseOrderLines({
                       onChange={(e) =>
                         handleDiscountTypeChange(index, e.target.value)
                       }
-                      className="border dark:border-slate-700 dark:bg-slate-800 rounded px-2 py-1.5 text-[11px] w-full disabled:opacity-60 disabled:cursor-not-allowed"
+                      className="rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 text-[11px] w-full disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
                     >
                       <option value="PERCENT">%</option>
                       <option value="FIXED">Fixed</option>
@@ -828,7 +842,7 @@ export default function PurchaseOrderLines({
                       onChange={(val) =>
                         updateLine(index, "discount_value", val)
                       }
-                      className="border dark:border-slate-700 dark:bg-slate-800 rounded px-2 py-1.5 w-full text-[11px] text-right disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 w-full text-[11px] text-right disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
                     />
                   </td>
 
@@ -845,7 +859,7 @@ export default function PurchaseOrderLines({
                       }
                       disabled={isLineDisabled || line.line_type === "COMMENT"}
                       onChange={(e) => handleVatChange(index, e.target.value)}
-                      className="border dark:border-slate-700 dark:bg-slate-800 text-[11px] rounded p-1.5 w-full bg-white dark:text-slate-100 disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="w-full rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 p-1.5 text-[11px] dark:text-slate-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
                     >
                       <option value="">0% (Exempt/Zero)</option>
                       {vatOptions.map((opt) => (
@@ -868,7 +882,7 @@ export default function PurchaseOrderLines({
                     {Number(line.net_amount || 0).toFixed(2)}
                   </td>
 
-                  <td className="p-2 text-right font-semibold text-[11px]">
+                  <td className="p-2 text-right font-mono font-semibold text-[11px] text-emerald-800 dark:text-emerald-300">
                     {Number(displayVATAmount || 0).toFixed(2)}
                   </td>
 
@@ -882,7 +896,7 @@ export default function PurchaseOrderLines({
                             setActiveAllocationLineId(line._stableKey);
                             setIsAllocationModalOpen(true);
                           }}
-                          className={`p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 font-medium transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
+                          className={`flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white transition-all hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800 ${
                             isStockReceived
                               ? "text-amber-500"
                               : isFullyAllocated || line.is_allocated
@@ -912,9 +926,10 @@ export default function PurchaseOrderLines({
                           type="button"
                           disabled={isReadonly}
                           onClick={() => removeLine(index)}
-                          className="text-red-600 hover:text-red-800 p-1 rounded font-medium bg-slate-100  dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200"
+                          title="Remove line"
+                          className="flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400"
                         >
-                          <Icon icon="lucide:x" className="w-4 h-4" />
+                          <Icon icon="tabler:trash" className="h-4 w-4" />
                         </button>
                       ) : (
                         <span

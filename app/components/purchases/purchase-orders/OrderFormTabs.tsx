@@ -110,13 +110,13 @@ export const OrderFormTabs: React.FC<OrderFormTabsProps> = ({
   isReadOnly = false,
 }) => {
   const labelcolumnDivStyle =
-    "block text-xs  text-slate-500 dark:text-slate-400 mb-0.5  col-span-2";
+    "block col-span-2 truncate text-xs font-medium text-slate-600 dark:text-slate-400";
 
   const inputcolumnDivStyle =
-    "w-full text-xs px-2 py-1.5 border rounded dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200 disabled:bg-slate-50 dark:disabled:bg-slate-950";
+    "w-full min-w-0 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60";
 
   const selectStyle =
-    "w-full border col-span-8 border-slate-300 dark:border-slate-700 p-1.5 rounded text-xs bg-white dark:bg-slate-900 outline-none focus:border-blue-500 text-slate-800 dark:text-slate-200 disabled:bg-slate-100 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 disabled:cursor-not-allowed";
+    "w-full col-span-8 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60";
 
   // const inputcolumnDivStyle = "w-full text-xs px-2 py-1.5 border rounded bg-white border-slate-300 text-slate-800 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200 disabled:bg-slate-100 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 disabled:cursor-not-allowed";
 
@@ -151,7 +151,7 @@ export const OrderFormTabs: React.FC<OrderFormTabsProps> = ({
     typedMasterData?.paymentMethods || typedMasterData?.payment_methods || [];
 
   return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 shadow-sm w-full h-[210px]">
+    <div className="w-full h-[210px] rounded-xl border border-slate-200/80 bg-slate-50/40 p-4 dark:border-slate-800 dark:bg-slate-900/30">
       <div className="h-full overflow-y-auto">
         {/* ---------------- GENERAL TAB ---------------- */}
         {activeTab === "general" && (
@@ -186,7 +186,7 @@ export const OrderFormTabs: React.FC<OrderFormTabsProps> = ({
                     disabled={isReadOnly}
                     onClick={onGeneralSupplierSelect}
                     // onClick={() => setSupplierModalOpen(true)}
-                    className="px-2 bg-slate-100 hover:bg-slate-300 dark:bg-slate-800 border dark:border-slate-700 rounded text-slate-600"
+                    className="flex w-8 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800"
                   >
                     {/* <Icon icon="tabler:search" /> */}
                     <Icon icon="tabler:external-link" className="w-4 h-4" />
@@ -389,7 +389,7 @@ export const OrderFormTabs: React.FC<OrderFormTabsProps> = ({
                     type="button"
                     disabled={isReadOnly}
                     onClick={setPurchaserModalOpen}
-                    className="px-2 bg-slate-100 hover:bg-slate-300 dark:bg-slate-800 border dark:border-slate-700 rounded text-slate-600"
+                    className="flex w-8 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800"
                   >
                     <Icon icon="tabler:external-link" className="w-4 h-4" />
                   </button>
@@ -629,7 +629,7 @@ export const OrderFormTabs: React.FC<OrderFormTabsProps> = ({
                     disabled={isReadOnly}
                     // onClick={() => setSupplierModalOpen(true)}
                     onClick={onInvoicingSupplierSelect}
-                    className="px-2 bg-slate-100 hover:bg-slate-300 dark:bg-slate-800 border dark:border-slate-700 rounded text-slate-600"
+                    className="flex w-8 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800"
                   >
                     <Icon icon="tabler:external-link" className="w-4 h-4" />
                   </button>
@@ -967,7 +967,7 @@ export const OrderFormTabs: React.FC<OrderFormTabsProps> = ({
             </div>
 
             {/* Column 5 */}
-            <div className="space-y-2 bg-slate-100 dark:bg-slate-800/80 py-1 px-2 rounded-xl shadow-sm">
+            <div className="space-y-2 rounded-xl border border-emerald-100 bg-emerald-50/50 px-2 py-1.5 dark:border-emerald-900/50 dark:bg-emerald-950/20">
               <div className="grid grid-cols-12 items-center gap-2">
                 <label className={labelStyle} title="Link to Customer">
                   Link to Cust.
@@ -987,7 +987,7 @@ export const OrderFormTabs: React.FC<OrderFormTabsProps> = ({
                     type="button"
                     disabled={isReadOnly}
                     onClick={onCustomerSelect}
-                    className="px-2 bg-slate-100 hover:bg-slate-300 dark:bg-slate-800 border dark:border-slate-700 rounded text-slate-600"
+                    className="flex w-8 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800"
                   >
                     <Icon icon="tabler:external-link" className="w-4 h-4" />
                   </button>
@@ -1012,7 +1012,7 @@ export const OrderFormTabs: React.FC<OrderFormTabsProps> = ({
                     type="button"
                     disabled={isReadOnly}
                     onClick={onSalesOrderSelect}
-                    className="px-2 bg-slate-100 hover:bg-slate-300 dark:bg-slate-800 border dark:border-slate-700 rounded text-slate-600"
+                    className="flex w-8 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800"
                   >
                     <Icon icon="tabler:external-link" className="w-4 h-4" />
                   </button>
@@ -1041,7 +1041,7 @@ export const OrderFormTabs: React.FC<OrderFormTabsProps> = ({
                         return (
                           <span
                             key={trimmedCode}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-emerald-700 dark:text-emerald-400 border dark:border-slate-600 font-medium"
+                            className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400"
                           >
                             <span>{trimmedCode}</span>
                             {/* 
@@ -1064,7 +1064,7 @@ export const OrderFormTabs: React.FC<OrderFormTabsProps> = ({
                     type="button"
                     disabled={isReadOnly}
                     onClick={onPurchaseOrderSelect}
-                    className="px-2 bg-slate-100 hover:bg-slate-300 dark:bg-slate-800 border dark:border-slate-700 rounded text-slate-600"
+                    className="flex w-8 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800"
                     title="Select Linked Purchase Orders"
                   >
                     <Icon icon="tabler:external-link" className="w-4 h-4" />
@@ -1096,7 +1096,7 @@ export const OrderFormTabs: React.FC<OrderFormTabsProps> = ({
                     type="button"
                     disabled={isReadOnly || !order.supplier_id}
                     onClick={() => setLocationModalOpen(true)}
-                    className="px-2 bg-slate-100 hover:bg-slate-300 dark:bg-slate-800 border dark:border-slate-700 rounded text-slate-600"
+                    className="flex w-8 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800"
                   >
                     <Icon icon="tabler:external-link" className="w-4 h-4" />
                   </button>
@@ -1305,7 +1305,7 @@ export const OrderFormTabs: React.FC<OrderFormTabsProps> = ({
                     type="button"
                     disabled={isReadOnly}
                     onClick={onShippingAgentSelect}
-                    className="px-2 bg-slate-100 hover:bg-slate-300 dark:bg-slate-800 border dark:border-slate-700 rounded text-slate-600"
+                    className="flex w-8 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800"
                   >
                     <Icon icon="tabler:external-link" className="w-4 h-4" />
                   </button>
