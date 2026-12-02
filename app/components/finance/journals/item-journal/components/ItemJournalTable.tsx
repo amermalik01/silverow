@@ -3,6 +3,7 @@
 "use client";
 
 import React from "react";
+import { Icon } from "@iconify/react";
 
 import type { ItemJournalLineRow, LocationOption } from "../types";
 
@@ -46,27 +47,27 @@ export default function ItemJournalTable({
   onRemove,
 }: Props) {
   return (
-    <div className="w-full overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 shadow-sm">
-      <table className="w-full table-fixed text-left text-xs border-collapse min-w-[1550px]">
+    <div className="w-full overflow-x-auto rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-[#11161D]">
+      <table className="w-full table-fixed text-left text-xs border-collapse min-w-[1300px]">
         <colgroup>
-          <col className="w-[105px]" />
-          <col className="w-[105px]" />
-          <col className="w-[105px]" />
-          <col className="w-[165px]" />
+          <col className="w-[112px]" />
+          <col className="w-[120px]" />
+          <col className="w-[120px]" />
+          <col />
+          <col className="w-[140px]" />
+          <col className="w-[130px]" />
+          <col className="w-[70px]" />
+          <col className="w-[70px]" />
+          <col className="w-[90px]" />
+          <col className="w-[95px]" />
           <col className="w-[160px]" />
-          <col className="w-[160px]" />
-          <col className="w-[60px]" />
-          <col className="w-[80px]" />
-          <col className="w-[80px]" />
-          <col className="w-[80px]" />
-          <col className="w-[170px]" />
-          <col className="w-[60px]" />
+          <col className="w-[76px]" />
         </colgroup>
 
         <thead>
-          <tr className="bg-zinc-50 dark:bg-slate-800 border-b border-zinc-200 dark:border-slate-700 text-zinc-600 dark:text-zinc-300 font-semibold">
+          <tr className="bg-emerald-800 text-[11px] font-semibold uppercase tracking-wide text-emerald-50 dark:bg-emerald-900">
             <th className="p-2">Posting Date</th>
-            <th className="p-2">Transaction Type</th>
+            <th className="p-2">Tx Type</th>
             <th className="p-2">Item No.</th>
             <th className="p-2">Item Description</th>
             <th className="p-2">Warehouse</th>
@@ -80,11 +81,12 @@ export default function ItemJournalTable({
           </tr>
         </thead>
 
-        <tbody className="divide-y divide-zinc-200 dark:divide-slate-800">
+        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
           {lines.length === 0 && (
             <tr>
-              <td colSpan={13} className="text-center p-8 text-gray-500">
-                No lines added
+              <td colSpan={12} className="p-10 text-center text-slate-500">
+                <Icon icon="tabler:packages" className="mx-auto mb-2 h-8 w-8 text-emerald-300" />
+                No lines added yet. Click Add Line to start.
               </td>
             </tr>
           )}

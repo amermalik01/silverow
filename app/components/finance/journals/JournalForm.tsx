@@ -1143,7 +1143,7 @@ export default function JournalForm({
                           }
                           className={lookupButton}
                         >
-                          <Icon icon="tabler:search" className="h-4 w-4" />
+                          <Icon icon="tabler:external-link" className="h-4 w-4" />
                         </button>
                       </div>
                     </td>
@@ -1241,7 +1241,7 @@ export default function JournalForm({
                           }
                           className={lookupButton}
                         >
-                          <Icon icon="tabler:search" className="h-4 w-4" />
+                          <Icon icon="tabler:external-link" className="h-4 w-4" />
                         </button>
                       </div>
                     </td>

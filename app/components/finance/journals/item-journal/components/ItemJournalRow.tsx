@@ -7,7 +7,6 @@ import React from "react";
 import { Icon } from "@iconify/react";
 
 import { DatePicker } from "@/components/ui/date-picker";
-import { Button } from "@/components/ui/button";
 import NumericTextInput from "@/components/ui/NumericTextInput";
 
 import type {
@@ -73,11 +72,12 @@ export default function ItemJournalRow({
   );
 
   return (
-    <tr className="hover:bg-zinc-50 dark:hover:bg-slate-800/50 transition-colors">
+    <tr className={`transition-colors hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20 ${index % 2 === 1 ? "bg-slate-50/60 dark:bg-slate-900/40" : ""}`}>
       {/* Posting Date */}
-      <td className="p-2 align-top">
+      <td className="px-1 py-1.5 align-top">
         <DatePicker
           disabled={formDisabled}
+          className="h-8 rounded-md border-slate-200 px-1.5"
           value={line.posting_date ? new Date(line.posting_date) : undefined}
           onChange={(date) =>
             onLineChange(
@@ -90,7 +90,7 @@ export default function ItemJournalRow({
       </td>
 
       {/* Transaction Type */}
-      <td className="p-2 align-top">
+      <td className="px-1 py-1.5 align-top">
         <select
           disabled={formDisabled}
           value={line.transaction_type}
@@ -101,7 +101,7 @@ export default function ItemJournalRow({
               event.target.value as ItemJournalTransactionType,
             )
           }
-          className="w-full border border-zinc-300 dark:border-slate-700 rounded p-1 text-xs outline-none bg-white dark:bg-slate-800"
+          className="h-8 w-full px-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60"
         >
           <option value="Positive Entry">Positive Entry</option>
 
@@ -110,29 +110,29 @@ export default function ItemJournalRow({
       </td>
 
       {/* Item */}
-      <td className="p-2 align-top">
+      <td className="px-1 py-1.5 align-top">
         <div className="flex gap-1">
           <input
             type="text"
             readOnly
             placeholder="Select Item..."
             value={line.item_no}
-            className="w-full border p-1 rounded bg-zinc-50 dark:bg-slate-800 text-zinc-700 dark:text-zinc-200 font-mono text-xs outline-none truncate"
+            className="h-8 w-full min-w-0 truncate rounded-md border border-slate-200 bg-slate-50 px-2 font-mono text-[11px] text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
           />
 
-          <Button
+          <button
             type="button"
             disabled={formDisabled}
             onClick={() => onOpenItem(index)}
-            className="px-2 h-7 bg-slate-100 hover:bg-slate-300 dark:bg-slate-800 border dark:border-slate-700 rounded text-slate-600"
+            className="flex h-8 w-7 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400"
           >
-            <Icon icon="tabler:external-link" className="w-4 h-4" />
-          </Button>
+            <Icon icon="tabler:external-link" className="h-4 w-4" />
+          </button>
         </div>
       </td>
 
       {/* Description */}
-      <td className="p-2 align-top">
+      <td className="px-1 py-1.5 align-top">
         <input
           type="text"
           value={line.item_description}
@@ -140,12 +140,12 @@ export default function ItemJournalRow({
           onChange={(event) =>
             onLineChange(index, "item_description", event.target.value)
           }
-          className="w-full border border-zinc-300 dark:border-slate-700 rounded p-1 text-xs outline-none bg-white dark:bg-slate-800"
+          className="h-8 w-full px-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60"
         />
       </td>
 
       {/* Warehouse */}
-      <td className="p-2 align-top">
+      <td className="px-1 py-1.5 align-top">
         <button
           type="button"
           disabled={formDisabled}
@@ -155,7 +155,7 @@ export default function ItemJournalRow({
               : "Select warehouse"
           }
           onClick={() => onOpenWarehouse(index)}
-          className="w-full border dark:border-slate-700 rounded px-2 py-1.5 text-[10px] bg-white dark:bg-slate-800 flex items-center justify-between gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+          className="flex h-8 w-full items-center justify-between gap-2 px-2 text-[11px] rounded-md border border-slate-200 bg-white text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60"
         >
           {!line.warehouse_id ? (
             <span>Warehouse required</span>
@@ -166,12 +166,12 @@ export default function ItemJournalRow({
             </span>
           )}
 
-          <Icon icon="tabler:search" className="w-4 h-4 shrink-0" />
+          <Icon icon="tabler:external-link" className="w-4 h-4 shrink-0" />
         </button>
       </td>
 
       {/* Location */}
-      <td className="p-2 align-top">
+      <td className="px-1 py-1.5 align-top">
         <select
           disabled={formDisabled || !line.warehouse_id}
           value={line.location_id}
@@ -185,7 +185,7 @@ export default function ItemJournalRow({
             }
           }}
           onFocus={() => onLocationFocus(index)}
-          className="w-full border border-zinc-300 dark:border-slate-700 rounded p-1.5 text-xs outline-none bg-white dark:bg-slate-800 disabled:opacity-60"
+          className="h-8 w-full px-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60"
         >
           <option value="">
             {line.warehouse_id ? "Select Location" : "Select Warehouse"}
@@ -200,29 +200,29 @@ export default function ItemJournalRow({
       </td>
 
       {/* Quantity */}
-      <td className="p-2 align-top">
+      <td className="px-1 py-1.5 align-top">
         <NumericTextInput
           value={displayQty}
           allowDecimals={false}
           disabled={formDisabled}
           onChange={(value) => onLineChange(index, "quantity", String(value))}
-          className="w-full border p-1 rounded text-right font-mono bg-white dark:bg-slate-800"
+          className="h-8 w-full px-2 text-right font-mono rounded-md border border-slate-200 bg-white text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60"
         />
       </td>
 
       {/* UOM */}
-      <td className="p-2 align-top">
+      <td className="px-1 py-1.5 align-top">
         <input
           type="text"
           value={line.uom}
           disabled={formDisabled}
           onChange={(event) => onLineChange(index, "uom", event.target.value)}
-          className="w-full border border-zinc-300 dark:border-slate-700 rounded p-1 text-xs text-center bg-white dark:bg-slate-800"
+          className="h-8 w-full px-1 text-center rounded-md border border-slate-200 bg-white text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60"
         />
       </td>
 
       {/* Cost */}
-      <td className="p-2 align-top">
+      <td className="px-1 py-1.5 align-top">
         <NumericTextInput
           value={displayUnitCost}
           allowDecimals
@@ -231,45 +231,45 @@ export default function ItemJournalRow({
           onChange={(value) =>
             onLineChange(index, "cost_per_unit", String(value))
           }
-          className="w-full border p-1 rounded text-right font-mono bg-white dark:bg-slate-800"
+          className="h-8 w-full px-2 text-right font-mono rounded-md border border-slate-200 bg-white text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60"
         />
       </td>
 
       {/* Amount */}
-      <td className="p-2 align-top">
+      <td className="px-1 py-1.5 align-top">
         <NumericTextInput
           value={displayAmount}
           allowDecimals
           decimalScale={2}
           disabled
           onChange={() => {}}
-          className="border dark:border-slate-700 dark:bg-slate-800 rounded px-2 py-1.5 w-full text-right text-[11px] disabled:opacity-60"
+          className="h-8 w-full rounded-md border border-emerald-100 bg-emerald-50 px-2 text-right font-mono text-[11px] font-semibold text-emerald-800 outline-none disabled:cursor-default dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
         />
       </td>
 
       {/* Balancing GL */}
-      <td className="p-2 align-top">
+      <td className="px-1 py-1.5 align-top">
         <div className="flex gap-1">
           <input
             type="text"
             readOnly
             placeholder="Select G/L..."
             value={line.balancing_display_name || ""}
-            className="w-full border p-1 rounded bg-zinc-50 dark:bg-slate-800 text-zinc-700 dark:text-zinc-200 font-mono text-[11px] outline-none truncate"
+            className="h-8 w-full min-w-0 truncate rounded-md border border-slate-200 bg-slate-50 px-2 font-mono text-[11px] text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
           />
 
-          <Button
+          <button
             type="button"
             disabled={formDisabled}
             onClick={() => onOpenGL(index)}
-            className="px-2 h-7 bg-slate-100 hover:bg-slate-300 dark:bg-slate-800 border dark:border-slate-700 rounded text-slate-600"
+            className="flex h-8 w-7 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400"
           >
-            <Icon icon="tabler:external-link" className="w-4 h-4" />
-          </Button>
+            <Icon icon="tabler:external-link" className="h-4 w-4" />
+          </button>
         </div>
       </td>
 
-      <td className="p-2 text-center">
+      <td className="px-1 py-1.5 text-center">
         <div className="flex items-center justify-center gap-2">
           <div>
             <button
@@ -284,7 +284,7 @@ export default function ItemJournalRow({
               //       : "text-red-500 hover:bg-red-50"
               // } disabled:opacity-40 disabled:cursor-not-allowed`}
 
-              className={`p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 font-medium transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
+              className={`flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white transition-all hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800 ${
                 allocationStatus === "allocated"
                   ? "text-emerald-600 hover:bg-emerald-50"
                   : allocationStatus === "partial"
@@ -315,9 +315,9 @@ export default function ItemJournalRow({
             onClick={() => onRemove(index)}
             // className="text-red-600 hover:text-red-800 p-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 disabled:opacity-30 disabled:cursor-not-allowed"
             title="Remove line"
-            className="text-red-600 hover:text-red-800 p-1 rounded font-medium bg-slate-100  dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-200"
+            className="flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400"
           >
-            <Icon icon="lucide:x" className="w-4 h-4" />
+            <Icon icon="tabler:trash" className="h-4 w-4" />
           </button>
         </div>
       </td>
