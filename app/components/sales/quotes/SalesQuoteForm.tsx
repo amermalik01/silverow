@@ -13,7 +13,6 @@ import { SalesQuote } from "@/types/sales-quote";
 
 import SalesQuoteLines from "./SalesQuoteLines";
 import { OrderFormTabs } from "./OrderFormTabs";
-import { Button } from "@/components/ui/button";
 
 import NumericTextInput from "@/components/ui/NumericTextInput";
 import { GeneralConfirmModal } from "../../shared/modals/GeneralConfirmModal";
@@ -470,126 +469,270 @@ export const SalesQuoteForm: React.FC<Props> = ({
   };
 
   const inputNotesStyle =
-    "w-full border col-span-8 border-slate-300 dark:border-slate-700 p-1.5 rounded text-[11px] bg-white dark:bg-slate-900 outline-none focus:border-blue-500 disabled:bg-slate-50 dark:disabled:bg-slate-950 text-slate-800 dark:text-slate-200";
+    "w-full min-h-[64px] rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60";
 
   const inputStyle =
-    "w-full border col-span-8 border-slate-300 dark:border-slate-700 p-1.5 rounded text-xs bg-white dark:bg-slate-900 outline-none focus:border-blue-500 disabled:bg-slate-50 dark:disabled:bg-slate-950 text-slate-800 dark:text-slate-200";
-
+    "w-full col-span-8 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60";
   const inputDateStyle =
-    "w-full border col-span-8 border-slate-300 dark:border-slate-700 rounded text-xs bg-white dark:bg-slate-900 outline-none focus:border-blue-500 disabled:bg-slate-50 dark:disabled:bg-slate-950 text-slate-800 dark:text-slate-200";
+    "w-full col-span-8 rounded-md border border-slate-200 bg-white text-xs text-slate-800 outline-none transition focus:border-emerald-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60";
 
   const labelStyle =
-    "block text-xs text-slate-500 dark:text-slate-400 mb-0.5 col-span-4";
+    "block col-span-4 truncate text-xs font-medium text-slate-600 dark:text-slate-400";
+
+  const btnBase =
+    "flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold shadow-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+  const btnPrimary = `${btnBase} bg-emerald-800 text-white hover:bg-emerald-900`;
+  const btnOutline = `${btnBase} border border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800`;
+
+  const TAB_META: Record<"general" | "invoicing" | "shipping", { label: string; icon: string }> = {
+    general: { label: "General", icon: "tabler:info-circle" },
+    invoicing: { label: "Invoicing", icon: "tabler:file-invoice" },
+    shipping: { label: "Shipping", icon: "tabler:truck-delivery" },
+  };
+
+  const docNo = quote.quote_no;
+  const currencyCode = selectedCurrency?.code || baseCurrencyCode;
+  const money = (n: number) =>
+    n.toLocaleString(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
 
   return (
-    <div className="space-y-4">
-      <Breadcrumbs
-        items={[
-          {
-            label: "Sales Quote",
-            href: `/${slug}/sales/quotes`,
-          },
-          { label: quote.quote_no || "" },
-        ]}
-      />
-
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
-        <h1 className="text-2xl font-bold px-4">Sales Quote</h1>
-        {quote.quote_no && (
-          // <div className="bg-[#0b3310] text-white shadow-sm gap-1.5 px-2 py-0.5 rounded text-xs font-mono">
-          <div className="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 px-2 py-1 rounded text-md font-bold border border-emerald-200 dark:border-emerald-900">
-            {`Order No. ${quote.quote_no}`}
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-800 text-white shadow-sm">
+            <Icon icon="tabler:file-dollar" className="h-6 w-6" />
           </div>
-        )}
+          <div className="min-w-0">
+            <Breadcrumbs
+              items={[
+                {
+                  label: "Sales Quotes",
+                  href: `/${slug}/sales/quotes`,
+                },
+                { label: docNo || "New" },
+              ]}
+            />
+            <div className="mt-1 flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
+                Sales Quote
+              </h1>
+              {docNo && (
+                <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-sm font-semibold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300">
+                  #{docNo}
+                </span>
+              )}
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${
+                  isCompleted
+                    ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-950/50 dark:text-emerald-400"
+                    : isUpdateMode
+                      ? "bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-950/50 dark:text-amber-400"
+                      : "bg-sky-50 text-sky-700 ring-sky-600/20 dark:bg-sky-950/50 dark:text-sky-400"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isCompleted
+                      ? "bg-emerald-500"
+                      : isUpdateMode
+                        ? "bg-amber-500"
+                        : "bg-sky-500"
+                  }`}
+                />
+                {isCompleted ? (quote.status === "converted" ? "Converted" : "Expired") : isUpdateMode ? "Open" : "New"}
+              </span>
+              {isUpdateMode && isEditMode && !isCompleted && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/20 dark:bg-sky-950/50 dark:text-sky-400">
+                  <Icon icon="tabler:pencil" className="h-3.5 w-3.5" />
+                  Editing
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Header actions */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {!isCompleted && id && (
+            <button
+              type="button"
+              onClick={handleInitiateConversion}
+              disabled={saving || converting}
+              className={`${btnBase} border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300`}
+            >
+              <Icon icon="tabler:transform" className="h-4.5 w-4.5" />
+              {converting ? "Converting..." : "Convert to Sales Order"}
+            </button>
+          )}
+
+          {!isCompleted &&
+            (!isEditMode ? (
+              <button
+                type="button"
+                onClick={() => setIsEditMode(true)}
+                className={btnPrimary}
+              >
+                <Icon icon="tabler:edit" className="h-4.5 w-4.5" />
+                Edit
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving || converting}
+                className={btnPrimary}
+              >
+                <Icon icon="tabler:device-floppy" className="h-4.5 w-4.5" />
+                {saving ? "Saving..." : "Save"}
+              </button>
+            ))}
+
+          <button
+            type="button"
+            onClick={() => router.push(`/${slug}/sales/quotes`)}
+            disabled={converting}
+            className={btnOutline}
+          >
+            <Icon icon="tabler:x" className="h-4.5 w-4.5" />
+            {isEditMode && !isCompleted ? "Cancel" : "Close"}
+          </button>
+        </div>
       </div>
 
       {validationErrors.length > 0 && (
-        <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg space-y-1">
-          {validationErrors.map((err, idx) => (
-            <p
-              key={idx}
-              className="text-xs font-medium text-red-600 dark:text-red-400 flex items-center gap-1"
-            >
-              <Icon icon="tabler:alert-circle" className="inline w-3.5 h-3.5" />{" "}
-              {err}
-            </p>
-          ))}
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 dark:border-red-900 dark:bg-red-950/40">
+          <Icon
+            icon="tabler:alert-triangle"
+            className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400"
+          />
+          <div className="flex-1 space-y-1">
+            {validationErrors.map((err, idx) => (
+              <p
+                key={idx}
+                className="text-xs font-medium text-red-700 dark:text-red-300"
+              >
+                {err}
+              </p>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setValidationErrors([])}
+            className="rounded-md p-0.5 text-red-500 hover:bg-red-100 dark:hover:bg-red-900/40"
+            title="Dismiss"
+          >
+            <Icon icon="tabler:x" className="h-4 w-4" />
+          </button>
         </div>
       )}
 
       {isCompleted && (
-        <div className="p-3 bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
-          <span className="flex items-center gap-2">
-            <Icon icon="tabler:lock" className="w-4 h-4 text-emerald-600" />
-            This Sales Quote is <strong>Completed / Fully Posted</strong> and
-            cannot be edited.
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-white px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900 dark:from-emerald-950/40 dark:to-transparent dark:text-emerald-200">
+          <span className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
+              <Icon icon="tabler:lock" className="h-4.5 w-4.5" />
+            </span>
+            <span>
+              This sales quote is{" "}
+              <strong>
+                {quote.status === "converted" ? "converted to a sales order" : "expired"}
+              </strong>{" "}
+              and can&apos;t be edited.
+            </span>
           </span>
-          <span className="px-2 py-0.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 rounded text-[10px] capitalize font-bold tracking-wider">
-            Read Only
+          <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white">
+            Read only
           </span>
         </div>
       )}
 
-      <div className="bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 border-b border-slate-200 pb-2 mb-4">
-          <div className="flex flex-1 gap-2 overflow-x-auto no-scrollbar">
-            {(["general", "invoicing", "shipping"] as TabType[]).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setActiveTab(tab)}
-                className={`px-4 py-2 text-xs font-bold capitalize tracking-wider border-b-2 transition whitespace-nowrap ${
-                  activeTab === tab
-                    ? "border-emerald-600 text-emerald-600"
-                    : "border-transparent text-slate-400 hover:text-slate-600"
-                }`}
-              >
-                {tab}
-              </button>
-            ))}
+      {/* Header tabs card */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
+        <div className="flex flex-col gap-2 border-b border-slate-200/90 px-4 dark:border-slate-800 lg:flex-row lg:items-center lg:justify-between">
+          <div className="no-scrollbar flex gap-1 overflow-x-auto">
+            {(["general", "invoicing", "shipping"] as TabType[]).map((tab) => {
+              const active = activeTab === tab;
+              const meta = TAB_META[tab as keyof typeof TAB_META];
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setActiveTab(tab)}
+                  className={`-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+                    active
+                      ? "border-emerald-600 text-emerald-700 dark:border-emerald-500 dark:text-emerald-400"
+                      : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:hover:text-slate-200"
+                  }`}
+                >
+                  <Icon
+                    icon={meta.icon}
+                    className={`h-4.5 w-4.5 ${
+                      active
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-slate-400"
+                    }`}
+                  />
+                  {meta.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        <OrderFormTabs
-          activeTab={activeTab}
-          quote={quote}
-          primaryAddress={primaryAddress}
-          setPrimaryAddress={setPrimaryAddress}
-          billingAddress={billingAddress}
-          setBillingAddress={setBillingAddress}
-          shippingAddress={shippingAddress}
-          setShippingAddress={setShippingAddress}
-          currencyConfig={currencyConfig}
-          setCurrencyConfig={setCurrencyConfig}
-          masterData={masterData}
-          updateField={updateOrderField}
-          onGeneralCustomerSelect={handleGeneralCustomerSelection}
-          onInvoicingCustomerSelect={handleInvoicingCustomerSelection}
-          setLocationModalOpen={setLocationModalOpen}
-          onPurchaseOrderSelect={handlePurchaseOrderSelection}
-          onShippingAgentSelect={handleShippingAgentSelection}
-          setSalesPersonModalOpen={handleSalesPersonSelection}
-          labelStyle={labelStyle}
-          inputStyle={inputStyle}
-          inputDateStyle={inputDateStyle}
-          isReadOnly={isFormDisabled}
-        />
+        <div className="p-4">
+          <OrderFormTabs
+            activeTab={activeTab}
+            quote={quote}
+            primaryAddress={primaryAddress}
+            setPrimaryAddress={setPrimaryAddress}
+            billingAddress={billingAddress}
+            setBillingAddress={setBillingAddress}
+            shippingAddress={shippingAddress}
+            setShippingAddress={setShippingAddress}
+            currencyConfig={currencyConfig}
+            setCurrencyConfig={setCurrencyConfig}
+            masterData={masterData}
+            updateField={updateOrderField}
+            onGeneralCustomerSelect={handleGeneralCustomerSelection}
+            onInvoicingCustomerSelect={handleInvoicingCustomerSelection}
+            setLocationModalOpen={setLocationModalOpen}
+            onPurchaseOrderSelect={handlePurchaseOrderSelection}
+            onShippingAgentSelect={handleShippingAgentSelection}
+            setSalesPersonModalOpen={handleSalesPersonSelection}
+            labelStyle={labelStyle}
+            inputStyle={inputStyle}
+            inputDateStyle={inputDateStyle}
+            isReadOnly={isFormDisabled}
+          />
+        </div>
       </div>
 
-      <div className="bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
-        <SalesQuoteLines
-          lines={lines}
-          setLines={setLines}
-          isReadonly={isFormDisabled}
-          salesQuote={quote}
-          refreshLines={() => refreshLines(quote.id)}
-        />
+      {/* Lines card */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
+        <div className="p-4">
+          <SalesQuoteLines
+            lines={lines}
+            setLines={setLines}
+            isReadonly={isFormDisabled}
+            salesQuote={quote}
+            refreshLines={() => refreshLines(quote.id)}
+          />
+        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 space-x-4 gap-4 items-end border-b border-slate-200 mb-2 pb-2 pt-4 px-2">
-          <div className="space-x-1 col-span-2 grid grid-cols-3 items-start">
-            <div className="col-span-2">
+        {/* Notes + totals */}
+        <div className="grid grid-cols-1 gap-4 border-t border-slate-200/90 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-900/30 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-5">
+            <div>
+              <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">
+                <Icon icon="tabler:lock" className="h-3.5 w-3.5 text-slate-400" />
+                Internal Notes
+              </label>
               <textarea
-                placeholder="Add Internal Notes"
+                placeholder="Notes for your team only"
                 disabled={isFormDisabled}
                 className={`${inputNotesStyle} font-mono`}
                 value={quote.internal_notes || ""}
@@ -599,165 +742,106 @@ export const SalesQuoteForm: React.FC<Props> = ({
               />
             </div>
             <div>
+              <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">
+                <Icon icon="tabler:world" className="h-3.5 w-3.5 text-sky-500" />
+                External Notes
+              </label>
               <textarea
-                placeholder="Add External Notes"
+                placeholder="Notes shown to the customer"
                 disabled={isFormDisabled}
-                className="w-full border col-span-8 border-slate-300 dark:border-slate-700 p-1.5 rounded text-[11px] bg-blue-100 dark:bg-blue-800/80 outline-none focus:border-blue-500 disabled:bg-slate-50 dark:disabled:bg-slate-950 text-slate-800 dark:text-slate-200"
+                className={`${inputNotesStyle} border-sky-200 bg-sky-50/60 dark:border-sky-900 dark:bg-sky-950/30`}
                 value={quote.notes || ""}
                 onChange={(e) => updateOrderField("notes", e.target.value)}
               />
             </div>
           </div>
 
-          <div className="space-y-2">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 items-center">
-              <div>
-                <span className="text-xs font-semibold text-slate-500 col">
-                  Conversion Rate
-                </span>
-              </div>
-              <div>
-                <NumericTextInput
-                  value={Number(currencyConfig.exchange_rate) || 1}
-                  allowDecimals={true}
-                  decimalScale={6}
-                  disabled={isFormDisabled}
-                  className={`${inputStyle} font-mono max-w-[100px] text-end`}
-                  onChange={(val) =>
-                    setCurrencyConfig({
-                      ...currencyConfig,
-                      exchange_rate: Number(val) || 1,
-                    })
-                  }
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2 items-center">
-              <span className="text-xs font-semibold text-slate-500">
-                Amount Incl. VAT (LCY: {baseCurrencyCode})
+          <div className="space-y-3 rounded-xl border border-slate-200/90 bg-white p-3 dark:border-slate-800 dark:bg-[#11161D] lg:col-span-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">
+                <Icon icon="tabler:arrows-exchange" className="h-4 w-4 text-emerald-600" />
+                Conversion Rate
               </span>
-              <div className="p-1.5 bg-white dark:bg-slate-950 text-end border border-slate-200 dark:border-slate-800 font-mono text-xs font-bold max-w-[100px] rounded">
-                {financials.amountInclVatLCY.toFixed(2)}
-              </div>
+              <NumericTextInput
+                value={Number(currencyConfig.exchange_rate) || 1}
+                allowDecimals={true}
+                decimalScale={6}
+                disabled={isFormDisabled}
+                className={`${inputStyle} max-w-[110px] text-end font-mono`}
+                onChange={(val) =>
+                  setCurrencyConfig({
+                    ...currencyConfig,
+                    exchange_rate: Number(val) || 1,
+                  })
+                }
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                Incl. VAT (LCY: {baseCurrencyCode})
+              </span>
+              <span className="min-w-[110px] rounded-md bg-emerald-50 px-2 py-1.5 text-end font-mono text-xs font-bold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                {money(financials.amountInclVatLCY)}
+              </span>
             </div>
           </div>
 
-          <div className="space-y-1 text-right font-mono ml-auto w-full max-w-sm">
-            {financials.totalDiscount > 0 && (
-              <>
-                <div className="flex justify-between pb-1 text-slate-600 dark:text-slate-400">
-                  <span className="font-semibold">Original Amount</span>
-                  <span>
-                    {financials.originalAmount.toLocaleString(undefined, {
-                      minimumFractionDigits: 2,
-                    })}{" "}
-                    {selectedCurrency?.code || ""}
-                  </span>
-                </div>
-                <div className="flex justify-between pb-1 text-amber-600 dark:text-amber-400">
-                  <span className="font-semibold">Discount</span>
-                  <span>
-                    -
-                    {financials.totalDiscount.toLocaleString(undefined, {
-                      minimumFractionDigits: 2,
-                    })}{" "}
-                    {selectedCurrency?.code || ""}
-                  </span>
-                </div>
-              </>
-            )}
-
-            <div className="flex justify-between pb-1">
-              <span className="font-semibold">Amount</span>
-              <span>
-                {financials.amount.toLocaleString(undefined, {
-                  minimumFractionDigits: 2,
-                })}{" "}
-                {selectedCurrency?.code || ""}
-              </span>
+          <div className="overflow-hidden rounded-xl border border-emerald-200 bg-white font-mono text-xs dark:border-emerald-900 dark:bg-[#11161D] lg:col-span-4">
+            <div className="space-y-1.5 p-3">
+              {financials.totalDiscount > 0 && (
+                <>
+                  <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                    <span className="font-sans font-semibold">Original Amount</span>
+                    <span>
+                      {money(financials.originalAmount)} {currencyCode}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-amber-600 dark:text-amber-400">
+                    <span className="font-sans font-semibold">Discount</span>
+                    <span>
+                      -{money(financials.totalDiscount)} {currencyCode}
+                    </span>
+                  </div>
+                </>
+              )}
+              <div className="flex justify-between text-slate-700 dark:text-slate-300">
+                <span className="font-sans font-semibold">Amount</span>
+                <span>
+                  {money(financials.amount)} {currencyCode}
+                </span>
+              </div>
+              <div className="flex justify-between text-slate-700 dark:text-slate-300">
+                <span className="font-sans font-semibold">VAT</span>
+                <span>
+                  {money(financials.vat)} {currencyCode}
+                </span>
+              </div>
             </div>
-            <div className="flex justify-between pb-1">
-              <span className="font-semibold">VAT</span>
-              <span>
-                {financials.vat.toLocaleString(undefined, {
-                  minimumFractionDigits: 2,
-                })}{" "}
-                {selectedCurrency?.code || ""}
+            <div className="flex items-center justify-between bg-gradient-to-r from-emerald-700 to-emerald-800 px-3 py-2.5 text-white">
+              <span className="font-sans text-sm font-semibold">
+                Amount Incl. VAT
               </span>
-            </div>
-            <div className="flex justify-between pt-1 text-slate-900 dark:text-white">
-              <span className="font-semibold">Amount Incl. VAT</span>
-              <span>
-                {financials.amountInclVat.toLocaleString(undefined, {
-                  minimumFractionDigits: 2,
-                })}{" "}
-                {selectedCurrency?.code || ""}
+              <span className="text-base font-bold">
+                {money(financials.amountInclVat)} {currencyCode}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-900/60 p-2 rounded-lg">
-          <div className="flex items-center gap-4 text-xs font-medium text-slate-600 dark:text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 inline-block" />{" "}
-              Partially Reserved
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />{" "}
-              Reserved Stock
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />{" "}
-              Dispatched Stock
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {!isCompleted && (
-              <>
-                {/* Convert to Sales Order Button */}
-                {id && (
-                  <Button
-                    type="button"
-                    onClick={handleInitiateConversion}
-                    disabled={saving || converting}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs px-3 py-1.5 rounded flex items-center gap-1.5 transition-colors disabled:opacity-50"
-                  >
-                    <Icon icon="tabler:transform" className="w-4 h-4" />
-                    {converting ? "Converting..." : "Convert to Sales Order"}
-                  </Button>
-                )}
-                {!isEditMode ? (
-                  <Button
-                    type="button"
-                    variant="edit"
-                    onClick={() => setIsEditMode(true)}
-                  >
-                    Edit
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="save"
-                    onClick={handleSave}
-                    disabled={saving || converting}
-                  >
-                    {saving ? "Saving..." : "Save"}
-                  </Button>
-                )}
-              </>
-            )}
-
-            <Button
-              type="button"
-              onClick={() => router.push(`/${slug}/sales/quotes`)}
-              variant="cancel"
-              disabled={converting}
-            >
-              Cancel
-            </Button>
-          </div>
+        {/* Legend */}
+        <div className="flex flex-wrap items-center gap-4 border-t border-slate-200/90 px-4 py-2.5 text-xs font-medium text-slate-600 dark:border-slate-800 dark:text-slate-400">
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-indigo-500" />
+            Partially Reserved
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500" />
+            Reserved Stock
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500" />
+            Dispatched Stock
+          </span>
         </div>
       </div>
 
