@@ -6,7 +6,7 @@ import { runQuery } from "../lib/db";
 import * as bcrypt from "bcryptjs";
 
 async function createSuperAdmin() {
-  const email = "admin@silverow.com";
+  const email = "admin@silvin.com";
   const password = "xxxxxxxx";
 
   const hash = await bcrypt.hash(password, 10);

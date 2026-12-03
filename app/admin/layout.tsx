@@ -1,11 +1,15 @@
 // app/admin/layout.tsx
 
 import { authOptions } from "@/lib/auth";
-import Header from "../components/layout/header/Header";
-import Sidebar from "../components/layout/sidebar/Sidebar";
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 
+import CompanyShell from "../components/layout/CompanyShell";
+import AdminHeader from "../components/layout/header/AdminHeader";
+import { adminSidebarItems } from "../components/layout/sidebar/admin_sidebaritems";
+
+/* Super admin area: same shell (themed sidebar, logo, header bar) as the
+   company workspace, with the platform menu instead of the company menu. */
 export default async function AdminLayout({
   children,
 }: {
@@ -18,16 +22,8 @@ export default async function AdminLayout({
   }
 
   return (
-    <div className="flex w-full min-h-screen">
-      <div className="page-wrapper flex w-full">
-        <div className="xl:block hidden">
-          <Sidebar />
-        </div>
-        <div className="body-wrapper w-full bg-background">
-          <Header />
-          <div className="container mx-auto px-6 py-6">{children}</div>
-        </div>
-      </div>
-    </div>
+    <CompanyShell sidebarSections={adminSidebarItems} header={<AdminHeader />}>
+      <div className="py-4">{children}</div>
+    </CompanyShell>
   );
 }

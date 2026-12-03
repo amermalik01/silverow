@@ -29,10 +29,38 @@ export async function GET() {
   }
 
   try {
-    const result = await pool.query(
-      "SELECT * FROM companies ORDER BY created_at DESC",
-    );
-    return NextResponse.json(result.rows);
+    /* Companies with user counts and the first company admin's email.
+       Falls back to the plain list if the extra lookups fail. */
+    try {
+      const result = await pool.query(`
+        SELECT
+          c.*,
+          COALESCE(uc.user_count, 0)::int AS user_count,
+          adm.email AS admin_email,
+          adm.name AS admin_name
+        FROM companies c
+        LEFT JOIN (
+          SELECT company_id, COUNT(*) AS user_count
+          FROM users
+          GROUP BY company_id
+        ) uc ON uc.company_id = c.id
+        LEFT JOIN LATERAL (
+          SELECT u.email, u.name
+          FROM users u
+          WHERE u.company_id = c.id
+            AND u.role = 'admin'
+          LIMIT 1
+        ) adm ON true
+        ORDER BY c.created_at DESC
+      `);
+      return NextResponse.json(result.rows);
+    } catch (detailError) {
+      console.error("GET Companies (details) Error:", detailError);
+      const result = await pool.query(
+        "SELECT * FROM companies ORDER BY created_at DESC",
+      );
+      return NextResponse.json(result.rows);
+    }
   } catch (error) {
     console.error("GET Companies Error:", error);
     return NextResponse.json(

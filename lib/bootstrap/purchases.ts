@@ -9,7 +9,42 @@ type ModuleNameTable = "segments" | "classification" | "payment_method";
  *
  * Table names are restricted to this file's internal union types.
  */
+
+
 async function insertModuleDefaults(
+  client: PoolClient,
+  table: ModuleNameTable,
+  companyId: string,
+  moduleType: string,
+  names: readonly string[],
+): Promise<void> {
+  if (names.length === 0) return;
+
+  await client.query(
+    `
+    INSERT INTO ${table} (
+      company_id,
+      module_type,
+      name
+    )
+    SELECT
+      $1::UUID,
+      $2::VARCHAR,
+      defaults.name
+    FROM unnest($3::TEXT[]) AS defaults(name)
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM ${table} existing
+      WHERE existing.company_id = $1::UUID
+        AND existing.module_type = $2::VARCHAR
+        AND LOWER(TRIM(existing.name)) = LOWER(TRIM(defaults.name))
+    )
+    `,
+    [companyId, moduleType, names],
+  );
+}
+
+/* async function insertModuleDefaults(
   client: PoolClient,
   table: ModuleNameTable,
   companyId: string,
@@ -40,7 +75,7 @@ async function insertModuleDefaults(
     `,
     [companyId, moduleType, names],
   );
-}
+} */
 
 /**
  * Initialize purchase master data for a company.

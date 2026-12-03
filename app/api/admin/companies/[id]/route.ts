@@ -5,6 +5,55 @@ import { pool, isDatabaseError } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const session = await getServerSession(authOptions);
+
+  if (!session?.user?.is_platform_admin) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const { id } = await params;
+
+    const companyRes = await pool.query(
+      "SELECT * FROM companies WHERE id = $1",
+      [id]
+    );
+
+    if (companyRes.rowCount === 0) {
+      return NextResponse.json({ error: "Company not found" }, { status: 404 });
+    }
+
+    /* Users of the company (read-only list on the company form). */
+    let users: unknown[] = [];
+    try {
+      const usersRes = await pool.query(
+        `SELECT
+           u.id,
+           u.name,
+           u.email,
+           u.role,
+           to_jsonb(u)->>'created_at' AS created_at
+         FROM users u
+         WHERE u.company_id = $1
+         ORDER BY (u.role = 'admin') DESC, u.name ASC`,
+        [id]
+      );
+      users = usersRes.rows;
+    } catch (usersError) {
+      console.error("GET Company users Error:", usersError);
+    }
+
+    return NextResponse.json({ company: companyRes.rows[0], users });
+  } catch (error: unknown) {
+    console.error("GET Company Error:", error);
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+  }
+}
+
 export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }

@@ -49,7 +49,41 @@ async function insertSimpleDefaults(
 /**
  * Insert company-specific defaults into tables having module_type.
  */
+
 async function insertModuleDefaults(
+  client: PoolClient,
+  table: ModuleNameTable,
+  companyId: string,
+  moduleType: string,
+  names: readonly string[],
+): Promise<void> {
+  if (names.length === 0) return;
+
+  await client.query(
+    `
+    INSERT INTO ${table} (
+      company_id,
+      module_type,
+      name
+    )
+    SELECT
+      $1::UUID,
+      $2::VARCHAR,
+      defaults.name
+    FROM unnest($3::TEXT[]) AS defaults(name)
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM ${table} existing
+      WHERE existing.company_id = $1::UUID
+        AND existing.module_type = $2::VARCHAR
+        AND LOWER(TRIM(existing.name)) = LOWER(TRIM(defaults.name))
+    )
+    `,
+    [companyId, moduleType, names],
+  );
+}
+
+/* async function insertModuleDefaults(
   client: PoolClient,
   table: ModuleNameTable,
   companyId: string,
@@ -81,7 +115,7 @@ async function insertModuleDefaults(
     [companyId, moduleType, names],
   );
 }
-
+ */
 /**
  * Initialize sales and CRM master data for a company.
  *
@@ -130,7 +164,7 @@ export async function initializeSalesDefaults(
     "Competitor",
     "Cycle Hire",
     "Cycle Shops",
-    "e-Bikes (only)",
+    "e-Bikes",
     "Online Retailer",
     "Other",
     "Repair Service",

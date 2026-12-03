@@ -3,14 +3,24 @@
 "use client";
 
 import { ReactNode, useState } from "react";
-import CompanySidebar from "@/app/components/layout/sidebar/CompanySidebar";
+import CompanySidebar, {
+  type SidebarSection,
+} from "@/app/components/layout/sidebar/CompanySidebar";
 import CompanyHeader from "./header/CompanyHeader";
 
 interface CompanyShellProps {
   children: ReactNode;
+  /** Custom sidebar menu (e.g. super admin). Defaults to the company menu. */
+  sidebarSections?: SidebarSection[];
+  /** Custom header. Defaults to the company header. */
+  header?: ReactNode;
 }
 
-export default function CompanyShell({ children }: CompanyShellProps) {
+export default function CompanyShell({
+  children,
+  sidebarSections,
+  header,
+}: CompanyShellProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const toggleSidebar = () => {
@@ -34,6 +44,7 @@ export default function CompanyShell({ children }: CompanyShellProps) {
         <CompanySidebar
           collapsed={sidebarCollapsed}
           onToggleCollapse={toggleSidebar}
+          sections={sidebarSections}
         />
       </aside>
 
@@ -43,7 +54,7 @@ export default function CompanyShell({ children }: CompanyShellProps) {
       <div className="flex min-w-0 min-h-0 flex-1 flex-col">
         {/* Header */}
         <div className="h-16 shrink-0">
-          <CompanyHeader />
+          {header ?? <CompanyHeader />}
         </div>
 
         {/* Mobile Sidebar + Main Content */}

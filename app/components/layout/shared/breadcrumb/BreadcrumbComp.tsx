@@ -41,8 +41,16 @@ export default function Breadcrumbs({ items }: BreadcrumbsProps) {
   const pathname = usePathname() ?? "";
   const slug = params.slug;
 
-  const sectionKey = pathname.split("/").filter(Boolean)[1]?.toLowerCase();
-  const sectionLabel = sectionKey ? SECTION_LABELS[sectionKey] : undefined;
+  const segments = pathname.split("/").filter(Boolean);
+  /* Super admin pages live under /admin (no company slug). */
+  const isAdminArea = segments[0]?.toLowerCase() === "admin";
+  const sectionKey = segments[1]?.toLowerCase();
+  const sectionLabel = isAdminArea
+    ? "Super Admin"
+    : sectionKey
+      ? SECTION_LABELS[sectionKey]
+      : undefined;
+  const homeHref = slug ? `/${slug}/dashboard` : isAdminArea ? "/admin/dashboard" : "/";
 
   const firstLabel = items[0]?.label?.trim().toLowerCase();
   const trail: BreadcrumbItem[] =
@@ -81,7 +89,7 @@ export default function Breadcrumbs({ items }: BreadcrumbsProps) {
       >
         {/* Home */}
         <Link
-          href={`/${slug}/dashboard`}
+          href={homeHref}
           className="
             flex
             items-center

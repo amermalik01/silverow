@@ -20,8 +20,22 @@ interface SidebarItemType {
   title?: string;
   icon?: string;
   url?: string;
+  /** Also mark the item active on any path under this prefix (e.g. record pages). */
+  activePrefix?: string;
   children?: SidebarItemType[];
 }
+
+/** A menu section (optional heading + items). */
+export interface SidebarSection {
+  heading?: string;
+  children?: SidebarItemType[];
+}
+
+const matchesItem = (item: SidebarItemType, currentPath: string): boolean =>
+  (item.url != null && currentPath === item.url) ||
+  (item.activePrefix != null &&
+    (currentPath === item.activePrefix ||
+      currentPath.startsWith(`${item.activePrefix}/`)));
 
 // interface CompanySidebarProps {
 //   collapsed?: boolean;
@@ -30,10 +44,12 @@ interface SidebarItemType {
 interface CompanySidebarProps {
   collapsed?: boolean;
   onToggleCollapse?: () => void;
+  /** Custom menu (e.g. super admin). Defaults to the company menu. */
+  sections?: SidebarSection[];
 }
 
 const isItemActive = (item: SidebarItemType, currentPath: string): boolean => {
-  if (item.url && currentPath === item.url) {
+  if (matchesItem(item, currentPath)) {
     return true;
   }
 
@@ -67,6 +83,7 @@ const getActiveParentIds = (
 const CompanySidebar = ({
   collapsed = false,
   onToggleCollapse,
+  sections,
 }: CompanySidebarProps) => {
   const pathname = usePathname();
   const { data: session } = useSession();
@@ -77,13 +94,14 @@ const CompanySidebar = ({
 
   const slug = session?.user?.company_slug;
 
-  const allMenuItems = slug ? getCompanySidebarItems(slug) : [];
+  const allMenuItems: SidebarSection[] =
+    sections ?? (slug ? getCompanySidebarItems(slug) : []);
 
   const menuItems = allMenuItems.filter(
     (section) => section.heading !== "Management",
   );
 
-  const autoOpenMenus = slug
+  const autoOpenMenus = menuItems.length
     ? getActiveParentIds(
         menuItems.flatMap((section) => section.children || []),
         pathname,
@@ -122,7 +140,7 @@ const CompanySidebar = ({
       }
 
       const isActive = isItemActive(item, pathname);
-      const isSelected = item.url === pathname;
+      const isSelected = matchesItem(item, pathname);
       const hasChildren = Boolean(item.children?.length);
       const isOpen = item.id != null && openMenus.includes(item.id);
 
