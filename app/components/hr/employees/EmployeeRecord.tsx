@@ -61,7 +61,7 @@ type TabId = (typeof ALL_TABS)[number]["id"];
 const ERROR_TAB: Record<string, TabId> = {
   first_name: "general",
   last_name: "general",
-  start_date: "general",
+  hire_date: "general",
   access_email: "access",
   access_password: "access",
 };

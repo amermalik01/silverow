@@ -167,8 +167,8 @@ export default function EmployeeDetailHeader({
 
   /* Length of service from the start date */
   const serviceLabel = (() => {
-    if (!employee.start_date) return "";
-    const start = new Date(`${String(employee.start_date).slice(0, 10)}T00:00:00`);
+    if (!employee.hire_date) return "";
+    const start = new Date(`${String(employee.hire_date).slice(0, 10)}T00:00:00`);
     if (Number.isNaN(start.getTime())) return "";
     const now = new Date();
     let months =
@@ -182,8 +182,8 @@ export default function EmployeeDetailHeader({
     return [years ? `${years}y` : "", rest ? `${rest}m` : ""].filter(Boolean).join(" ");
   })();
 
-  const startDateLabel = employee.start_date
-    ? new Date(`${String(employee.start_date).slice(0, 10)}T00:00:00`).toLocaleDateString(
+  const startDateLabel = employee.hire_date
+    ? new Date(`${String(employee.hire_date).slice(0, 10)}T00:00:00`).toLocaleDateString(
         "en-GB",
         { day: "numeric", month: "short", year: "numeric" },
       )

@@ -22,7 +22,7 @@ export interface Employee {
   manager_name?: string;
   employment_type_id?: string;
   job_status?: string;
-  start_date?: string;
+  hire_date?: string;
   hours_per_week?: number;
   status?: "active" | "inactive" | "terminated";
 

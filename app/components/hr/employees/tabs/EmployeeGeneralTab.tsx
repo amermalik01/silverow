@@ -260,8 +260,8 @@ export default function EmployeeGeneralTab({
             <FormField
               label="Start Date"
               type="date"
-              value={employee.start_date ?? ""}
-              onChange={(value) => updateText("start_date", value)}
+              value={employee.hire_date ?? ""}
+              onChange={(value) => updateText("hire_date", value)}
               disabled={isReadonly}
               required
             />
