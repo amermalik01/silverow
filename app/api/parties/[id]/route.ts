@@ -82,6 +82,7 @@ export async function GET(_: Request, { params }: Props) {
         TO_CHAR(pl.start_date, 'YYYY-MM-DD') AS start_date,
         TO_CHAR(pl.end_date, 'YYYY-MM-DD') AS end_date,
         pl.currency_id,
+        (SELECT c.code FROM currencies c WHERE c.id = pl.currency_id) AS currency_code,
         pl.status,
         COALESCE(
           (
@@ -495,69 +496,15 @@ export async function PUT(req: Request, { params }: Props) {
         });
       }
 
-      // 5. Validate Overlapping Prices & Sync Price Lists, Items, History, and Volume Discounts
+      // 5. Date overlaps between price lists are validated by priceListsSchema
+      //    (comparing the lists being saved with each other). The old check
+      //    compared against the copies in the database, which this same save
+      //    replaces, so editing dates or removing a list raised false conflicts.
       for (const pl of rawPriceLists) {
-        const listName = (pl.name as string) || "Price List";
-        const startDate = pl.start_date as string;
-        const endDate = pl.end_date as string;
-        const listType = pl.list_type as string;
-        const items = Array.isArray(pl.items) ? pl.items : [];
-
-        if (!startDate || !endDate) {
+        if (!pl.start_date || !pl.end_date) {
           throw new Error(
-            `Price list "${listName}" must specify valid start and end dates.`,
+            `Price list "${pl.name || "Price List"}" must specify valid start and end dates.`,
           );
-        }
-
-        for (const item of items) {
-          const itemId = item.item_id as string;
-          const itemCode = (item.item_code as string) || "SKU";
-          const UOM_ID = item.uom_id;
-
-          if (!itemId) continue;
-
-          // Check against other price lists for this party & list type with overlapping dates
-          const overlapCheckQry = `
-          SELECT pl.id, pl.name, pl.start_date, pl.end_date
-          FROM price_lists pl
-          JOIN price_list_items pli ON pli.price_list_id = pl.id
-          WHERE pl.company_id = $1
-            AND pl.party_id = $2 
-            AND pl.list_type = $3
-            AND pl.status = 1
-            AND pli.item_id = $4
-            AND pli.uom_id = $5
-            AND pl.start_date <= $7::date
-            AND pl.end_date >= $6::date
-            AND ($8::uuid IS NULL OR pl.id <> $8::uuid)
-          LIMIT 1`;
-
-          const overlapCheckParam = [
-            companyId,
-            id,
-            listType,
-            itemId,
-            UOM_ID,
-            startDate,
-            endDate,
-            pl.id || null,
-          ];
-
-          const overlapCheck = await client.query(
-            overlapCheckQry,
-            overlapCheckParam,
-          );
-
-          if (overlapCheck.rows.length > 0) {
-            const conflictListName = overlapCheck.rows[0].name;
-            await client.query("ROLLBACK");
-            return NextResponse.json(
-              {
-                error: `Date overlap validation error: Item [${itemCode}] already has an active price offer in another list ("${conflictListName}") during the selected date range (${startDate} to ${endDate}).`,
-              },
-              { status: 409 },
-            );
-          }
         }
       }
 
@@ -589,6 +536,7 @@ export async function PUT(req: Request, { params }: Props) {
             start_date = $5,
             end_date = $6,
             currency_id = $7,
+            status = $11,
             updated_at = NOW()
           WHERE id = $8 AND party_id = $9 AND company_id = $10
           `,
@@ -603,6 +551,7 @@ export async function PUT(req: Request, { params }: Props) {
               incomingListId,
               id,
               companyId,
+              pl.status === 0 ? 0 : 1,
             ],
           );
           priceListId = incomingListId;
@@ -624,7 +573,7 @@ export async function PUT(req: Request, { params }: Props) {
               pl.start_date,
               pl.end_date,
               pl.currency_id,
-              1,
+              pl.status === 0 ? 0 : 1,
             ],
           );
           priceListId = plResult.rows[0].id;

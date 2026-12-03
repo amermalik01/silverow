@@ -149,6 +149,8 @@ export const priceListSchema = z
     offer_method: requiredText("Offer method is required"),
     salesperson_id: uuid.nullable().optional(),
     salesperson_name: z.string().nullable().optional(),
+    /** 1 = enabled, 0 = disabled (disabled lists are kept but not applied). */
+    status: z.coerce.number().int().min(0).max(1).default(1),
     items: z.array(priceListItemSchema),
   })
   .superRefine((list, ctx) => {
@@ -177,6 +179,45 @@ export const priceListSchema = z
     }
   });
 
-export const priceListsSchema = z.array(priceListSchema);
+/** Two date ranges overlap when each starts on/before the other ends (inclusive). */
+function rangesOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string) {
+  return aStart <= bEnd && bStart <= aEnd;
+}
+
+/*
+ * All price lists of a party are saved together, so overlaps are checked
+ * between the lists being saved (not against the old copies in the database).
+ * An item/UOM may only be priced by one ENABLED list of the same type on any
+ * given day. Disabled lists are ignored.
+ */
+export const priceListsSchema = z.array(priceListSchema).superRefine((lists, ctx) => {
+  for (let i = 0; i < lists.length; i++) {
+    const a = lists[i];
+    if (a.status === 0) continue;
+
+    const aKeys = new Map(
+      a.items.map((item) => [`${item.item_id}:${item.uom_id}`, item]),
+    );
+
+    for (let j = i + 1; j < lists.length; j++) {
+      const b = lists[j];
+      if (b.status === 0 || b.list_type !== a.list_type) continue;
+      if (!rangesOverlap(a.start_date, a.end_date, b.start_date, b.end_date)) {
+        continue;
+      }
+
+      const clash = b.items.find((item) =>
+        aKeys.has(`${item.item_id}:${item.uom_id}`),
+      );
+      if (!clash) continue;
+
+      ctx.addIssue({
+        code: "custom",
+        path: [j, "start_date"],
+        message: `Item ${clash.item_code || clash.item_id} is also in "${a.name}" for overlapping dates (${a.start_date} to ${a.end_date}). Change the dates, remove the item, or disable one of the lists.`,
+      });
+    }
+  }
+});
 
 export type ValidatedPriceList = z.infer<typeof priceListSchema>;

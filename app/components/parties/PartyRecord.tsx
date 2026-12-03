@@ -885,6 +885,7 @@ export default function PartyRecord({
                   : "customer"
               }
               baseCurrencyId={account.currency_id || ""}
+              baseCurrencyCode={activeCurrencyCode}
               priceLists={priceLists}
               setPriceLists={setPriceLists}
               isReadonly={effectiveReadonly}

@@ -9,6 +9,7 @@ import { format, isValid, parseISO } from "date-fns";
 import { Button } from "@/components/ui/button";
 import NumericTextInput from "@/components/ui/NumericTextInput";
 import MasterDropdown from "@/app/components/common/MasterDropdown";
+import { GeneralConfirmModal } from "@/app/components/shared/modals/GeneralConfirmModal";
 import SalespersonLookupModal, {
   Employee,
 } from "@/app/components/shared/modals/SalespersonLookupModal";
@@ -56,6 +57,8 @@ export interface PriceListDraft {
   salesperson_id?: string | number;
   salesperson_name?: string;
   default_discount_pct?: number;
+  /** 1 = enabled, 0 = disabled. */
+  status?: number;
   items: PriceListItemDraft[];
 }
 
@@ -72,6 +75,8 @@ type Props = {
   partyId?: string | number;
   partyType?: "customer" | "supplier" | "lead" | string;
   baseCurrencyId?: string;
+  /** Code of the party currency (e.g. GBP), shown when a list has none loaded yet. */
+  baseCurrencyCode?: string;
   priceLists: PriceListDraft[];
   setPriceLists: React.Dispatch<React.SetStateAction<PriceListDraft[]>>;
   isReadonly?: boolean;
@@ -97,9 +102,16 @@ function formatMoney(val: number | string | undefined): string {
 }
 
 function getListStatus(list: PriceListDraft): {
-  label: "Active" | "Scheduled" | "Expired";
+  label: "Active" | "Scheduled" | "Expired" | "Disabled";
   badgeClass: string;
 } {
+  if (list.status === 0) {
+    return {
+      label: "Disabled",
+      badgeClass:
+        "bg-red-50 text-red-700 border-red-200/80 dark:bg-red-950/50 dark:text-red-400 dark:border-red-900/60",
+    };
+  }
   const now = new Date();
   now.setHours(0, 0, 0, 0);
   const start = parseStoredDate(list.start_date);
@@ -130,6 +142,7 @@ export default function PriceListTab({
   partyId,
   partyType,
   baseCurrencyId,
+  baseCurrencyCode,
   priceLists,
   setPriceLists,
   isReadonly = false,
@@ -140,7 +153,9 @@ export default function PriceListTab({
 }: Props) {
   const [selectedListIdx, setSelectedListIdx] = useState<number>(0);
   const [activeItemIdx, setActiveItemIdx] = useState<number | null>(null);
-  const [showHeaderSettings, setShowHeaderSettings] = useState<boolean>(false);
+  /* Terms are always shown (no hide/show toggle). */
+  const showHeaderSettings = true;
+  const [deleteListIdx, setDeleteListIdx] = useState<number | null>(null);
 
   // Table search, filter, sort & selection state
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -188,7 +203,9 @@ export default function PriceListTab({
         "yyyy-MM-dd",
       ),
       currency_id: baseCurrencyId || "",
+      currency_code: baseCurrencyCode,
       offer_method: "Phone",
+      status: 1,
       items: [],
     };
     setPriceLists((prev) => {
@@ -197,8 +214,33 @@ export default function PriceListTab({
       return next;
     });
     setActiveItemIdx(null);
-    setShowHeaderSettings(true);
   };
+
+  /* Remove a whole price list from the form. It is deleted from the database
+     when the party is saved (the save syncs lists by id). */
+  const deletePriceList = (listIdx: number) => {
+    onRequestEdit?.();
+    setPriceLists((current) => current.filter((_, idx) => idx !== listIdx));
+    setSelectedListIdx((current) =>
+      Math.max(0, current >= listIdx ? current - 1 : current),
+    );
+    setActiveItemIdx(null);
+    setDeleteListIdx(null);
+  };
+
+  const toggleListEnabled = () => {
+    if (!activeList) return;
+    updateActiveListHeader("status", activeList.status === 0 ? 1 : 0);
+  };
+
+  const canChangeLists = !isReadonly || Boolean(onRequestEdit);
+  const activeCurrencyCode =
+    activeList?.currency_code ||
+    (activeList?.currency_id && activeList.currency_id === baseCurrencyId
+      ? baseCurrencyCode
+      : undefined) ||
+    baseCurrencyCode ||
+    "—";
 
   const updateActiveListHeader = (
     key: keyof PriceListDraft,
@@ -547,12 +589,20 @@ export default function PriceListTab({
                 setSelectedListIdx(idx);
                 setActiveItemIdx(null);
               }}
-              className={`px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+              title={list.status === 0 ? "Disabled price list" : undefined}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
                 selectedListIdx === idx
-                  ? "bg-emerald-700 text-white dark:bg-emerald-600"
-                  : "text-black hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/70"
+                  ? list.status === 0
+                    ? "bg-slate-500 text-white dark:bg-slate-600"
+                    : "bg-emerald-700 text-white dark:bg-emerald-600"
+                  : list.status === 0
+                    ? "text-slate-400 line-through hover:bg-slate-100 dark:hover:bg-slate-800/70"
+                    : "text-black hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/70"
               }`}
             >
+              {list.status === 0 && (
+                <Icon icon="tabler:circle-off" className="h-3.5 w-3.5" />
+              )}
               {list.name || `Price List ${idx + 1}`}
             </button>
           ))}
@@ -594,14 +644,51 @@ export default function PriceListTab({
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowHeaderSettings((prev) => !prev)}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-black hover:text-black dark:text-slate-400 dark:hover:text-slate-100"
-                >
-                  <Icon icon="tabler:adjustments" className="text-emerald-800 text-xl" />
-                  <span>{showHeaderSettings ? "Hide Terms" : "Terms"}</span>
-                </button>
+                {canChangeLists && (
+                  <div className="flex items-center gap-2">
+                    {/* Enable / disable */}
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={activeList.status !== 0}
+                      onClick={toggleListEnabled}
+                      title={
+                        activeList.status === 0
+                          ? "Enable this price list"
+                          : "Disable this price list"
+                      }
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                    >
+                      <span
+                        className={`relative inline-flex h-4.5 w-8 items-center rounded-full transition-colors ${
+                          activeList.status === 0
+                            ? "bg-slate-300 dark:bg-slate-700"
+                            : "bg-emerald-600"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+                            activeList.status === 0
+                              ? "translate-x-0.5"
+                              : "translate-x-4"
+                          }`}
+                        />
+                      </span>
+                      {activeList.status === 0 ? "Disabled" : "Enabled"}
+                    </button>
+
+                    {/* Delete list */}
+                    <button
+                      type="button"
+                      onClick={() => setDeleteListIdx(selectedListIdx)}
+                      title="Delete this price list"
+                      className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400"
+                    >
+                      <Icon icon="tabler:trash" className="h-3.5 w-3.5" />
+                      Delete
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -639,8 +726,7 @@ export default function PriceListTab({
                 <span>
                   Currency:{" "}
                   <strong className="text-slate-800 dark:text-slate-200">
-                    {activeList.currency_code ||
-                      String(activeList.currency_id || baseCurrencyId || "GBP")}
+                    {activeCurrencyCode}
                   </strong>
                 </span>
                 <span>|</span>
@@ -725,7 +811,15 @@ export default function PriceListTab({
             </section>
           </div>
 
-          {/* COLLAPSIBLE PRICE LIST HEADER TERMS */}
+          {activeList.status === 0 && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+              <Icon icon="tabler:circle-off" className="h-4.5 w-4.5 shrink-0" />
+              This price list is disabled. Its prices are not used and it is
+              skipped in date-overlap checks until you enable it again.
+            </div>
+          )}
+
+          {/* PRICE LIST HEADER TERMS (always shown) */}
           {showHeaderSettings && (
             <div className={`${cardClass} p-4`}>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1524,6 +1618,19 @@ export default function PriceListTab({
           </div>
         </div>
       )}
+      <GeneralConfirmModal
+        isOpen={deleteListIdx !== null}
+        title="Delete Price List"
+        message={`Delete "${
+          deleteListIdx !== null
+            ? priceLists[deleteListIdx]?.name || "this price list"
+            : ""
+        }" and all of its item prices? It is removed when you save the party.`}
+        onConfirm={() => {
+          if (deleteListIdx !== null) deletePriceList(deleteListIdx);
+        }}
+        onCancel={() => setDeleteListIdx(null)}
+      />
     </div>
   );
 }
