@@ -23,7 +23,41 @@ const FollowUpSchema = z.object({
   last_contacted_at: optionalDate,
   next_follow_up_at: optionalDate,
   reminder_enabled: z.boolean().default(false),
+  notes: z
+    .string()
+    .max(2000, "Notes can be at most 2000 characters.")
+    .nullable()
+    .optional(),
 });
+
+export async function GET(_request: NextRequest, context: RouteContext) {
+  try {
+    const session = await getServerSession(authOptions);
+    const companyId = session?.user?.company_id;
+
+    if (!companyId) {
+      return NextResponse.json(
+        { error: "Unauthorized access." },
+        { status: 401 },
+      );
+    }
+
+    const { id } = await context.params;
+    const history = await ProspectService.listFollowUps(companyId, id);
+
+    return NextResponse.json(
+      { history },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  } catch (error: unknown) {
+    console.error("Prospect Follow-up History API Error:", error);
+
+    return NextResponse.json(
+      { error: "Failed to load follow-up history." },
+      { status: 500 },
+    );
+  }
+}
 
 export async function PUT(request: NextRequest, context: RouteContext) {
   try {

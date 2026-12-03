@@ -126,6 +126,7 @@ export default function AttachmentsTab({
   const [folders, setFolders] = useState<AttachmentFolderOption[]>([]);
   const [manageOpen, setManageOpen] = useState(false);
   const [maxFolders, setMaxFolders] = useState(8);
+  const [maxNameLength, setMaxNameLength] = useState(20);
 
   const loadFolders = useCallback(async () => {
     try {
@@ -137,9 +138,13 @@ export default function AttachmentsTab({
       const data = (await res.json()) as {
         folders?: AttachmentFolderOption[];
         max_folders?: number;
+        max_name_length?: number;
       };
       setFolders(data.folders ?? []);
       if (typeof data.max_folders === "number") setMaxFolders(data.max_folders);
+      if (typeof data.max_name_length === "number") {
+        setMaxNameLength(data.max_name_length);
+      }
     } catch (err) {
       console.error(err);
       /* Keep the tab usable even if folders cannot load */
@@ -330,6 +335,9 @@ export default function AttachmentsTab({
     return "text-black bg-slate-100 border-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-800";
   };
 
+  /* Few-folder modules: 2 or 4 per row with a little more breathing room */
+  const compactFolders = maxFolders <= 3;
+
   const cardClass =
     "rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#11161D] shadow-2xs transition-colors";
 
@@ -380,8 +388,16 @@ export default function AttachmentsTab({
           </div>
         </div>
 
-        {/* Folder Cards Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 2xl:grid-cols-8 gap-2">
+        {/* Folder Cards Strip — modules with only a few folders (e.g. prospects,
+            max 4) get roomier cards that fill the available width. */}
+        <div className="@container">
+        <div
+          className={`grid gap-2 ${
+            compactFolders
+              ? "grid-cols-2 @xl:grid-cols-4"
+              : "grid-cols-2 sm:grid-cols-4 2xl:grid-cols-8"
+          }`}
+        >
           {displayFolders.map((folderName) => {
             const count = folderCounts[folderName.toLowerCase()] || 0;
             const isSelectedFilter = activeFolderFilter === folderName;
@@ -397,7 +413,7 @@ export default function AttachmentsTab({
                   );
                 }}
                 title={`${folderName} (${count} ${count === 1 ? "file" : "files"})`}
-                className={`${cardClass} px-2.5 py-2 flex items-center gap-2 text-left group min-w-0 hover:border-emerald-600/60 dark:hover:border-emerald-500/60 ${
+                className={`${cardClass} ${compactFolders ? "px-3 py-2.5" : "px-2.5 py-2"} flex items-center gap-2 text-left group min-w-0 hover:border-emerald-600/60 dark:hover:border-emerald-500/60 ${
                   isSelectedFilter
                     ? "ring-1 ring-emerald-600 dark:ring-emerald-500 border-emerald-600/70 dark:border-emerald-500/70 bg-emerald-50/20 dark:bg-emerald-950/20"
                     : ""
@@ -410,7 +426,7 @@ export default function AttachmentsTab({
                   />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-semibold leading-4 text-black dark:text-slate-100 truncate">
+                  <p className="line-clamp-2 break-words text-[13px] font-semibold leading-4 text-black dark:text-slate-100">
                     {folderName}
                   </p>
                   <p className="text-[10px] leading-4 text-slate-500 dark:text-slate-400 tabular-nums">
@@ -420,6 +436,7 @@ export default function AttachmentsTab({
               </button>
             );
           })}
+        </div>
         </div>
 
         {(() => {
@@ -805,6 +822,7 @@ export default function AttachmentsTab({
           folders={folders}
           isPartyModule={isPartyModule}
           maxFolders={maxFolders}
+          maxNameLength={maxNameLength}
           onClose={() => setManageOpen(false)}
           onChanged={async () => {
             /* renames / deletes also move files between folders */

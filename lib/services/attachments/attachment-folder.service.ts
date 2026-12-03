@@ -26,8 +26,20 @@ const PARTY_DEFAULT_FOLDERS = [
 
 const MODULE_DEFAULT_FOLDERS = ["General"];
 
-/** Maximum folders a module (scope) may have. */
+/** Default maximum folders a module (scope) may have. */
 export const MAX_ATTACHMENT_FOLDERS = 8;
+
+/** Per-module overrides of the folder limit (smaller panels, simpler needs). */
+const SCOPE_MAX_FOLDERS: Record<string, number> = {
+  prospect: 4,
+};
+
+/** Folder labels are kept short so they show in full on the folder cards. */
+export const MAX_FOLDER_NAME_LENGTH = 20;
+
+export function maxFoldersOf(module: string): number {
+  return SCOPE_MAX_FOLDERS[folderScopeOf(module)] ?? MAX_ATTACHMENT_FOLDERS;
+}
 
 export function folderScopeOf(module: string): string {
   const key = module.trim().toLowerCase();
@@ -68,8 +80,10 @@ function cleanName(name: unknown): string {
   const value = typeof name === "string" ? name.trim().replace(/\s+/g, " ") : "";
 
   if (!value) throw new AttachmentFolderError("Folder name is required.");
-  if (value.length > 60) {
-    throw new AttachmentFolderError("Folder name cannot exceed 60 characters.");
+  if (value.length > MAX_FOLDER_NAME_LENGTH) {
+    throw new AttachmentFolderError(
+      `Folder name cannot exceed ${MAX_FOLDER_NAME_LENGTH} characters.`,
+    );
   }
 
   return value;
@@ -152,12 +166,12 @@ export class AttachmentFolderService {
       ) < $5::int
       RETURNING id, scope, name, sort_order, 0 AS file_count
       `,
-      [companyId, scope, name, userId, MAX_ATTACHMENT_FOLDERS],
+      [companyId, scope, name, userId, maxFoldersOf(module)],
     );
 
     if (!result.rows[0]) {
       throw new AttachmentFolderError(
-        `A module can have at most ${MAX_ATTACHMENT_FOLDERS} folders.`,
+        `This module can have at most ${maxFoldersOf(module)} folders.`,
       );
     }
 

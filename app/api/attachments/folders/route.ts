@@ -7,7 +7,8 @@ import { authOptions } from "@/lib/auth";
 import {
   AttachmentFolderError,
   AttachmentFolderService,
-  MAX_ATTACHMENT_FOLDERS,
+  MAX_FOLDER_NAME_LENGTH,
+  maxFoldersOf,
 } from "@/lib/services/attachments/attachment-folder.service";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +37,11 @@ export async function GET(req: NextRequest) {
 
     const result = await AttachmentFolderService.list(companyId, module);
 
-    return NextResponse.json({ ...result, max_folders: MAX_ATTACHMENT_FOLDERS }, {
+    return NextResponse.json({
+        ...result,
+        max_folders: maxFoldersOf(module),
+        max_name_length: MAX_FOLDER_NAME_LENGTH,
+      }, {
       headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {

@@ -5,6 +5,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
 import ProspectNoteModal, { type ProspectNote } from "./ProspectNoteModal";
+import ProspectAccordionItem, {
+  ProspectAccordionToolbar,
+} from "./ProspectAccordionItem";
 
 interface Props {
   prospectId: string;
@@ -25,6 +28,22 @@ export default function ProspectNotesList({
   const [deleteTarget, setDeleteTarget] = useState<ProspectNote | null>(null);
 
   const [deleting, setDeleting] = useState(false);
+
+  /* Accordion: which notes are expanded. */
+  const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+
+  const toggleNote = (id: string) =>
+    setOpenIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const allOpen = notes.length > 0 && notes.every((n) => openIds.has(n.id));
+
+  const toggleAll = () =>
+    setOpenIds(allOpen ? new Set() : new Set(notes.map((n) => n.id)));
 
   const loadNotes = useCallback(async () => {
     try {
@@ -86,6 +105,7 @@ export default function ProspectNotesList({
       return [savedNote, ...previous];
     });
 
+    setOpenIds((current) => new Set(current).add(savedNote.id));
     setModalOpen(false);
     setEditingNote(null);
   };
@@ -141,31 +161,15 @@ export default function ProspectNotesList({
   return (
     <>
       <section>
-        {/* Toolbar — same pattern as the Activity tab */}
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => void loadNotes()}
-            disabled={loading}
-            className="flex items-center gap-1 text-xs font-medium text-emerald-800 hover:underline disabled:opacity-50 dark:text-emerald-400"
-          >
-            <Icon
-              icon="lucide:refresh-cw"
-              className={loading ? "animate-spin" : ""}
-            />
-            {loading ? "Refreshing..." : "Refresh"}
-          </button>
-
-          {/* {!readonly && notes.length > 0 && ( */}
-          <button
-            type="button"
-            onClick={handleAdd}
-            className="rounded-md bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-900"
-          >
-            Add Note
-          </button>
-          {/* )} */}
-        </div>
+        <ProspectAccordionToolbar
+          loading={loading}
+          onRefresh={() => void loadNotes()}
+          count={notes.length}
+          allOpen={allOpen}
+          onToggleAll={toggleAll}
+          addLabel="Add Note"
+          onAdd={handleAdd}
+        />
 
         {/* Error */}
         {!loading && loadError && (
@@ -184,102 +188,69 @@ export default function ProspectNotesList({
         )}
 
         {loading && notes.length === 0 ? (
-          <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+          <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500 dark:text-slate-400">
+            <Icon icon="lucide:loader-2" className="animate-spin" />
             Loading notes...
           </div>
         ) : !loadError && notes.length === 0 ? (
-          /* Empty — same as the Activity tab */
-          <div className="py-12 text-center">
+          <div className="rounded-xl border border-dashed border-slate-200 py-12 text-center dark:border-slate-800">
+            <Icon
+              icon="lucide:notebook-pen"
+              className="mx-auto mb-2 h-8 w-8 text-emerald-300"
+            />
             <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
               No notes yet
             </p>
-
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Keep important prospect information here.
             </p>
-
-            {!readonly && (
-              <button
-                type="button"
-                onClick={handleAdd}
-                className="mt-4 rounded-md bg-emerald-800 px-4 py-2 text-sm font-medium text-white"
-              >
-                Add Note
-              </button>
-            )}
           </div>
         ) : notes.length > 0 ? (
-          /* Timeline */
-          <div className="relative">
-            <div className="absolute bottom-4 left-[11px] top-3 w-px bg-emerald-200 dark:bg-emerald-900" />
-
-            <div className="h-90 space-y-0 overflow-auto">
-              {notes.map((note) => (
-                <div
-                  key={note.id}
-                  className="group relative flex gap-4 border-b border-slate-100 py-4 last:border-0 dark:border-slate-800"
-                >
-                  <div className="relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs text-emerald-800 ring-4 ring-white dark:bg-emerald-950 dark:text-emerald-400 dark:ring-[#11161D]">
-                    <Icon icon="andrsrxn:notes" className="text-lg" />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        {note.title || "General Note Entry"}
-                      </h4>
-
-                      <div className="flex items-center gap-1">
-                        <span className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">
-                          {formatDate(note.created_at)} <br />
-                          By: {note.author || "Unknown"}
-                        </span>
-                        {/* <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                          By: {note.author || "Unknown"}
-                        </p> */}
-
-                        {!readonly && (
-                          <span className="ml-1 flex items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100">
-                            <button
-                              type="button"
-                              onClick={() => handleEdit(note)}
-                              title="Edit note"
-                              className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-emerald-700 dark:hover:bg-slate-800 dark:hover:text-emerald-400"
-                            >
-                              <Icon
-                                icon="tabler:edit"
-                                className="h-3.5 w-3.5"
-                              />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(note)}
-                              title="Delete note"
-                              className="rounded p-1 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                            >
-                              <Icon
-                                icon="tabler:trash"
-                                className="h-3.5 w-3.5"
-                              />
-                            </button>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {note.content && (
-                      <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-600 dark:text-slate-300">
-                        {note.content}
-                      </p>
-                    )}
-
-                    {/* <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      By: {note.author || "Unknown"}
-                    </p> */}
-                  </div>
-                </div>
-              ))}
-            </div>
+          <div className="h-90 space-y-2 overflow-auto pr-1">
+            {notes.map((note) => (
+              <ProspectAccordionItem
+                key={note.id}
+                icon="lucide:sticky-note"
+                iconClassName="bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400"
+                title={note.title || "General Note Entry"}
+                date={formatDate(note.created_at)}
+                author={note.author || "Unknown"}
+                open={openIds.has(note.id)}
+                onToggle={() => toggleNote(note.id)}
+                actions={
+                  !readonly ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(note)}
+                        title="Edit note"
+                        className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-emerald-700 dark:hover:bg-slate-800 dark:hover:text-emerald-400"
+                      >
+                        <Icon icon="tabler:edit" className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(note)}
+                        title="Delete note"
+                        className="rounded p-1 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                      >
+                        <Icon icon="tabler:trash" className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  ) : undefined
+                }
+              >
+                {note.content ? (
+                  <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-700 dark:text-slate-300">
+                    {note.content}
+                  </p>
+                ) : (
+                  <p className="text-sm italic text-slate-400">
+                    This note has no message.
+                  </p>
+                )}
+              </ProspectAccordionItem>
+            ))}
           </div>
         ) : null}
       </section>

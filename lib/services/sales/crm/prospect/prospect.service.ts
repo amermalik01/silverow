@@ -245,6 +245,52 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
    SERVICE
 ============================================================ */
 
+export type ProspectFollowUpHistoryRecord = {
+  id: string;
+  prospect_id: string;
+  last_contacted_at: string | null;
+  next_follow_up_at: string | null;
+  reminder_enabled: boolean;
+  notes: string | null;
+  created_by: string | null;
+  created_by_name: string | null;
+  created_at: string;
+};
+
+/* Creates the follow-up history table on first use (once per server process),
+   so the feature works even if scripts/sql/2026-12-03_prospect_follow_ups.sql
+   has not been run yet. */
+let followUpTableReady: Promise<void> | null = null;
+
+function ensureFollowUpTable(): Promise<void> {
+  if (!followUpTableReady) {
+    followUpTableReady = (async () => {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS public.prospect_follow_ups (
+          id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          company_id         uuid NOT NULL,
+          prospect_id        uuid NOT NULL REFERENCES public.prospects(id) ON DELETE CASCADE,
+          last_contacted_at  date,
+          next_follow_up_at  date,
+          reminder_enabled   boolean NOT NULL DEFAULT false,
+          notes              text,
+          created_by         uuid,
+          created_by_name    varchar(150),
+          created_at         timestamp without time zone NOT NULL DEFAULT now()
+        )
+      `);
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS prospect_follow_ups_prospect_idx
+          ON public.prospect_follow_ups (company_id, prospect_id, created_at DESC)
+      `);
+    })().catch((error) => {
+      followUpTableReady = null;
+      throw error;
+    });
+  }
+  return followUpTableReady;
+}
+
 export class ProspectService {
   /* ==========================================================
      GET BY ID
@@ -2628,8 +2674,11 @@ export class ProspectService {
       last_contacted_at: string | null;
       next_follow_up_at: string | null;
       reminder_enabled: boolean;
+      notes?: string | null;
     },
   ): Promise<ProspectRecord> {
+    await ensureFollowUpTable();
+
     const client = await pool.connect();
 
     try {
@@ -2681,6 +2730,44 @@ export class ProspectService {
 
       const updated = getRecord(updateResult.rows, "Prospect not found.");
 
+      /* Keep a history row for every follow-up change. */
+      await client.query(
+        `
+        INSERT INTO prospect_follow_ups (
+          company_id,
+          prospect_id,
+          last_contacted_at,
+          next_follow_up_at,
+          reminder_enabled,
+          notes,
+          created_by,
+          created_by_name
+        )
+        VALUES (
+          $1, $2, $3, $4, $5, $6, $7,
+          COALESCE(
+            (
+              SELECT u.name
+              FROM users u
+              WHERE u.id = $7
+                AND u.company_id = $1
+              LIMIT 1
+            ),
+            'Current User'
+          )
+        )
+        `,
+        [
+          companyId,
+          id,
+          payload.last_contacted_at || null,
+          payload.next_follow_up_at || null,
+          Boolean(payload.reminder_enabled),
+          normalizeText(payload.notes) || null,
+          userId,
+        ],
+      );
+
       await client.query("COMMIT");
       return updated;
     } catch (error) {
@@ -2689,6 +2776,36 @@ export class ProspectService {
     } finally {
       client.release();
     }
+  }
+
+  static async listFollowUps(
+    companyId: string,
+    prospectId: string,
+  ): Promise<ProspectFollowUpHistoryRecord[]> {
+    await ensureFollowUpTable();
+
+    const result = await pool.query<ProspectFollowUpHistoryRecord>(
+      `
+      SELECT
+        f.id,
+        f.prospect_id,
+        TO_CHAR(f.last_contacted_at, 'YYYY-MM-DD') AS last_contacted_at,
+        TO_CHAR(f.next_follow_up_at, 'YYYY-MM-DD') AS next_follow_up_at,
+        f.reminder_enabled,
+        f.notes,
+        f.created_by,
+        f.created_by_name,
+        f.created_at
+      FROM prospect_follow_ups f
+      WHERE f.company_id = $1
+        AND f.prospect_id = $2
+      ORDER BY f.created_at DESC
+      LIMIT 200
+      `,
+      [companyId, prospectId],
+    );
+
+    return result.rows;
   }
 
   static async changeStatus(

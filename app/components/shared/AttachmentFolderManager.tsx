@@ -16,6 +16,8 @@ type Props = {
   onChanged: () => Promise<void> | void;
   /** Maximum folders allowed for the module (default 8). */
   maxFolders?: number;
+  /** Maximum characters for a folder label (default 20). */
+  maxNameLength?: number;
 };
 
 async function readError(res: Response, fallback: string) {
@@ -41,6 +43,7 @@ export default function AttachmentFolderManager({
   onClose,
   onChanged,
   maxFolders = 8,
+  maxNameLength = 20,
 }: Props) {
   const [newName, setNewName] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -273,7 +276,8 @@ export default function AttachmentFolderManager({
                             setEditingId(null);
                           }
                         }}
-                        maxLength={60}
+                        maxLength={maxNameLength}
+                        title={`Up to ${maxNameLength} characters`}
                         className={inputClass}
                       />
                       <button
@@ -429,6 +433,7 @@ export default function AttachmentFolderManager({
             if (newName.trim()) void addFolder();
           }}
         >
+          <div className="relative min-w-0 flex-1">
           <input
             value={newName}
             onChange={(event) => setNewName(event.target.value)}
@@ -438,9 +443,21 @@ export default function AttachmentFolderManager({
                 : "New folder name"
             }
             disabled={atLimit}
-            maxLength={60}
-            className={`${inputClass} disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-900`}
+            maxLength={maxNameLength}
+            className={`${inputClass} pr-12 disabled:cursor-not-allowed disabled:bg-slate-100 dark:disabled:bg-slate-900`}
           />
+          {!atLimit && (
+            <span
+              className={`pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] tabular-nums ${
+                newName.length >= maxNameLength
+                  ? "font-semibold text-amber-600"
+                  : "text-slate-400"
+              }`}
+            >
+              {newName.length}/{maxNameLength}
+            </span>
+          )}
+          </div>
           <button
             type="submit"
             disabled={busy || atLimit || !newName.trim()}
