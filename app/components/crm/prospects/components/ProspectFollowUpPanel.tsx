@@ -7,6 +7,9 @@ import { Icon } from "@iconify/react";
 import { format, parseISO, isBefore, startOfDay } from "date-fns";
 
 import { DatePicker } from "@/components/ui/date-picker";
+import SalespersonLookupModal, {
+  type Employee,
+} from "@/app/components/shared/modals/SalespersonLookupModal";
 
 export type ProspectFollowUpValues = {
   last_contacted_at: string;
@@ -20,6 +23,8 @@ type FollowUpHistoryEntry = {
   next_follow_up_at: string | null;
   reminder_enabled: boolean;
   notes: string | null;
+  assigned_to: string | null;
+  assigned_to_name: string | null;
   created_by_name: string | null;
   created_at: string;
 };
@@ -59,6 +64,11 @@ export default function ProspectFollowUpPanel({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ProspectFollowUpValues>(values);
   const [draftNotes, setDraftNotes] = useState("");
+  const [draftAssignee, setDraftAssignee] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [assigneeModalOpen, setAssigneeModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -69,6 +79,12 @@ export default function ProspectFollowUpPanel({
   const [showHistory, setShowHistory] = useState(false);
 
   const latestNotes = history[0]?.notes || "";
+
+  /* The current assignee is the one on the latest follow-up entry. */
+  const currentAssignee =
+    history[0]?.assigned_to && history[0]?.assigned_to_name
+      ? { id: history[0].assigned_to, name: history[0].assigned_to_name }
+      : null;
 
   const loadHistory = useCallback(async () => {
     if (!prospectId) return;
@@ -121,6 +137,7 @@ export default function ProspectFollowUpPanel({
   const startEdit = () => {
     setDraft(values);
     setDraftNotes("");
+    setDraftAssignee(currentAssignee);
     setError("");
     setNotice("");
     setEditing(true);
@@ -129,6 +146,7 @@ export default function ProspectFollowUpPanel({
   const cancelEdit = () => {
     setDraft(values);
     setDraftNotes("");
+    setDraftAssignee(null);
     setError("");
     setEditing(false);
   };
@@ -148,6 +166,7 @@ export default function ProspectFollowUpPanel({
             next_follow_up_at: draft.next_follow_up_at || null,
             reminder_enabled: draft.reminder_enabled,
             notes: draftNotes.trim() || null,
+            assigned_to: draftAssignee?.id ?? null,
           }),
         },
       );
@@ -309,6 +328,40 @@ export default function ProspectFollowUpPanel({
             </label>
           </div>
 
+          <div className="space-y-2 text-sm text-slate-700 dark:text-slate-200">
+            <span className="block">Assigned To</span>
+            <div className="flex min-w-0 gap-1">
+              <input
+                readOnly
+                value={draftAssignee?.name ?? ""}
+                placeholder="Select Person..."
+                onClick={() => setAssigneeModalOpen(true)}
+                className="h-9 w-full min-w-0 cursor-pointer rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              />
+              {draftAssignee && (
+                <button
+                  type="button"
+                  onClick={() => setDraftAssignee(null)}
+                  title="Remove assignment"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-500 hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <Icon icon="lucide:x" className="text-base" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setAssigneeModalOpen(true)}
+                title="Select employee"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white text-emerald-700 hover:bg-emerald-50 dark:border-slate-700 dark:bg-slate-900"
+              >
+                <Icon icon="lucide:external-link" className="text-lg" />
+              </button>
+            </div>
+            <span className="block text-xs text-slate-500 dark:text-slate-400">
+              Hand this follow-up to another employee. Leave empty if it isn&apos;t assigned.
+            </span>
+          </div>
+
           <label className="block space-y-2 text-sm text-slate-700 dark:text-slate-200">
             <span className="flex items-center justify-between">
               <span>Follow-up Notes</span>
@@ -346,7 +399,7 @@ export default function ProspectFollowUpPanel({
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
               <div className="text-xs font-medium text-slate-500">Last Contacted</div>
               <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">
@@ -366,6 +419,19 @@ export default function ProspectFollowUpPanel({
               </div>
               <div className="mt-1 text-sm font-semibold">
                 {formatDate(values.next_follow_up_at, "Not scheduled")}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+              <div className="text-xs font-medium text-slate-500">Assigned To</div>
+              <div className="mt-1 flex min-w-0 items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
+                <Icon
+                  icon={currentAssignee ? "lucide:user-check" : "lucide:user-x"}
+                  className={`shrink-0 ${currentAssignee ? "text-emerald-600" : "text-slate-400"}`}
+                />
+                <span className="truncate" title={currentAssignee?.name}>
+                  {currentAssignee?.name ?? "Unassigned"}
+                </span>
               </div>
             </div>
 
@@ -486,6 +552,48 @@ export default function ProspectFollowUpPanel({
                       </span>
                     </div>
 
+                    {(() => {
+                      /* history is newest first: the entry after this one is the previous change */
+                      const previous = history[index + 1];
+                      const prevId = previous?.assigned_to ?? null;
+                      const changed = Boolean(previous) && prevId !== (entry.assigned_to ?? null);
+
+                      if (!entry.assigned_to && !changed) return null;
+
+                      return (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                          <Icon
+                            icon={entry.assigned_to ? "lucide:user-check" : "lucide:user-x"}
+                            className={entry.assigned_to ? "text-sky-600" : "text-slate-400"}
+                          />
+                          {entry.assigned_to ? (
+                            <>
+                              <span className="text-slate-500">
+                                {changed && previous?.assigned_to_name
+                                  ? "Reassigned to"
+                                  : "Assigned to"}
+                              </span>
+                              <span className="rounded-full bg-sky-50 px-2 py-0.5 font-semibold text-sky-800 dark:bg-sky-950/50 dark:text-sky-300">
+                                {entry.assigned_to_name}
+                              </span>
+                              {changed && previous?.assigned_to_name && (
+                                <span className="text-slate-400 line-through">
+                                  {previous.assigned_to_name}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-slate-500">
+                              Unassigned
+                              {previous?.assigned_to_name
+                                ? ` (was ${previous.assigned_to_name})`
+                                : ""}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                     {entry.notes && (
                       <p className="mt-2 whitespace-pre-wrap break-words border-l-2 border-amber-300 pl-2 text-sm text-slate-700 dark:text-slate-300">
                         {entry.notes}
@@ -498,6 +606,17 @@ export default function ProspectFollowUpPanel({
           )}
         </div>
       )}
+      <SalespersonLookupModal
+        open={assigneeModalOpen}
+        onClose={() => setAssigneeModalOpen(false)}
+        onSelect={(employee: Employee) => {
+          setDraftAssignee({
+            id: employee.id,
+            name: `${employee.employee_code}-${employee.display_name}`,
+          });
+          setAssigneeModalOpen(false);
+        }}
+      />
     </section>
   );
 }

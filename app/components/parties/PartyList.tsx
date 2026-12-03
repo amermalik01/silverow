@@ -55,7 +55,9 @@ export default function PartyList({
       if (next === "list") params.set("view", "list");
       else params.delete("view");
       const query = params.toString();
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+      router.replace(query ? `${pathname}?${query}` : pathname, {
+        scroll: false,
+      });
     },
     [pathname, router, searchParams],
   );
@@ -115,17 +117,15 @@ export default function PartyList({
   const isList = view === "list";
 
   const outlineButton =
-    "flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-800 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
+    "flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900";
 
+  /* border border-slate-200  px-3.5 text-slate-800 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800*/
   return (
     <div className="space-y-5">
       <Breadcrumbs
         items={
           isList
-            ? [
-                { label: title, href: pathname },
-                { label: "List" },
-              ]
+            ? [{ label: title, href: pathname }, { label: "List" }]
             : [{ label: title }]
         }
       />
@@ -146,18 +146,21 @@ export default function PartyList({
                 className={outlineButton}
                 title="Back to the dashboard"
               >
-                <Icon icon="tabler:layout-dashboard" className="h-4.5 w-4.5 text-emerald-700" />
+                <Icon
+                  icon="tabler:layout-dashboard"
+                  className="h-4.5 w-4.5 text-white"
+                />
                 Dashboard
               </button>
-              <button
+              {/* <button
                 type="button"
                 onClick={() => changeView("dashboard")}
                 className={outlineButton}
                 title="Close the list"
-              >
+              > text-emerald-700
                 <Icon icon="tabler:x" className="h-4.5 w-4.5" />
                 Cancel
-              </button>
+              </button> */}
             </>
           ) : (
             <>
@@ -168,7 +171,10 @@ export default function PartyList({
                 className={outlineButton}
                 title={`Show all ${title.toLowerCase()}`}
               >
-                <Icon icon="tabler:list-details" className="h-4.5 w-4.5 text-emerald-700" />
+                <Icon
+                  icon="tabler:list-details"
+                  className="h-4.5 w-4.5 text-white"
+                />
                 {title} List
               </button>
             </>

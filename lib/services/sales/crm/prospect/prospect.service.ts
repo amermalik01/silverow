@@ -252,6 +252,8 @@ export type ProspectFollowUpHistoryRecord = {
   next_follow_up_at: string | null;
   reminder_enabled: boolean;
   notes: string | null;
+  assigned_to: string | null;
+  assigned_to_name: string | null;
   created_by: string | null;
   created_by_name: string | null;
   created_at: string;
@@ -282,6 +284,12 @@ function ensureFollowUpTable(): Promise<void> {
       await pool.query(`
         CREATE INDEX IF NOT EXISTS prospect_follow_ups_prospect_idx
           ON public.prospect_follow_ups (company_id, prospect_id, created_at DESC)
+      `);
+      /* Follow-up assignee (employee the follow-up is handed to). */
+      await pool.query(`
+        ALTER TABLE public.prospect_follow_ups
+          ADD COLUMN IF NOT EXISTS assigned_to uuid,
+          ADD COLUMN IF NOT EXISTS assigned_to_name varchar(200)
       `);
     })().catch((error) => {
       followUpTableReady = null;
@@ -2675,6 +2683,8 @@ export class ProspectService {
       next_follow_up_at: string | null;
       reminder_enabled: boolean;
       notes?: string | null;
+      /** Employee the follow-up is assigned to (null = unassigned). */
+      assigned_to?: string | null;
     },
   ): Promise<ProspectRecord> {
     await ensureFollowUpTable();
@@ -2683,6 +2693,34 @@ export class ProspectService {
 
     try {
       await client.query("BEGIN");
+
+      /* Resolve the assignee (must be an employee of this company). */
+      let assignee: { id: string; name: string } | null = null;
+      if (payload.assigned_to) {
+        const empResult = await client.query<{ id: string; name: string }>(
+          `
+          SELECT
+            e.id,
+            CONCAT_WS(
+              '-',
+              NULLIF(e.employee_code, ''),
+              COALESCE(
+                NULLIF(e.display_name, ''),
+                TRIM(CONCAT_WS(' ', e.first_name, e.last_name))
+              )
+            ) AS name
+          FROM employees e
+          WHERE e.id = $1
+            AND e.company_id = $2
+          LIMIT 1
+          `,
+          [payload.assigned_to, companyId],
+        );
+        if (!empResult.rows[0]) {
+          throw new Error("The selected employee was not found.");
+        }
+        assignee = empResult.rows[0];
+      }
 
       const existingResult = await client.query<ProspectRecord>(
         `
@@ -2741,7 +2779,9 @@ export class ProspectService {
           reminder_enabled,
           notes,
           created_by,
-          created_by_name
+          created_by_name,
+          assigned_to,
+          assigned_to_name
         )
         VALUES (
           $1, $2, $3, $4, $5, $6, $7,
@@ -2754,7 +2794,9 @@ export class ProspectService {
               LIMIT 1
             ),
             'Current User'
-          )
+          ),
+          $8,
+          $9
         )
         `,
         [
@@ -2765,6 +2807,8 @@ export class ProspectService {
           Boolean(payload.reminder_enabled),
           normalizeText(payload.notes) || null,
           userId,
+          assignee?.id ?? null,
+          assignee?.name ?? null,
         ],
       );
 
@@ -2793,6 +2837,8 @@ export class ProspectService {
         TO_CHAR(f.next_follow_up_at, 'YYYY-MM-DD') AS next_follow_up_at,
         f.reminder_enabled,
         f.notes,
+        f.assigned_to,
+        f.assigned_to_name,
         f.created_by,
         f.created_by_name,
         f.created_at

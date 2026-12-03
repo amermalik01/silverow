@@ -157,7 +157,8 @@ export default function ProspectSalesInformation({
           ))}
         </select>
 
-        <label className={labelClass}>Assigned To</label>
+        {/* <label className={labelClass}>Assigned To</label> */}
+        <label className={labelClass}>Salesperson</label>
 
         <div className="flex min-w-0 gap-1">
           <input

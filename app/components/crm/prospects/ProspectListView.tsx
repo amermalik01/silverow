@@ -126,7 +126,8 @@ const defaultColumns: ColumnConfig[] = [
   },
   {
     columnKey: "assigned_to_name",
-    label: "Assigned To",
+    // label: "Assigned To",
+    label: "Salesperson",
     dataType: "text",
     isVisible: true,
     isPinned: false,

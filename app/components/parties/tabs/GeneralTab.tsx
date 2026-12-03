@@ -73,7 +73,6 @@ export default function GeneralTab({
   currencies = [],
   summaryMetrics,
   onOpenActivities,
-  onOpenStatement,
   onOpenSalespersonDetail,
 }: Props) {
   const [segments, setSegments] = useState<SetupDropdownItem[]>([]);
@@ -409,7 +408,7 @@ export default function GeneralTab({
         <div className="lg:px-3 last:lg:pr-0">
           <div className="flex items-center gap-1.5  text-sm text-black dark:text-slate-400">
             <Icon
-              icon="tabler:file-dollar"
+              icon="game-icons:cash"
               className="text-emerald-800 text-3xl"
             />
             <span>Open Outstanding</span>
@@ -725,42 +724,8 @@ export default function GeneralTab({
           </div>
         </section>
 
-        {/* 3. Quick Action Pills + Assigned Salesperson / Person Card */}
+        {/* 3. Assigned Salesperson / Person Card */}
         <div className="lg:col-span-4 flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={onOpenActivities}
-              className="flex items-center justify-center gap-2 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#11161D] hover:bg-slate-50 dark:hover:bg-slate-800/70 px-3 py-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100 transition-colors"
-            >
-              <Icon
-                icon="tabler:calendar-event"
-                className="text-emerald-800 text-3xl"
-              />
-              <span>Activities</span>
-              <Icon
-                icon="tabler:external-link"
-                className="w-3.5 h-3.5 text-slate-400"
-              />
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenStatement}
-              className="flex items-center justify-center gap-2 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#11161D] hover:bg-slate-50 dark:hover:bg-slate-800/70 px-3 py-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100 transition-colors"
-            >
-              <Icon
-                icon="tabler:file-invoice"
-                className="text-emerald-800 text-3xl"
-              />
-              <span>Statement</span>
-              <Icon
-                icon="tabler:external-link"
-                className="w-3.5 h-3.5 text-slate-400"
-              />
-            </button>
-          </div>
-
           <section
             className={`${cardClass} flex-1 flex items-center justify-between gap-3`}
           >
@@ -825,6 +790,102 @@ export default function GeneralTab({
               </div>
             </div>
           </section>
+
+          {/* Location Type Pills + Optional Anonymous Flag */}
+          <div className="mt-3.5 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="flex items-center gap-1.5 text-sm text-black dark:text-slate-400 mr-1">
+                <Icon
+                  icon="tabler:user-pin"
+                  className="text-emerald-800 text-3xl"
+                />
+                Location Type
+              </span>
+
+              <button
+                type="button"
+                disabled={isReadonly}
+                onClick={() =>
+                  updatePrimaryAddress("is_billing", !primaryAddress.is_billing)
+                }
+                className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
+                  primaryAddress.is_billing
+                    ? "bg-emerald-700 text-white dark:bg-emerald-600"
+                    : "bg-slate-100 dark:bg-slate-800 text-black dark:text-slate-300"
+                } ${isReadonly ? "cursor-default" : "cursor-pointer"}`}
+              >
+                Billing
+              </button>
+
+              <button
+                type="button"
+                disabled={isReadonly}
+                onClick={() =>
+                  updatePrimaryAddress(
+                    "is_shipping",
+                    !primaryAddress.is_shipping,
+                  )
+                }
+                className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
+                  primaryAddress.is_shipping
+                    ? "bg-emerald-700 text-white dark:bg-emerald-600"
+                    : "bg-slate-100 dark:bg-slate-800 text-black dark:text-slate-300"
+                } ${isReadonly ? "cursor-default" : "cursor-pointer"}`}
+              >
+                Shipping
+              </button>
+
+              {account.is_supplier && (
+                <button
+                  type="button"
+                  disabled={isReadonly}
+                  onClick={() =>
+                    updatePrimaryAddress(
+                      "is_collection",
+                      !primaryAddress.is_collection,
+                    )
+                  }
+                  className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
+                    primaryAddress.is_collection
+                      ? "bg-emerald-700 text-white dark:bg-emerald-600"
+                      : "bg-slate-100 dark:bg-slate-800 text-black dark:text-slate-300"
+                  } ${isReadonly ? "cursor-default" : "cursor-pointer"}`}
+                >
+                  Collection
+                </button>
+              )}
+            </div>
+
+            {account.is_customer && (
+              <label className="flex items-center gap-2 text-sm text-black dark:text-slate-400 cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={isReadonly}
+                  checked={!!account.anonymous_customer}
+                  onChange={(e) =>
+                    updateField("anonymous_customer", e.target.checked)
+                  }
+                  className="rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span>Anonymous Customer</span>
+              </label>
+            )}
+
+            {account.is_supplier && (
+              <label className="flex items-center gap-2 text-sm text-black dark:text-slate-400 cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={isReadonly}
+                  checked={!!account.anonymous_supplier}
+                  onChange={(e) =>
+                    updateField("anonymous_supplier", e.target.checked)
+                  }
+                  className="rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span>Anonymous Supplier</span>
+              </label>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1173,105 +1234,6 @@ export default function GeneralTab({
                     </div>
                   </div>
                 </div>
-              )}
-            </div>
-
-            {/* Location Type Pills + Optional Anonymous Flag */}
-            <div className="mt-3.5 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="flex items-center gap-1.5 text-sm text-black dark:text-slate-400 mr-1">
-                  <Icon
-                    icon="tabler:user-pin"
-                    className="text-emerald-800 text-3xl"
-                  />
-                  Location Type
-                </span>
-
-                <button
-                  type="button"
-                  disabled={isReadonly}
-                  onClick={() =>
-                    updatePrimaryAddress(
-                      "is_billing",
-                      !primaryAddress.is_billing,
-                    )
-                  }
-                  className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
-                    primaryAddress.is_billing
-                      ? "bg-emerald-700 text-white dark:bg-emerald-600"
-                      : "bg-slate-100 dark:bg-slate-800 text-black dark:text-slate-300"
-                  } ${isReadonly ? "cursor-default" : "cursor-pointer"}`}
-                >
-                  Billing
-                </button>
-
-                <button
-                  type="button"
-                  disabled={isReadonly}
-                  onClick={() =>
-                    updatePrimaryAddress(
-                      "is_shipping",
-                      !primaryAddress.is_shipping,
-                    )
-                  }
-                  className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
-                    primaryAddress.is_shipping
-                      ? "bg-emerald-700 text-white dark:bg-emerald-600"
-                      : "bg-slate-100 dark:bg-slate-800 text-black dark:text-slate-300"
-                  } ${isReadonly ? "cursor-default" : "cursor-pointer"}`}
-                >
-                  Shipping
-                </button>
-
-                {account.is_supplier && (
-                  <button
-                    type="button"
-                    disabled={isReadonly}
-                    onClick={() =>
-                      updatePrimaryAddress(
-                        "is_collection",
-                        !primaryAddress.is_collection,
-                      )
-                    }
-                    className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
-                      primaryAddress.is_collection
-                        ? "bg-emerald-700 text-white dark:bg-emerald-600"
-                        : "bg-slate-100 dark:bg-slate-800 text-black dark:text-slate-300"
-                    } ${isReadonly ? "cursor-default" : "cursor-pointer"}`}
-                  >
-                    Collection
-                  </button>
-                )}
-              </div>
-
-              {account.is_customer && (
-                <label className="flex items-center gap-2 text-sm text-black dark:text-slate-400 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    disabled={isReadonly}
-                    checked={!!account.anonymous_customer}
-                    onChange={(e) =>
-                      updateField("anonymous_customer", e.target.checked)
-                    }
-                    className="rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <span>Anonymous Customer</span>
-                </label>
-              )}
-
-              {account.is_supplier && (
-                <label className="flex items-center gap-2 text-sm text-black dark:text-slate-400 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    disabled={isReadonly}
-                    checked={!!account.anonymous_supplier}
-                    onChange={(e) =>
-                      updateField("anonymous_supplier", e.target.checked)
-                    }
-                    className="rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <span>Anonymous Supplier</span>
-                </label>
               )}
             </div>
           </div>

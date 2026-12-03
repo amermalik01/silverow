@@ -262,7 +262,7 @@ export class EmployeeService {
         INSERT INTO employees (
           company_id, employee_code, first_name, middle_name, last_name, display_name, job_title,
           department_id, department_ids, designation_id, designation_ids, manager_id,
-          employment_type_id, job_status, start_date, hours_per_week, status,
+          employment_type_id, job_status, hire_date, hours_per_week, status,
           email, phone, mobile, work_telephone, home_telephone, personal_email, work_email, skype, linkedin,
           date_of_birth, gender, national_insurance_no, marital_status, number_of_children, ethnic_origin,
           passport_id_no, driving_licence_no, driving_licence_points,
@@ -285,7 +285,7 @@ export class EmployeeService {
           $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53,
           $54, $55, $56, $57, $58, $59, $60, $61, $62, $63, $64, $65, $66, $67, $68, $69, $70, $71,
           $72, $73, $74, $75, $76, $77, $78, $79, $80, $81, $82, $83, $84, $85, $86, $87, $88, $89,
-          $90, $91, $92, $93, $94, $95, $96, $97, $98, $99, $100, $101, $102
+          $90, $91, $92, $93, $94, $95, $96, $97, $98
         )
         RETURNING *
         `,
@@ -304,7 +304,7 @@ export class EmployeeService {
           emp.manager_id || null,
           emp.employment_type_id || null,
           emp.job_status || null,
-          emp.start_date || null,
+          emp.hire_date || null,
           emp.hours_per_week || null,
           emp.status || "active",
           emp.email || null,
@@ -448,7 +448,7 @@ export class EmployeeService {
         SET
           first_name = $1, middle_name = $2, last_name = $3, display_name = $4, job_title = $5,
           department_id = $6, department_ids = $7::jsonb, designation_id = $8, designation_ids = $9::jsonb,
-          manager_id = $10, employment_type_id = $11, job_status = $12, start_date = $13, hours_per_week = $14,
+          manager_id = $10, employment_type_id = $11, job_status = $12, hire_date = $13, hours_per_week = $14,
           status = $15, email = $16, phone = $17, mobile = $18, work_telephone = $19, home_telephone = $20,
           personal_email = $21, work_email = $22, skype = $23, linkedin = $24, date_of_birth = $25, gender = $26,
           national_insurance_no = $27, marital_status = $28, number_of_children = $29, ethnic_origin = $30,
@@ -482,7 +482,7 @@ export class EmployeeService {
           emp.manager_id || null,
           emp.employment_type_id || null,
           emp.job_status || null,
-          emp.start_date || null,
+          emp.hire_date || null,
           emp.hours_per_week || null,
           emp.status || "active",
           emp.email || null,

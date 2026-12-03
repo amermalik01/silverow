@@ -473,13 +473,13 @@ export default function PartyDashboard({ slug, basePath, roleFlag, period, onVie
         { label: "Create Purchase Order", icon: "tabler:plus", href: `/${slug}/purchases/purchase-orders/create` },
         { label: "Create Debit Note", icon: "tabler:file-text", href: `/${slug}/purchases/debit-notes/create` },
         { label: "Purchase Invoices", icon: "tabler:file-invoice", href: `/${slug}/purchases/purchase-invoices` },
-        { label: `Add New ${text.one}`, icon: "tabler:user-plus", href: `/${slug}/${basePath}/new` },
+        // { label: `Add New ${text.one}`, icon: "tabler:user-plus", href: `/${slug}/${basePath}/new` },
       ]
     : [
         { label: "Create Sales Order", icon: "tabler:plus", href: `/${slug}/sales/orders/new` },
         { label: "Create Sales Quote", icon: "tabler:file-text", href: `/${slug}/sales/quotes/create` },
         { label: "Create Sales Return", icon: "tabler:receipt-refund", href: `/${slug}/sales/returns/new` },
-        { label: `Add New ${text.one}`, icon: "tabler:user-plus", href: `/${slug}/${basePath}/new` },
+        // { label: `Add New ${text.one}`, icon: "tabler:user-plus", href: `/${slug}/${basePath}/new` },
       ];
 
   const kpis = data?.kpis;

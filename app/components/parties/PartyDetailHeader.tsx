@@ -15,6 +15,9 @@ type Props = {
   openEntriesCount?: number;
   lcyBalance?: number;
   onOpenActivities?: () => void;
+  /** Opens the party statement. Not wired yet: the card shows "Coming soon". */
+  onOpenStatement?: () => void;
+  statementActive?: boolean;
   onOpenFinance?: () => void;
   onPartyUpdated?: (updatedAccount: Partial<Party>) => void;
 
@@ -47,6 +50,8 @@ export default function PartyDetailHeader({
   openEntriesCount = 0,
   lcyBalance = 0,
   onOpenActivities,
+  onOpenStatement,
+  statementActive = false,
   onOpenFinance,
   onPartyUpdated,
   canEdit = false,
@@ -272,12 +277,18 @@ export default function PartyDetailHeader({
               )}
 
               {codeLabel && (
+                <span className="text-xs font-semibold text-slate-500">
+                  {codeValue || (isNew ? "Auto" : "")}
+                </span>
+              )}
+
+              {/* {codeLabel && (
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
                     {codeLabel} {codeValue || (isNew ? "Auto" : "")}
                   </span>
                 </div>
-              )}
+              )} */}
             </div>
 
             {/* Status */}
@@ -368,7 +379,67 @@ export default function PartyDetailHeader({
                 />
               </button>
             )}
-            
+
+            {/* Statement link — same card style as Activity. Shows a
+                "Coming soon" state until a statement view is wired in. */}
+            {!isNew && (
+              <button
+                type="button"
+                onClick={onOpenStatement}
+                disabled={!onOpenStatement}
+                aria-pressed={statementActive}
+                title={onOpenStatement ? "Open statement" : "Statements are coming soon"}
+                className={`group relative inline-flex shrink-0 items-center gap-2.5 overflow-hidden rounded-xl border py-1.5 pl-1.5 pr-3 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:cursor-not-allowed ${
+                  onOpenStatement ? "hover:-translate-y-0.5 hover:shadow-md" : ""
+                } ${
+                  statementActive
+                    ? "border-sky-600 bg-gradient-to-br from-sky-600 to-sky-800 text-white shadow-md"
+                    : "border-sky-200 bg-gradient-to-br from-sky-50 to-indigo-50 text-sky-900 dark:border-sky-900/60 dark:from-sky-950/40 dark:to-indigo-950/30 dark:text-sky-100"
+                }`}
+              >
+                <span
+                  className={`pointer-events-none absolute -right-4 -top-4 h-12 w-12 rounded-full transition-colors ${
+                    statementActive
+                      ? "bg-white/10"
+                      : "bg-sky-400/10 group-hover:bg-sky-400/20"
+                  }`}
+                />
+                <span
+                  className={`relative flex h-8 w-8 items-center justify-center rounded-lg shadow-sm ${
+                    statementActive
+                      ? "bg-white/20 text-white"
+                      : "bg-white text-sky-700 dark:bg-sky-900/50 dark:text-sky-300"
+                  }`}
+                >
+                  <Icon icon="tabler:file-invoice" className="h-4.5 w-4.5" />
+                </span>
+                <span className="relative leading-tight">
+                  <span className="block text-sm font-semibold">Statement</span>
+                  <span
+                    className={`block text-[10px] ${
+                      statementActive
+                        ? "text-sky-100"
+                        : "text-sky-700/80 dark:text-sky-300/80"
+                    }`}
+                  >
+                    {onOpenStatement ? "Account statement" : "Coming soon"}
+                  </span>
+                </span>
+                {onOpenStatement ? (
+                  <Icon
+                    icon="lucide:arrow-up-right"
+                    className={`relative h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${
+                      statementActive ? "text-white" : "text-sky-600"
+                    }`}
+                  />
+                ) : (
+                  <span className="relative rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-sky-700 dark:bg-sky-900/60 dark:text-sky-300">
+                    Soon
+                  </span>
+                )}
+              </button>
+            )}
+
             {!isNew && !isEditing && party.is_crm_lead && !party.is_customer && (
               <Button
                 type="button"

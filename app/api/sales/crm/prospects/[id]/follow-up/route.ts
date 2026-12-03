@@ -28,6 +28,11 @@ const FollowUpSchema = z.object({
     .max(2000, "Notes can be at most 2000 characters.")
     .nullable()
     .optional(),
+  /* Employee the follow-up is assigned to; empty = unassigned. */
+  assigned_to: z.preprocess(
+    (value) => (value === "" || value === undefined ? null : value),
+    z.string().uuid("Invalid employee selected.").nullable(),
+  ),
 });
 
 export async function GET(_request: NextRequest, context: RouteContext) {
