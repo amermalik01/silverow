@@ -1,12 +1,10 @@
 // app/components/layout/shared/breadcrumb/BreadcrumbComp.tsx
-// app/components/layout/shared/breadcrumb/BreadcrumbComp.tsx
 
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, usePathname } from "next/navigation";
 import { ChevronRight, Home } from "lucide-react";
-import CardBox from "@/app/components/shared/CardBox";
 
 export interface BreadcrumbItem {
   label: string;
@@ -18,28 +16,68 @@ interface BreadcrumbsProps {
   items: BreadcrumbItem[];
 }
 
+/* Top-level sidebar sections. The section is added automatically after
+   "Home" (taken from the URL) so every page shows its full hierarchy,
+   e.g. Home > Purchases > Purchase Orders > PO-0001. */
+const SECTION_LABELS: Record<string, string> = {
+  sales: "Sales",
+  purchases: "Purchases",
+  finance: "Finance",
+  inventory: "Inventory",
+  hr: "HR",
+  reports: "Reports",
+  setup: "Setup",
+  energy: "Energy",
+  crm: "CRM",
+};
+
+/**
+ * Full-width breadcrumb bar shown at the top of every module page.
+ * Colours follow the sidebar (deep emerald) so the bar reads as part of
+ * the navigation rather than page content.
+ */
 export default function Breadcrumbs({ items }: BreadcrumbsProps) {
   const params = useParams<{ slug: string }>();
+  const pathname = usePathname() ?? "";
   const slug = params.slug;
 
+  const sectionKey = pathname.split("/").filter(Boolean)[1]?.toLowerCase();
+  const sectionLabel = sectionKey ? SECTION_LABELS[sectionKey] : undefined;
+
+  const firstLabel = items[0]?.label?.trim().toLowerCase();
+  const trail: BreadcrumbItem[] =
+    sectionLabel && firstLabel !== sectionLabel.toLowerCase()
+      ? [{ label: sectionLabel }, ...items]
+      : items;
+
   return (
-    <CardBox
+    <div
       className="
-        mb-4
-        py-2
-        px-3
-        bg-[#103701]
-        overflow-hidden
-        rounded-md
-        border
-        border-[#1a4f03]
-        shadow-none
         relative
+        mb-4
+        w-full
+        overflow-hidden
+        rounded-xl
+        border
+        border-emerald-950/40
+        bg-gradient-to-r
+        from-[#0a3d22]
+        via-[#0f5130]
+        to-[#14663c]
+        px-3
+        py-2
+        shadow-sm
       "
     >
+      {/* soft highlight, echoing the sidebar's active item */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute -right-10 -top-12 h-32 w-56 rounded-full bg-emerald-400/10 blur-2xl"
+      />
+
       <nav
         aria-label="Breadcrumb"
-        className="flex items-center text-xs text-slate-300"
+        className="relative flex flex-wrap items-center gap-y-1 text-xs text-emerald-100/80"
       >
         {/* Home */}
         <Link
@@ -47,66 +85,75 @@ export default function Breadcrumbs({ items }: BreadcrumbsProps) {
           className="
             flex
             items-center
-            gap-1
+            gap-1.5
+            rounded-md
             px-2
             py-1
-            rounded-md
-            transition-all
+            font-medium
+            transition-colors
             duration-150
-            hover:bg-slate-800/60
+            hover:bg-white/10
             hover:text-white
           "
         >
-          <Home className="h-3.5 w-3.5 text-slate-400" />
+          <Home className="h-3.5 w-3.5 text-emerald-300" />
           Home
         </Link>
 
-        {items.map((item, index) => {
-          const isLast = index === items.length - 1;
+        {trail.map((item, index) => {
+          const isLast = index === trail.length - 1;
 
           return (
-            <div key={`${item.label}-${index}`} className="flex items-center">
+            <div key={`${item.label}-${index}`} className="flex min-w-0 items-center">
               {/* Separator */}
-              <ChevronRight className="h-3.5 w-3.5 mx-1 text-slate-500 shrink-0" />
+              <ChevronRight className="mx-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400/60" />
 
-              {/* Intermediate breadcrumb */}
               {item.href && !isLast ? (
+                /* Intermediate breadcrumb (link) */
                 <Link
                   href={item.href}
                   className="
-                    flex
-                    items-center
+                    max-w-[220px]
+                    truncate
+                    rounded-md
                     px-2
                     py-1
-                    rounded-md
-                    transition-all
+                    font-medium
+                    text-emerald-50
+                    transition-colors
                     duration-150
-                    text-white
-                    hover:bg-slate-800/60
+                    hover:bg-white/10
                     hover:text-white
                   "
                 >
                   {item.label}
                 </Link>
-              ) : (
-                /* Current / Active breadcrumb */
+              ) : isLast ? (
+                /* Current page */
                 item.label && (
                   <span
-                    className={
-                      isLast
-                        ? `
-                          bg-slate-900/50
-                          text-white
-                          border
-                          border-emerald-500/20
-                          px-2.5
-                          py-0.5
-                          rounded-md
-                          font-semibold
-                        `
-                        : "px-2 py-1"
-                    }
+                    aria-current="page"
+                    className="
+                      max-w-[280px]
+                      truncate
+                      rounded-md
+                      bg-emerald-500
+                      px-2.5
+                      py-1
+                      font-semibold
+                      text-white
+                      shadow-sm
+                      ring-1
+                      ring-white/20
+                    "
                   >
+                    {item.label}
+                  </span>
+                )
+              ) : (
+                /* Intermediate breadcrumb (no link) */
+                item.label && (
+                  <span className="max-w-[220px] truncate px-2 py-1 font-medium text-emerald-100/80">
                     {item.label}
                   </span>
                 )
@@ -115,7 +162,7 @@ export default function Breadcrumbs({ items }: BreadcrumbsProps) {
           );
         })}
       </nav>
-    </CardBox>
+    </div>
   );
 }
 

@@ -119,20 +119,20 @@ export default function PartyList({
 
   return (
     <div className="space-y-5">
+      <Breadcrumbs
+        items={
+          isList
+            ? [
+                { label: title, href: pathname },
+                { label: "List" },
+              ]
+            : [{ label: title }]
+        }
+      />
       {/* Header */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <Breadcrumbs
-            items={
-              isList
-                ? [
-                    { label: title, href: pathname },
-                    { label: "List" },
-                  ]
-                : [{ label: title }]
-            }
-          />
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
             {isList ? `${title} List` : `${title} Dashboard`}
           </h1>
         </div>

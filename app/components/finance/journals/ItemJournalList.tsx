@@ -94,6 +94,7 @@ export default function ItemJournalList({
 
   return (
     <div className="space-y-5">
+      <Breadcrumbs items={[{ label: `${title}`, href: listPath }]} />
       {/* Header */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex items-center gap-3.5">
@@ -101,8 +102,7 @@ export default function ItemJournalList({
             <Icon icon="tabler:packages" className="h-6 w-6" />
           </div>
           <div>
-            <Breadcrumbs items={[{ label: `${title}`, href: listPath }]} />
-            <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
               {title}
             </h1>
           </div>

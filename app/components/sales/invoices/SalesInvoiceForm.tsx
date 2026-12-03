@@ -374,6 +374,15 @@ export const SalesInvoiceForm: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
+      <Breadcrumbs
+        items={[
+          {
+            label: "Sales Invoices",
+            href: `/${slug}/sales/invoices`,
+          },
+          { label: docNo || "New" },
+        ]}
+      />
       {/* Header */}
       <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div className="flex items-center gap-3.5">
@@ -381,16 +390,7 @@ export const SalesInvoiceForm: React.FC<Props> = ({
             <Icon icon="tabler:file-invoice" className="h-6 w-6" />
           </div>
           <div className="min-w-0">
-            <Breadcrumbs
-              items={[
-                {
-                  label: "Sales Invoices",
-                  href: `/${slug}/sales/invoices`,
-                },
-                { label: docNo || "New" },
-              ]}
-            />
-            <div className="mt-1 flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
                 Sales Invoice
               </h1>

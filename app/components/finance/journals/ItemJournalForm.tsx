@@ -116,6 +116,12 @@ export default function ItemJournalForm(props: ItemJournalFormProps) {
 
   return (
     <div className="space-y-5">
+      <Breadcrumbs
+        items={[
+          { label: "Item Journals", href: redirectPath },
+          { label: metadata.entry_no || "New" },
+        ]}
+      />
       {/* Header */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex items-center gap-3.5">
@@ -123,13 +129,7 @@ export default function ItemJournalForm(props: ItemJournalFormProps) {
             <Icon icon="tabler:packages" className="h-6 w-6" />
           </div>
           <div>
-            <Breadcrumbs
-              items={[
-                { label: "Item Journals", href: redirectPath },
-                { label: metadata.entry_no || "New" },
-              ]}
-            />
-            <div className="mt-1 flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
                 Item Journal
               </h1>
