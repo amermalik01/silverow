@@ -641,6 +641,55 @@ export default function FinanceTab({
               </>
             )}
           </div>
+
+          {/* E-Statement recipients (optional) — shown when E-Statement is on */}
+          {isCustomer && !!account.e_statement && (
+            <div className="mt-4 space-y-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                <Icon icon="tabler:mail-forward" className="h-4 w-4" />
+                Statement recipients
+                <span className="font-normal text-slate-500 dark:text-slate-400">
+                  (optional)
+                </span>
+              </div>
+
+              {(
+                [
+                  ["e_statement_email_1", "Email 1", "accounts@customer.com"],
+                  ["e_statement_email_2", "Email 2", "finance@customer.com"],
+                ] as const
+              ).map(([field, label, placeholder]) => {
+                const errorKey = `general.${field}`;
+                return (
+                  <div key={field} className="grid grid-cols-3 items-center gap-2">
+                    <label
+                      htmlFor={field}
+                      className="text-sm font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      {label}
+                    </label>
+                    <div className="col-span-2">
+                      <input
+                        id={field}
+                        type="email"
+                        value={account[field] || ""}
+                        onChange={(e) => updateField(field, e.target.value)}
+                        disabled={isReadonly}
+                        placeholder={isReadonly ? "" : placeholder}
+                        maxLength={255}
+                        className={getInputClass(errorKey)}
+                      />
+                      {errors[errorKey] && (
+                        <p className="mt-0.5 text-xs text-red-600">
+                          {errors[errorKey]}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         <section

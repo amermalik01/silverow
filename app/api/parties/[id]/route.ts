@@ -2,6 +2,7 @@
 
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
+import { ensurePartyStatementEmailColumns } from "@/lib/services/parties/party-statement-emails";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 
 import { getServerSession } from "next-auth";
@@ -190,6 +191,7 @@ export async function PUT(req: Request, { params }: Props) {
     //   ? rawBody.priceLists
     //   : [];
 
+    await ensurePartyStatementEmailColumns();
     const client = await pool.connect();
 
     try {
@@ -293,6 +295,8 @@ export async function PUT(req: Request, { params }: Props) {
           bank_name = $66,
           bank_address = $67,
           bank_address_2 = $68,
+          e_statement_email_1 = $71,
+          e_statement_email_2 = $72,
           updated_at = NOW()
         WHERE id = $69 AND company_id = $70
         RETURNING id;
@@ -377,9 +381,13 @@ export async function PUT(req: Request, { params }: Props) {
         toCleanOrNull(validatedAccount.bank_address),
         toCleanOrNull(validatedAccount.bank_address_2),
 
-        // Record & Tenant Keys ($68 - $69)
+        // Record & Tenant Keys ($69 - $70)
         id,
         companyId,
+
+        // E-Statement recipients ($71 - $72)
+        toCleanOrNull(validatedAccount.e_statement_email_1),
+        toCleanOrNull(validatedAccount.e_statement_email_2),
       ];
 
       const partyResult = await client.query(partyUpdateQuery, partyValues);

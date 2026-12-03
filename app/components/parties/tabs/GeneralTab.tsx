@@ -326,98 +326,120 @@ export default function GeneralTab({
 
   return (
     <div className="space-y-4">
-      {/* BOTTOM SUMMARY STRIP */}
-      <section
-        className={`${cardClass} grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 divide-y sm:divide-y-0 lg:divide-x divide-slate-200/80 dark:divide-slate-800`}
-      >
-        <div className="lg:px-3 first:lg:pl-0">
-          <div className="flex items-center gap-1.5  text-sm text-black dark:text-slate-400">
-            <Icon
-              icon="tabler:calendar"
-              className="text-emerald-800 text-3xl"
-            />
-            {account && (
-              <span>
-                {account.is_customer
+      {/* TOP KPI STRIP — same tile style as the Finance tab overview */}
+      <div className="flex flex-col xl:flex-row xl:items-center gap-3">
+        <div className="flex items-center gap-2 text-sm font-semibold text-black dark:text-slate-100 shrink-0 px-1">
+          <Icon icon="tabler:chart-dots" className="text-emerald-800 text-3xl" />
+          <span>Account Overview</span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-3 flex-1">
+          {/* Since */}
+          <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 px-3.5 py-2.5 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
+              <Icon icon="tabler:calendar" className="text-emerald-800 text-3xl" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] text-black dark:text-slate-400 truncate">
+                {account?.is_customer
                   ? "Customer Since"
-                  : account.is_supplier
+                  : account?.is_supplier
                     ? "Supplier Since"
                     : "SRM Since"}
-              </span>
-            )}
+              </p>
+              <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums truncate">
+                {metrics.customerSince}
+              </p>
+            </div>
           </div>
-          <p className="mt-1 text-sm font-bold text-black dark:text-slate-100 tabular-nums">
-            {metrics.customerSince}
-          </p>
-        </div>
 
-        <div className="lg:px-3">
-          <div className="flex items-center gap-1.5  text-sm text-black dark:text-slate-400">
-            <Icon icon="tabler:coins" className="text-emerald-800 text-3xl" />
-            <span>Credit Limit</span>
+          {/* Credit limit */}
+          <div className="rounded-xl border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/20 px-3.5 py-2.5 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-sky-600/15 dark:bg-sky-500/20 flex items-center justify-center shrink-0">
+              <Icon icon="tabler:coins" className="text-emerald-800 text-3xl" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] text-black dark:text-slate-400 truncate">
+                Credit Limit
+              </p>
+              <p className="text-sm font-bold text-black dark:text-slate-100 tabular-nums truncate">
+                {metrics.creditLimitFormatted}
+              </p>
+            </div>
           </div>
-          <p className="mt-1 text-sm font-bold text-black dark:text-slate-100 tabular-nums">
-            {metrics.creditLimitFormatted}
-          </p>
-        </div>
 
-        <div className="lg:px-3">
-          <div className="flex items-center gap-1.5  text-sm text-black dark:text-slate-400">
-            <Icon
-              icon="tabler:shopping-cart"
-              className="text-emerald-800 text-3xl"
-            />
-            <span>Total Orders (This Year)</span>
+          {/* Orders this year */}
+          <div className="rounded-xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/40 dark:bg-teal-950/20 px-3.5 py-2.5 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-teal-600/15 dark:bg-teal-500/20 flex items-center justify-center shrink-0">
+              <Icon icon="tabler:shopping-cart" className="text-emerald-800 text-3xl" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] text-black dark:text-slate-400 truncate">
+                Total Orders (This Year)
+              </p>
+              <p className="text-sm font-bold text-teal-700 dark:text-teal-400 tabular-nums truncate">
+                {metrics.totalOrdersThisYear}
+              </p>
+            </div>
           </div>
-          <p className="mt-1 text-sm font-bold text-black dark:text-slate-100 tabular-nums">
-            {metrics.totalOrdersThisYear}
-          </p>
-        </div>
 
-        <div className="lg:px-3">
-          <div className="flex items-center gap-1.5  text-sm text-black dark:text-slate-400">
-            <Icon icon="tabler:stack-2" className="text-emerald-800 text-3xl" />
-            <span>Total Spend (This Year)</span>
+          {/* Spend this year */}
+          <div className="rounded-xl border border-violet-200/80 dark:border-violet-900/60 bg-violet-50/40 dark:bg-violet-950/20 px-3.5 py-2.5 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-violet-600/15 dark:bg-violet-500/20 flex items-center justify-center shrink-0">
+              <Icon icon="tabler:stack-2" className="text-emerald-800 text-3xl" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] text-black dark:text-slate-400 truncate">
+                Total Spend (This Year)
+              </p>
+              <p className="text-sm font-bold text-violet-700 dark:text-violet-400 tabular-nums truncate">
+                {metrics.totalSpendThisYearFormatted}
+              </p>
+            </div>
           </div>
-          <p className="mt-1 text-sm font-bold text-black dark:text-slate-100 tabular-nums">
-            {metrics.totalSpendThisYearFormatted}
-          </p>
-        </div>
 
-        <div className="lg:px-3">
-          <div className="flex items-center gap-1.5  text-sm text-black dark:text-slate-400">
-            <Icon icon="tabler:clock" className="text-emerald-800 text-3xl" />
-            <span>Last Activity</span>
+          {/* Last activity (opens Activity when there is one) */}
+          <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 px-3.5 py-2.5 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-slate-600/10 dark:bg-slate-500/20 flex items-center justify-center shrink-0">
+              <Icon icon="tabler:clock" className="text-emerald-800 text-3xl" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] text-black dark:text-slate-400 truncate">
+                Last Activity
+              </p>
+              {onOpenActivities && metrics.lastActivityDate !== "—" ? (
+                <button
+                  type="button"
+                  onClick={onOpenActivities}
+                  title="Open the Activity view"
+                  className="block max-w-full truncate text-sm font-bold text-black underline-offset-2 hover:text-emerald-700 hover:underline dark:text-slate-100 tabular-nums"
+                >
+                  {metrics.lastActivityDate}
+                </button>
+              ) : (
+                <p className="text-sm font-bold text-black dark:text-slate-100 tabular-nums truncate">
+                  {metrics.lastActivityDate}
+                </p>
+              )}
+            </div>
           </div>
-          {onOpenActivities && metrics.lastActivityDate !== "—" ? (
-            <button
-              type="button"
-              onClick={onOpenActivities}
-              title="Open the Activities tab"
-              className="mt-1 text-sm font-bold text-black underline-offset-2 hover:text-emerald-700 hover:underline dark:text-slate-100 tabular-nums"
-            >
-              {metrics.lastActivityDate}
-            </button>
-          ) : (
-            <p className="mt-1 text-sm font-bold text-black dark:text-slate-100 tabular-nums">
-              {metrics.lastActivityDate}
-            </p>
-          )}
-        </div>
 
-        <div className="lg:px-3 last:lg:pr-0">
-          <div className="flex items-center gap-1.5  text-sm text-black dark:text-slate-400">
-            <Icon
-              icon="game-icons:cash"
-              className="text-emerald-800 text-3xl"
-            />
-            <span>Open Outstanding</span>
+          {/* Open outstanding */}
+          <div className="rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 px-3.5 py-2.5 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-amber-600/15 dark:bg-amber-500/20 flex items-center justify-center shrink-0">
+              <Icon icon="game-icons:cash" className="text-emerald-800 text-3xl" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] text-black dark:text-slate-400 truncate">
+                Open Outstanding
+              </p>
+              <p className="text-sm font-bold text-amber-700 dark:text-amber-400 tabular-nums truncate">
+                {metrics.openOutstandingFormatted}
+              </p>
+            </div>
           </div>
-          <p className="mt-1 text-sm font-bold text-black dark:text-slate-100 tabular-nums">
-            {metrics.openOutstandingFormatted}
-          </p>
         </div>
-      </section>
+      </div>
 
       {/* Business Name is edited in the record header (PartyDetailHeader) */}
 
@@ -556,6 +578,12 @@ export default function GeneralTab({
                   className="text-emerald-800 text-3xl"
                 />
                 Address
+              </span>
+
+              <span
+                className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors bg-emerald-700 text-white dark:bg-emerald-600`}
+              >
+                Primary
               </span>
             </div>
 
@@ -726,6 +754,73 @@ export default function GeneralTab({
 
         {/* 3. Assigned Salesperson / Person Card */}
         <div className="lg:col-span-4 flex flex-col gap-3">
+          {/* Location Type Pills + Optional Anonymous Flag */}
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
+            {/* pt-3 border-t border-slate-100 dark:border-slate-800/80  */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="flex items-center gap-1.5 text-sm text-black dark:text-slate-400 mr-1">
+                <Icon
+                  icon="tabler:user-pin"
+                  className="text-emerald-800 text-3xl"
+                />
+                Location Type
+              </span>
+
+              <button
+                type="button"
+                disabled={isReadonly}
+                onClick={() =>
+                  updatePrimaryAddress("is_billing", !primaryAddress.is_billing)
+                }
+                className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
+                  primaryAddress.is_billing
+                    ? "bg-emerald-700 text-white dark:bg-emerald-600"
+                    : "bg-slate-100 dark:bg-slate-800 text-black dark:text-slate-300"
+                } ${isReadonly ? "cursor-default" : "cursor-pointer"}`}
+              >
+                Billing
+              </button>
+
+              <button
+                type="button"
+                disabled={isReadonly}
+                onClick={() =>
+                  updatePrimaryAddress(
+                    "is_shipping",
+                    !primaryAddress.is_shipping,
+                  )
+                }
+                className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
+                  primaryAddress.is_shipping
+                    ? "bg-emerald-700 text-white dark:bg-emerald-600"
+                    : "bg-slate-100 dark:bg-slate-800 text-black dark:text-slate-300"
+                } ${isReadonly ? "cursor-default" : "cursor-pointer"}`}
+              >
+                Shipping
+              </button>
+
+              {account.is_supplier && (
+                <button
+                  type="button"
+                  disabled={isReadonly}
+                  onClick={() =>
+                    updatePrimaryAddress(
+                      "is_collection",
+                      !primaryAddress.is_collection,
+                    )
+                  }
+                  className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
+                    primaryAddress.is_collection
+                      ? "bg-emerald-700 text-white dark:bg-emerald-600"
+                      : "bg-slate-100 dark:bg-slate-800 text-black dark:text-slate-300"
+                  } ${isReadonly ? "cursor-default" : "cursor-pointer"}`}
+                >
+                  Collection
+                </button>
+              )}
+            </div>
+          </div>
+
           <section
             className={`${cardClass} flex-1 flex items-center justify-between gap-3`}
           >
@@ -790,102 +885,6 @@ export default function GeneralTab({
               </div>
             </div>
           </section>
-
-          {/* Location Type Pills + Optional Anonymous Flag */}
-          <div className="mt-3.5 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="flex items-center gap-1.5 text-sm text-black dark:text-slate-400 mr-1">
-                <Icon
-                  icon="tabler:user-pin"
-                  className="text-emerald-800 text-3xl"
-                />
-                Location Type
-              </span>
-
-              <button
-                type="button"
-                disabled={isReadonly}
-                onClick={() =>
-                  updatePrimaryAddress("is_billing", !primaryAddress.is_billing)
-                }
-                className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
-                  primaryAddress.is_billing
-                    ? "bg-emerald-700 text-white dark:bg-emerald-600"
-                    : "bg-slate-100 dark:bg-slate-800 text-black dark:text-slate-300"
-                } ${isReadonly ? "cursor-default" : "cursor-pointer"}`}
-              >
-                Billing
-              </button>
-
-              <button
-                type="button"
-                disabled={isReadonly}
-                onClick={() =>
-                  updatePrimaryAddress(
-                    "is_shipping",
-                    !primaryAddress.is_shipping,
-                  )
-                }
-                className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
-                  primaryAddress.is_shipping
-                    ? "bg-emerald-700 text-white dark:bg-emerald-600"
-                    : "bg-slate-100 dark:bg-slate-800 text-black dark:text-slate-300"
-                } ${isReadonly ? "cursor-default" : "cursor-pointer"}`}
-              >
-                Shipping
-              </button>
-
-              {account.is_supplier && (
-                <button
-                  type="button"
-                  disabled={isReadonly}
-                  onClick={() =>
-                    updatePrimaryAddress(
-                      "is_collection",
-                      !primaryAddress.is_collection,
-                    )
-                  }
-                  className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
-                    primaryAddress.is_collection
-                      ? "bg-emerald-700 text-white dark:bg-emerald-600"
-                      : "bg-slate-100 dark:bg-slate-800 text-black dark:text-slate-300"
-                  } ${isReadonly ? "cursor-default" : "cursor-pointer"}`}
-                >
-                  Collection
-                </button>
-              )}
-            </div>
-
-            {account.is_customer && (
-              <label className="flex items-center gap-2 text-sm text-black dark:text-slate-400 cursor-pointer">
-                <input
-                  type="checkbox"
-                  disabled={isReadonly}
-                  checked={!!account.anonymous_customer}
-                  onChange={(e) =>
-                    updateField("anonymous_customer", e.target.checked)
-                  }
-                  className="rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500"
-                />
-                <span>Anonymous Customer</span>
-              </label>
-            )}
-
-            {account.is_supplier && (
-              <label className="flex items-center gap-2 text-sm text-black dark:text-slate-400 cursor-pointer">
-                <input
-                  type="checkbox"
-                  disabled={isReadonly}
-                  checked={!!account.anonymous_supplier}
-                  onChange={(e) =>
-                    updateField("anonymous_supplier", e.target.checked)
-                  }
-                  className="rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500"
-                />
-                <span>Anonymous Supplier</span>
-              </label>
-            )}
-          </div>
         </div>
       </div>
 
@@ -902,13 +901,19 @@ export default function GeneralTab({
                   icon="tabler:users"
                   className="text-emerald-800 text-3xl"
                 />
-                Contacts
+                Contact
+              </span>
+
+              <span
+                className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors bg-emerald-700 text-white dark:bg-emerald-600`}
+              >
+                Primary
               </span>
             </div>
 
             {/* Primary / Secondary Switcher */}
             <div className="flex items-center gap-2 mb-4">
-              <button
+              {/* <button
                 type="button"
                 onClick={() => setActiveContactTab("primary")}
                 className={`px-3 py-1 rounded-full text-sm font-semibold transition-colors ${
@@ -918,9 +923,9 @@ export default function GeneralTab({
                 }`}
               >
                 Primary Contact
-              </button>
+              </button> */}
 
-              <button
+              {/* <button
                 type="button"
                 onClick={() => {
                   setActiveContactTab("secondary");
@@ -933,7 +938,7 @@ export default function GeneralTab({
                 }`}
               >
                 Secondary Contacts ({secondaryContacts.length})
-              </button>
+              </button> */}
             </div>
 
             {activeContactTab === "secondary" &&
@@ -1081,6 +1086,36 @@ export default function GeneralTab({
                 />
                 Business Profile
               </span>
+
+              {account.is_customer && (
+                <label className="flex items-center gap-2 text-sm text-black dark:text-slate-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={isReadonly}
+                    checked={!!account.anonymous_customer}
+                    onChange={(e) =>
+                      updateField("anonymous_customer", e.target.checked)
+                    }
+                    className="rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>Anonymous Customer</span>
+                </label>
+              )}
+
+              {account.is_supplier && (
+                <label className="flex items-center gap-2 text-sm text-black dark:text-slate-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={isReadonly}
+                    checked={!!account.anonymous_supplier}
+                    onChange={(e) =>
+                      updateField("anonymous_supplier", e.target.checked)
+                    }
+                    className="rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>Anonymous Supplier</span>
+                </label>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
