@@ -86,6 +86,9 @@ type Props = {
   onImportExport?: (mode: "import" | "export") => void;
 };
 
+/** A party can have at most this many price lists. */
+const MAX_PRICE_LISTS = 3;
+
 function parseStoredDate(value?: string): Date | undefined {
   if (!value) return undefined;
   const parsed = parseISO(value);
@@ -188,6 +191,7 @@ export default function PriceListTab({
   const endDate = parseStoredDate(activeList?.end_date);
 
   const addPriceList = () => {
+    if (priceLists.length >= MAX_PRICE_LISTS) return;
     onRequestEdit?.();
     const today = new Date();
     const newList: PriceListDraft = {
@@ -332,7 +336,7 @@ export default function PriceListTab({
         max_order_qty: 100,
         has_volume_discount: false,
         volume_discounts: [],
-        is_override_enabled: false,
+        is_override_enabled: true,
         is_active: true,
       };
     });
@@ -508,8 +512,8 @@ export default function PriceListTab({
     const matched = activeList.items
       .map((item, originalIndex) => ({ item, originalIndex }))
       .filter(({ item }) => {
+        /* Special price is always on; "overridden" = differs from standard. */
         const hasOverride =
-          Boolean(item.is_override_enabled) ||
           Number(item.offered_price) !== Number(item.standard_price);
         if (overrideFilter === "overridden" && !hasOverride) return false;
         if (overrideFilter === "standard" && hasOverride) return false;
@@ -580,38 +584,30 @@ export default function PriceListTab({
     <div className="space-y-4">
       {/* Top Price List Selector Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800 pb-2.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
-          {priceLists.map((list, idx) => (
-            <button
-              key={list.id || idx}
-              type="button"
-              onClick={() => {
-                setSelectedListIdx(idx);
-                setActiveItemIdx(null);
-              }}
-              title={list.status === 0 ? "Disabled price list" : undefined}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-                selectedListIdx === idx
-                  ? list.status === 0
-                    ? "bg-slate-500 text-white dark:bg-slate-600"
-                    : "bg-emerald-700 text-white dark:bg-emerald-600"
-                  : list.status === 0
-                    ? "text-slate-400 line-through hover:bg-slate-100 dark:hover:bg-slate-800/70"
-                    : "text-black hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/70"
-              }`}
-            >
-              {list.status === 0 && (
-                <Icon icon="tabler:circle-off" className="h-3.5 w-3.5" />
-              )}
-              {list.name || `Price List ${idx + 1}`}
-            </button>
-          ))}
-        </div>
+        {/* Lists are switched with the "Assigned Price List" dropdown below */}
+        <p className="text-sm text-slate-600 dark:text-slate-400">
+          Price lists{" "}
+          <span
+            className={`ml-1 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+              priceLists.length >= MAX_PRICE_LISTS
+                ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400"
+            }`}
+          >
+            {priceLists.length}/{MAX_PRICE_LISTS}
+          </span>
+        </p>
 
         <Button
           type="button"
           onClick={addPriceList}
           variant="add_line"
+          disabled={priceLists.length >= MAX_PRICE_LISTS}
+          title={
+            priceLists.length >= MAX_PRICE_LISTS
+              ? `A party can have up to ${MAX_PRICE_LISTS} price lists. Delete one to add another.`
+              : "Add a price list"
+          }
           className="rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold px-3 py-1.5 inline-flex items-center gap-1.5"
         >
           <Icon icon="tabler:plus" className="text-emerald-800 text-xl" />
@@ -708,6 +704,7 @@ export default function PriceListTab({
                     {priceLists.map((list, idx) => (
                       <option key={list.id || idx} value={idx}>
                         {list.name || `Price List ${idx + 1}`}
+                        {list.status === 0 ? " (Disabled)" : ""}
                       </option>
                     ))}
                   </select>
@@ -1118,7 +1115,7 @@ export default function PriceListTab({
                     <th className="py-2.5 px-3 text-center">Discount</th>
                     <th className="py-2.5 px-3 text-right">Customer Price</th>
                     <th className="py-2.5 px-3 bg-emerald-50/40 dark:bg-emerald-950/20">
-                      Special Price (Override)
+                      Special Price
                     </th>
                     <th className="py-2.5 px-3">Status</th>
                     <th className="py-2.5 px-4 text-right">Actions</th>
@@ -1140,9 +1137,6 @@ export default function PriceListTab({
                     filteredItems.map(({ item, originalIndex: itemIdx }) => {
                       const rowKey = String(item.id ?? itemIdx);
                       const discountPct = getEffectiveDiscountPct(item);
-                      const isOverrideActive = Boolean(
-                        item.is_override_enabled,
-                      );
 
                       return (
                         <tr
@@ -1207,7 +1201,7 @@ export default function PriceListTab({
                             {formatMoney(item.offered_price)}
                           </td>
 
-                          {/* Special Price (Override) + Switch */}
+                          {/* Special Price (always editable) */}
                           <td
                             className="py-3 px-3 bg-emerald-50/25 dark:bg-emerald-950/10 whitespace-nowrap"
                             onClick={(e) => e.stopPropagation()}
@@ -1223,37 +1217,6 @@ export default function PriceListTab({
                                 disabled={isReadonly}
                                 className="w-24 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg px-2 py-1 font-semibold text-sm text-right tabular-nums"
                               />
-
-                              <button
-                                type="button"
-                                role="switch"
-                                aria-checked={isOverrideActive}
-                                disabled={isReadonly}
-                                onClick={() =>
-                                  updateItemRow(
-                                    itemIdx,
-                                    "is_override_enabled",
-                                    !isOverrideActive,
-                                  )
-                                }
-                                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
-                                  isOverrideActive
-                                    ? "bg-emerald-600 border-emerald-600"
-                                    : "bg-slate-200 dark:bg-slate-800 border-slate-300 dark:border-slate-700"
-                                } ${
-                                  isReadonly
-                                    ? "opacity-60 cursor-not-allowed"
-                                    : "cursor-pointer"
-                                }`}
-                              >
-                                <span
-                                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-2xs transition-transform ${
-                                    isOverrideActive
-                                      ? "translate-x-4.5"
-                                      : "translate-x-0.5"
-                                  }`}
-                                />
-                              </button>
                             </div>
                           </td>
 
@@ -1288,8 +1251,8 @@ export default function PriceListTab({
                               >
                                 {item.has_volume_discount &&
                                 item.volume_discounts.length > 0
-                                  ? `${item.volume_discounts.length} Tiers`
-                                  : "Tiers"}
+                                  ? `${item.volume_discounts.length} Tiers Price`
+                                  : "Tiers Price"}
                               </button>
 
                               {item.id && (
@@ -1416,7 +1379,7 @@ export default function PriceListTab({
                                     e.target.value,
                                   )
                                 }
-                                className="border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg px-2 py-1 text-sm"
+                                className="border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-lg px-2 pr-8 py-1 text-sm"
                               >
                                 <option value="PERCENTAGE">
                                   Percentage (%)

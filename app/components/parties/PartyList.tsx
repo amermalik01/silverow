@@ -126,7 +126,7 @@ export default function PartyList({
         items={
           isList
             ? [{ label: title, href: pathname }, { label: "List" }]
-            : [{ label: title }]
+            : [{ label: title }, { label: "Dashboard" }]
         }
       />
       {/* Header */}

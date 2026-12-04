@@ -132,7 +132,7 @@ const CompanySidebar = ({
         return (
           <div
             key={item.heading}
-            className="mt-5 mb-1.5 px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400"
+            className="mt-4 mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-100/50"
           >
             {item.heading}
           </div>
@@ -144,8 +144,40 @@ const CompanySidebar = ({
       const hasChildren = Boolean(item.children?.length);
       const isOpen = item.id != null && openMenus.includes(item.id);
 
-      const rowClassName = ` relative flex w-full items-center rounded-md transition-all duration-150 group ${collapsed ? "justify-center px-0 py-2.5" : "gap-2.5 px-2 py-2"}
-          ${isSelected ? "bg-emerald-600 font-semibold text-white" : isActive ? "bg-slate-800/40 text-white" : "text-slate-300"} hover:bg-slate-800/60 hover:text-white `;
+      /* Row styles (screenshot design):
+         - top level: icon + bold label, soft pill when its group is open
+         - nested: no icon, lighter text, tree guide line on the left,
+           selected item = green pill with a mint accent bar */
+      let rowState: string;
+      if (collapsed) {
+        rowState = isSelected
+          ? "bg-emerald-600 text-white"
+          : isActive
+            ? "bg-white/10 text-white"
+            : "text-emerald-50/85 hover:bg-white/10 hover:text-white";
+      } else if (isSelected) {
+        rowState =
+          "bg-[#1f5a3d] font-bold text-white shadow-[0_1px_0_rgba(255,255,255,0.06)_inset]";
+      } else if (level === 0 && (isActive || isOpen)) {
+        rowState = "bg-white/[0.06] font-semibold text-white";
+      } else if (isActive) {
+        rowState = "font-semibold text-white hover:bg-white/[0.06]";
+      } else {
+        rowState =
+          level === 0
+            ? "font-semibold text-emerald-50/85 hover:bg-white/[0.06] hover:text-white"
+            : "text-emerald-50/75 hover:bg-white/[0.06] hover:text-white";
+      }
+
+      const rowSize = collapsed
+        ? "justify-center px-0 py-2.5"
+        : level === 0
+          ? "gap-3 px-3 py-2.5 text-[15px]"
+          : level === 1
+            ? "gap-2.5 px-3 py-2 text-[14.5px] tracking-[0.01em]"
+            : "gap-2.5 px-3 py-1.5 text-[13.5px] tracking-[0.01em]";
+
+      const rowClassName = `relative flex w-full items-center rounded-lg transition-all duration-150 group ${rowSize} ${rowState}`;
 
       // const iconName = item.icon || "solar:widget-2-linear"; bg-slate-900/50 font-semibold text-emerald-400
       /* const icon =
@@ -183,21 +215,24 @@ const CompanySidebar = ({
           : "");
           // solar:record-circle-linear
 
-      const icon = (
+      /* Icons only on top-level rows (and always when collapsed). */
+      const showIcon = Boolean(iconName) && (collapsed || level === 0);
+      const icon = showIcon ? (
         <Icon
           icon={iconName}
-          width={level === 0 ? 18 : 16}
-          height={level === 0 ? 18 : 16}
-          // width={18}
-          // height={18}
-          className={` shrink-0 ${isSelected ? "text-white" : "text-white group-hover:text-white-200"}`}
-          // className={` shrink-0 ${isSelected ? "text-emerald-400" : "text-white group-hover:text-white-200"}`}
+          width={20}
+          height={20}
+          className={`shrink-0 transition-colors ${
+            isSelected || isActive || isOpen
+              ? "text-white"
+              : "text-emerald-50/80 group-hover:text-white"
+          }`}
         />
-      );
+      ) : null;
 
       const label = (
         <span
-          className={` min-w-0 flex-1 truncate text-left text-md transition-all duration-150 ${collapsed ? "hidden" : "block"}`}
+          className={`min-w-0 flex-1 truncate text-left transition-all duration-150 ${collapsed ? "hidden" : "block"}`}
         >
           {item.title || item.name}
         </span>
@@ -205,16 +240,22 @@ const CompanySidebar = ({
 
       const arrow = hasChildren && !collapsed && (
         <Icon
-          icon={
-            isOpen ? "solar:alt-arrow-up-linear" : "solar:alt-arrow-down-linear"
-          }
-          width={14}
-          className="shrink-0 text-slate-400"
+          icon="tabler:chevron-down"
+          width={16}
+          className={`shrink-0 transition-transform duration-200 ${
+            isOpen ? "rotate-180 text-white" : "text-emerald-50/60"
+          }`}
         />
+      );
+
+      /* Mint accent bar on the selected item */
+      const accent = isSelected && !collapsed && (
+        <span className="pointer-events-none absolute left-0 top-1/2 h-[55%] w-[3px] -translate-y-1/2 rounded-full bg-emerald-300 shadow-[0_0_8px_rgba(110,231,183,0.6)]" />
       );
 
       const content = (
         <>
+          {accent}
           {icon}
           {label}
           {arrow}
@@ -266,9 +307,6 @@ const CompanySidebar = ({
               href={item.url}
               title={collapsed ? item.title || item.name : undefined}
               className={rowClassName}
-              style={{
-                paddingLeft: collapsed ? undefined : `${level * 12 + 10}px`,
-              }}
             >
               {content}
             </Link>
@@ -282,9 +320,6 @@ const CompanySidebar = ({
                 }
               }}
               className={`${rowClassName} cursor-pointer`}
-              style={{
-                paddingLeft: collapsed ? undefined : `${level * 12 + 10}px`,
-              }}
             >
               {content}
             </button>
@@ -292,9 +327,16 @@ const CompanySidebar = ({
 
           {hasChildren && !collapsed && (
             <div
-              className={` overflow-hidden transition-[max-height,opacity] duration-200 ease-in-out ${isOpen ? "max-h-[1000px] opacity-100" : "pointer-events-none max-h-0 opacity-0"} `}
+              className={`overflow-hidden transition-[max-height,opacity] duration-200 ease-in-out ${isOpen ? "max-h-[1200px] opacity-100" : "pointer-events-none max-h-0 opacity-0"}`}
             >
-              {renderItems(item.children!, level + 1)}
+              {/* Tree guide line under the parent */}
+              <div
+                className={`my-1.5 space-y-1 border-l border-white/15 pl-2.5 ${
+                  level === 0 ? "ml-[21px]" : "ml-6"
+                }`}
+              >
+                {renderItems(item.children!, level + 1)}
+              </div>
             </div>
           )}
         </div>
@@ -387,11 +429,11 @@ const CompanySidebar = ({
       >
         <div
           className={`py-3 transition-all duration-200 ${
-            collapsed ? "px-1.5" : "px-1.5"
+            collapsed ? "px-1.5" : "px-3"
           }`}
         >
           {menuItems.map((section, index) => (
-            <div key={index} className="mb-4 space-y-0.5">
+            <div key={index} className="mb-4 space-y-1">
               {renderItems([
                 ...(section.heading ? [{ heading: section.heading }] : []),
                 ...(section.children || []),
