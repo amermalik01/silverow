@@ -137,7 +137,7 @@ export default function ItemList({ slug }: Props) {
             href={`/${slug}/inventory/items/new`}
             className="flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900"
           >
-            <Icon icon="tabler:plus" className="h-4.5 w-4.5" />
+            <Icon icon="tabler:plus" className="text-base" />
             New Item
           </Link>
         </div>

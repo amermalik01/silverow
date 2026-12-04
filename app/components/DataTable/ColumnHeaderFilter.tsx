@@ -1,12 +1,15 @@
 // app/components/DataTable/ColumnHeaderFilter.tsx
+//
+// Inline filter shown under each column header when "Column Filters" is on.
+// Light inputs that match the table theme. Empty values stay empty (no NaN),
+// so opening the filter row never applies a filter by itself.
 
 "use client";
 
 import React from "react";
+import { format } from "date-fns";
 import { ColumnConfig, FilterValue } from "@/types/table";
 import { DatePicker } from "@/components/ui/date-picker";
-import { format } from "date-fns";
-import NumericTextInput from "@/components/ui/NumericTextInput";
 
 interface Props {
   column: ColumnConfig;
@@ -14,105 +17,91 @@ interface Props {
   onFilterChange: (columnKey: string, filterData: FilterValue[string]) => void;
 }
 
+const inputClass =
+  "h-8 w-full min-w-0 rounded-md border border-emerald-200 bg-white px-2 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-emerald-900 dark:bg-slate-950 dark:text-slate-100";
+
+/** Keep only digits, one dot and a leading minus. */
+function sanitizeNumber(input: string) {
+  let value = input.replace(/[^\d.-]/g, "");
+  value = value.replace(/(?!^)-/g, "");
+  const dot = value.indexOf(".");
+  if (dot !== -1) {
+    value = value.slice(0, dot + 1) + value.slice(dot + 1).replace(/\./g, "");
+  }
+  return value;
+}
+
+const toDate = (value?: string | number) =>
+  value ? new Date(`${value}T00:00:00`) : undefined;
+
 export const ColumnHeaderFilter: React.FC<Props> = ({
   column,
   filters,
   onFilterChange,
 }) => {
-  const currentFilter = filters[column.columnKey] || {
-    type: column.dataType,
-  };
+  const current = filters[column.columnKey] || { type: column.dataType };
 
   /* ---------------------------------------------------------------------- */
-  /* Date                                                                    */
+  /* Date range                                                              */
   /* ---------------------------------------------------------------------- */
-
   if (column.dataType === "date") {
     return (
-      <div className="flex flex-col gap-1 w-full min-w-[130px]">
+      <div className="flex w-full min-w-[120px] flex-col gap-1">
         <DatePicker
-          value={
-            currentFilter.from
-              ? new Date(`${currentFilter.from}T00:00:00`)
-              : undefined
-          }
-          onChange={(date) => {
+          value={toDate(current.from)}
+          onChange={(date) =>
             onFilterChange(column.columnKey, {
-              ...currentFilter,
+              ...current,
               type: "date",
               from: date ? format(date, "yyyy-MM-dd") : "",
-            });
-          }}
-          maxDate={
-            currentFilter.to
-              ? new Date(`${currentFilter.to}T00:00:00`)
-              : undefined
+            })
           }
-          placeholder="Start date"
-          className="border border-emerald-800/80 rounded px-2 py-1 text-[11px] w-full bg-emerald-950/60 text-emerald-100 placeholder-emerald-400/60 outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400"
+          maxDate={toDate(current.to)}
+          placeholder="From"
+          className={inputClass}
         />
-
-        <span className="text-[10px] text-emerald-400/80 text-center font-medium">
-          to
-        </span>
-
         <DatePicker
-          value={
-            currentFilter.to
-              ? new Date(`${currentFilter.to}T00:00:00`)
-              : undefined
-          }
-          onChange={(date) => {
+          value={toDate(current.to)}
+          onChange={(date) =>
             onFilterChange(column.columnKey, {
-              ...currentFilter,
+              ...current,
               type: "date",
               to: date ? format(date, "yyyy-MM-dd") : "",
-            });
-          }}
-          minDate={
-            currentFilter.from
-              ? new Date(`${currentFilter.from}T00:00:00`)
-              : undefined
+            })
           }
-          placeholder="End date"
-          className="border border-emerald-800/80 rounded px-2 py-1 text-[11px] w-full bg-emerald-950/60 text-emerald-100 placeholder-emerald-400/60 outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400"
+          minDate={toDate(current.from)}
+          placeholder="To"
+          className={inputClass}
         />
       </div>
     );
   }
 
   /* ---------------------------------------------------------------------- */
-  /* Number                                                                  */
+  /* Number range                                                            */
   /* ---------------------------------------------------------------------- */
-
   if (column.dataType === "number") {
-    return (
-      <div className="flex flex-col gap-1 w-full min-w-[100px]">
-        <NumericTextInput
-          placeholder="From"
-          value={Number(currentFilter.from) ?? ""}
-          onChange={(value) =>
-            onFilterChange(column.columnKey, {
-              ...currentFilter,
-              type: "number",
-              from: value,
-            })
-          }
-          className="w-full rounded border border-emerald-800/80 bg-emerald-950/60 px-2 py-1 text-[11px] text-emerald-100 placeholder-emerald-400/60 outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400"
-        />
+    const numberInput = (part: "from" | "to", placeholder: string) => (
+      <input
+        type="text"
+        inputMode="decimal"
+        placeholder={placeholder}
+        value={current[part] ?? ""}
+        onChange={(e) =>
+          onFilterChange(column.columnKey, {
+            ...current,
+            type: "number",
+            [part]: sanitizeNumber(e.target.value),
+          })
+        }
+        className={`${inputClass} text-right tabular-nums`}
+      />
+    );
 
-        <NumericTextInput
-          placeholder="To"
-          value={Number(currentFilter.to) ?? ""}
-          onChange={(value) =>
-            onFilterChange(column.columnKey, {
-              ...currentFilter,
-              type: "number",
-              to: value,
-            })
-          }
-          className="w-full rounded border border-emerald-800/80 bg-emerald-950/60 px-2 py-1 text-[11px] text-emerald-100 placeholder-emerald-400/60 outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400"
-        />
+    return (
+      <div className="flex w-full min-w-[90px] flex-col gap-1">
+        {numberInput("from", "Min")}
+        {numberInput("to", "Max")}
       </div>
     );
   }
@@ -120,30 +109,22 @@ export const ColumnHeaderFilter: React.FC<Props> = ({
   /* ---------------------------------------------------------------------- */
   /* Select                                                                  */
   /* ---------------------------------------------------------------------- */
-
   if (column.dataType === "select") {
     return (
       <select
-        value={currentFilter.value ?? ""}
+        value={current.value ?? ""}
         onChange={(e) =>
           onFilterChange(column.columnKey, {
-            ...currentFilter,
+            ...current,
             type: "select",
             value: e.target.value,
           })
         }
-        className="w-full rounded border border-emerald-800/80 bg-emerald-950/60 px-2 py-1 text-xs text-emerald-100 outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400"
+        className={`${inputClass} cursor-pointer`}
       >
-        <option value="" className="bg-emerald-950 text-emerald-100">
-          All
-        </option>
-
+        <option value="">All</option>
         {column.options?.map((option) => (
-          <option
-            key={option.value}
-            value={option.value}
-            className="bg-emerald-950 text-emerald-100"
-          >
+          <option key={option.value} value={option.value}>
             {option.label}
           </option>
         ))}
@@ -154,20 +135,19 @@ export const ColumnHeaderFilter: React.FC<Props> = ({
   /* ---------------------------------------------------------------------- */
   /* Text                                                                    */
   /* ---------------------------------------------------------------------- */
-
   return (
     <input
       type="text"
-      placeholder={`Filter ${column.label}...`}
-      value={currentFilter.value ?? ""}
+      placeholder={`Filter ${column.label.toLowerCase()}…`}
+      value={current.value ?? ""}
       onChange={(e) =>
         onFilterChange(column.columnKey, {
-          ...currentFilter,
+          ...current,
           type: "text",
           value: e.target.value,
         })
       }
-      className="w-full rounded border border-emerald-800/80 bg-emerald-950/60 px-2 py-1 text-xs text-emerald-100 placeholder-emerald-400/60 outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400"
+      className={inputClass}
     />
   );
 };

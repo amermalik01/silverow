@@ -1081,7 +1081,7 @@ export const SalesOrderForm: React.FC<Props> = ({
       {/* Header tabs card */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
         <div className="flex flex-col gap-2 border-b border-slate-200/90 px-4 dark:border-slate-800 lg:flex-row lg:items-center lg:justify-between">
-          <div className="no-scrollbar flex gap-1 overflow-x-auto">
+          <div className="flex gap-1">
             {(["general", "invoicing", "shipping", "margin", "attachments"] as TabType[]).map((tab) => {
               const active = activeTab === tab;
               const meta = TAB_META[tab as keyof typeof TAB_META];

@@ -336,7 +336,7 @@ export default function AttachmentsTab({
   };
 
   /* Few-folder modules: 2 or 4 per row with a little more breathing room */
-  const compactFolders = maxFolders <= 3;
+  const compactFolders = maxFolders <= 4;
 
   const cardClass =
     "rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#11161D] shadow-2xs transition-colors";

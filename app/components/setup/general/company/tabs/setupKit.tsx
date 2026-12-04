@@ -134,7 +134,7 @@ export function ListToolbar({
       </div>
       {onAdd && (
         <button type="button" onClick={onAdd} className={primaryButtonClass}>
-          <Icon icon="tabler:plus" className="h-4 w-4" />
+          <Icon icon="tabler:plus" className="text-base" />
           {addLabel || "Add"}
         </button>
       )}

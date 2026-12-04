@@ -444,7 +444,7 @@ export default function ProspectAddressLocations({
             disabled={isEditing}
             className="flex h-9 items-center gap-1.5 rounded-lg bg-emerald-800 px-3 text-sm font-semibold text-white hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Icon icon="tabler:plus" />
+            <Icon icon="tabler:plus" className="text-base" />
             Add Location
           </button>
           )}

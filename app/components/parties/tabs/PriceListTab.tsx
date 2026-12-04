@@ -610,7 +610,7 @@ export default function PriceListTab({
           }
           className="rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold px-3 py-1.5 inline-flex items-center gap-1.5"
         >
-          <Icon icon="tabler:plus" className="text-emerald-800 text-xl" />
+          <Icon icon="tabler:plus" className="text-base" />
           <span>Add Price List</span>
         </Button>
       </div>
@@ -1059,7 +1059,7 @@ export default function PriceListTab({
                     variant="add_line"
                     className="rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold px-3 py-1.5 inline-flex items-center gap-1.5"
                   >
-                    <Icon icon="tabler:plus" className="w-3.5 h-3.5" />
+                    <Icon icon="tabler:plus" className="text-base" />
                     <span>Add Product</span>
                   </Button>
                 )}

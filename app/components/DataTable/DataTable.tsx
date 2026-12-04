@@ -10,6 +10,7 @@ import React, {
   memo,
   useRef,
 } from "react";
+import { Icon } from "@iconify/react";
 
 import {
   ColumnConfig,
@@ -23,8 +24,14 @@ import { ColumnHeaderFilter } from "./ColumnHeaderFilter";
 import { CustomisationModal } from "./CustomisationModal";
 
 /* -------------------------------------------------------------------------- */
-/* Helpers                                                                    */
+/* Constants & helpers                                                        */
 /* -------------------------------------------------------------------------- */
+
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
+const SELECTION_COL_WIDTH = 44;
+const DEFAULT_COL_WIDTH = 150;
+const SEARCH_DEBOUNCE_MS = 350;
+const FILTER_DEBOUNCE_MS = 300;
 
 function getRowId<T extends object>(
   row: T,
@@ -37,12 +44,22 @@ function getRowId<T extends object>(
     return value;
   }
 
-  /**
-   * Fallback only.
-   *
-   * API data should ideally always contain a stable ID.
-   */
+  /* Fallback only — API rows should always carry a stable id. */
   return index;
+}
+
+/** A filter counts as active when any of its parts has a value. */
+function isFilterActive(filter?: FilterValue[string]) {
+  if (!filter) return false;
+  const has = (v: unknown) => v !== undefined && v !== null && v !== "";
+  return has(filter.value) || has(filter.from) || has(filter.to);
+}
+
+/** Drops empty filters so the API only receives meaningful ones. */
+function cleanFilters(filters: FilterValue): FilterValue {
+  return Object.fromEntries(
+    Object.entries(filters).filter(([, filter]) => isFilterActive(filter)),
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -53,36 +70,48 @@ const DataTableCell = memo(function DataTableCell<T extends object>({
   row,
   col,
   renderRowCell,
+  pinnedLeft,
+  zebra,
 }: {
   row: T;
   col: ColumnConfig;
   renderRowCell?: (row: T, columnKey: string) => React.ReactNode;
+  pinnedLeft?: number;
+  zebra: boolean;
 }) {
   const customRender = renderRowCell
     ? renderRowCell(row, col.columnKey)
     : undefined;
 
-  let cellValue: React.ReactNode = "-";
+  let cellValue: React.ReactNode = <span className="text-slate-300">—</span>;
 
   if (customRender !== undefined) {
     cellValue = customRender;
   } else {
     const val = (row as Record<string, unknown>)[col.columnKey];
 
-    if (val !== null && val !== undefined) {
+    if (val !== null && val !== undefined && val !== "") {
       cellValue =
         typeof val === "object" ? String(val) : (val as React.ReactNode);
     }
   }
 
+  const isPinned = pinnedLeft !== undefined;
+
   return (
     <td
       style={{
-        backgroundColor: col.headerColor ? `${col.headerColor}15` : undefined,
+        backgroundColor:
+          !isPinned && col.headerColor ? `${col.headerColor}0d` : undefined,
+        left: isPinned ? pinnedLeft : undefined,
       }}
-      className={`border-r border-slate-200 dark:border-slate-800 p-2 ${
-        col.isPinned
-          ? "sticky left-0 z-10 bg-white dark:bg-slate-900 shadow-sm"
+      className={`truncate px-3 py-2.5 text-[13px] text-slate-700 dark:text-slate-200 ${
+        isPinned
+          ? `sticky z-10 shadow-[1px_0_0_rgba(15,23,42,0.08)] ${
+              zebra
+                ? "bg-slate-50 dark:bg-slate-900"
+                : "bg-white dark:bg-[#11161D]"
+            } group-hover:bg-emerald-50 dark:group-hover:bg-emerald-950`
           : ""
       }`}
     >
@@ -93,6 +122,8 @@ const DataTableCell = memo(function DataTableCell<T extends object>({
   row: T;
   col: ColumnConfig;
   renderRowCell?: (row: T, columnKey: string) => React.ReactNode;
+  pinnedLeft?: number;
+  zebra: boolean;
 }) => React.JSX.Element;
 
 /* -------------------------------------------------------------------------- */
@@ -103,43 +134,57 @@ const DataTableRow = memo(function DataTableRow<T extends object>({
   row,
   rowId,
   visibleColumns,
+  pinnedOffsets,
   renderRowCell,
   enableRowSelection,
   isSelected,
   onToggleSelection,
+  zebra,
 }: {
   row: T;
   rowId: string | number;
   visibleColumns: ColumnConfig[];
+  pinnedOffsets: Record<string, number>;
   renderRowCell?: (row: T, columnKey: string) => React.ReactNode;
-
   enableRowSelection: boolean;
-
   isSelected: boolean;
-
   onToggleSelection: (rowId: string | number) => void;
+  zebra: boolean;
 }) {
   return (
-    <tr className="hover:bg-slate-50/80 dark:hover:bg-slate-800/60 transition-colors">
-      {/* Selection Checkbox */}
+    <tr
+      className={`group transition-colors ${
+        isSelected
+          ? "bg-emerald-50 dark:bg-emerald-950/40"
+          : zebra
+            ? "bg-slate-50/70 dark:bg-slate-900/40"
+            : "bg-white dark:bg-transparent"
+      } hover:bg-emerald-50/70 dark:hover:bg-emerald-950/20`}
+    >
       {enableRowSelection && (
-        <td className="w-10 border-r border-slate-200 dark:border-slate-800 p-2 text-center">
+        <td
+          className={`sticky left-0 z-10 px-3 py-2.5 text-center ${
+            zebra ? "bg-slate-50 dark:bg-slate-900" : "bg-white dark:bg-[#11161D]"
+          } group-hover:bg-emerald-50 dark:group-hover:bg-emerald-950`}
+          style={{ width: SELECTION_COL_WIDTH }}
+        >
           <input
             type="checkbox"
             checked={isSelected}
             onChange={() => onToggleSelection(rowId)}
             aria-label={`Select row ${rowId}`}
-            className="h-4 w-4 accent-emerald-600 cursor-pointer rounded"
+            className="h-4 w-4 cursor-pointer rounded accent-emerald-600"
           />
         </td>
       )}
 
-      {/* Data Cells */}
       {visibleColumns.map((col) => (
         <DataTableCell
           key={col.columnKey}
           row={row}
           col={col}
+          pinnedLeft={pinnedOffsets[col.columnKey]}
+          zebra={zebra}
           renderRowCell={
             renderRowCell as (row: object, columnKey: string) => React.ReactNode
           }
@@ -151,13 +196,12 @@ const DataTableRow = memo(function DataTableRow<T extends object>({
   row: T;
   rowId: string | number;
   visibleColumns: ColumnConfig[];
+  pinnedOffsets: Record<string, number>;
   renderRowCell?: (row: T, columnKey: string) => React.ReactNode;
-
   enableRowSelection: boolean;
-
   isSelected: boolean;
-
   onToggleSelection: (rowId: string | number) => void;
+  zebra: boolean;
 }) => React.JSX.Element;
 
 /* -------------------------------------------------------------------------- */
@@ -179,50 +223,62 @@ export function DataTable<T extends object>({
 
   const [data, setData] = useState<T[]>([]);
   const [columns, setColumns] = useState<ColumnConfig[]>([]);
+  const [columnsLoaded, setColumnsLoaded] = useState(false);
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [totalRecords, setTotalRecords] = useState(0);
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
   const [filters, setFilters] = useState<FilterValue>({});
-
   const [debouncedFilters, setDebouncedFilters] = useState<FilterValue>({});
-
   const [showFilters, setShowFilters] = useState(false);
 
   const [sortBy, setSortBy] = useState<string | undefined>(undefined);
-
   const [sortOrder, setSortOrder] = useState<"asc" | "desc" | undefined>(
     undefined,
   );
 
   const [statusFilter, setStatusFilter] = useState<ListingStatus>("active");
 
-  const [loadedQueryKey, setLoadedQueryKey] = useState<string | null>(null);
-
-  const [isModalOpen, setIsModalOpen] = useState(false);
-
   const [globalSearch, setGlobalSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
 
-  /**
-   * Selected row IDs.
-   */
+  const [loadedQueryKey, setLoadedQueryKey] = useState<string | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
+
   const [selectedIds, setSelectedIds] = useState<Set<string | number>>(
     () => new Set(),
   );
 
-  /**
-   * Used to prevent stale requests from updating state.
-   */
+  /** Ignore responses from requests that are no longer the latest. */
   const requestIdRef = useRef(0);
 
-  /**
-   * Prevents the first filter debounce from unnecessarily
-   * triggering a second state update.
-   */
-  const isInitialFilterRender = useRef(true);
+  /* ------------------------------------------------------------------------ */
+  /* Debounce search + filters                                                */
+  /* ------------------------------------------------------------------------ */
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      setDebouncedSearch(globalSearch.trim());
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [globalSearch]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      setDebouncedFilters(cleanFilters(filters));
+    }, FILTER_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [filters]);
+
+  /* Back to page 1 whenever the search text actually changes. */
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch]);
 
   const currentQueryKey = useMemo(
     () =>
@@ -230,7 +286,7 @@ export function DataTable<T extends object>({
         page,
         pageSize,
         filters: debouncedFilters,
-        search: globalSearch.trim(),
+        search: debouncedSearch,
         sortBy,
         sortOrder,
         statusFilter,
@@ -239,7 +295,7 @@ export function DataTable<T extends object>({
       page,
       pageSize,
       debouncedFilters,
-      globalSearch,
+      debouncedSearch,
       sortBy,
       sortOrder,
       statusFilter,
@@ -258,230 +314,154 @@ export function DataTable<T extends object>({
     [columns],
   );
 
-  /**
-   * IMPORTANT:
-   *
-   * The checkbox column is only shown after the listing
-   * request has completed AND actual data exists.
-   *
-   * This fixes the visual issue where checkboxes appear
-   * before the listing data.
-   */
-  // const showSelectionColumn = enableRowSelection && !loading && data.length > 0;
+  /* Checkbox column only once real rows for the current query are shown. */
   const showSelectionColumn =
     enableRowSelection &&
     !loading &&
     loadedQueryKey === currentQueryKey &&
     data.length > 0;
 
-  /**
-   * Search is deliberately kept client-side for the
-   * current page only.
-   *
-   * If your API supports global search, we can move this
-   * completely server-side later.
-   */
+  /* Left offsets for pinned (sticky) columns, so several can be pinned. */
+  const pinnedOffsets = useMemo(() => {
+    const offsets: Record<string, number> = {};
+    let left = showSelectionColumn ? SELECTION_COL_WIDTH : 0;
+    visibleColumns.forEach((col) => {
+      if (col.isPinned) {
+        offsets[col.columnKey] = left;
+        left += col.columnWidth || DEFAULT_COL_WIDTH;
+      }
+    });
+    return offsets;
+  }, [visibleColumns, showSelectionColumn]);
 
-  const filteredData = data;
-  // const filteredData = useMemo(() => {
-  //   const term = globalSearch.trim().toLowerCase();
+  const activeFilterCount = useMemo(
+    () => Object.values(filters).filter((f) => isFilterActive(f)).length,
+    [filters],
+  );
 
-  //   if (!term) {
-  //     return data;
-  //   }
-
-  //   return data.filter((row) => {
-  //     const rowRecord = row as Record<string, unknown>;
-
-  //     return visibleColumns.some((col) => {
-  //       const rawValue = rowRecord[col.columnKey];
-
-  //       if (rawValue === null || rawValue === undefined) {
-  //         return false;
-  //       }
-
-  //       return String(rawValue).toLowerCase().includes(term);
-  //     });
-  //   });
-  // }, [data, globalSearch, visibleColumns]);
-
-  const activeFilterCount = useMemo(() => {
-    return Object.values(filters).filter(
-      (filter) =>
-        filter &&
-        Boolean(
-          (filter.value !== undefined && filter.value !== "") ||
-          (filter.from !== undefined && filter.from !== "") ||
-          (filter.to !== undefined && filter.to !== ""),
-        ),
-    ).length;
-  }, [filters]);
-
+  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
   const startRecord = totalRecords > 0 ? (page - 1) * pageSize + 1 : 0;
-
   const endRecord =
     totalRecords > 0 ? Math.min(page * pageSize, totalRecords) : 0;
 
-  /**
-   * IDs currently visible on this page.
-   */
-  const visibleRowIds = useMemo(() => {
-    return filteredData.map((row, index) => getRowId(row, index, rowKey));
-  }, [filteredData, rowKey]);
+  const visibleRowIds = useMemo(
+    () => data.map((row, index) => getRowId(row, index, rowKey)),
+    [data, rowKey],
+  );
 
   const isAllSelected =
     showSelectionColumn &&
     visibleRowIds.length > 0 &&
     visibleRowIds.every((id) => selectedIds.has(id));
 
-  /* ------------------------------------------------------------------------ */
-  /* Filter debounce                                                          */
-  /* ------------------------------------------------------------------------ */
+  const isSomeSelected =
+    showSelectionColumn &&
+    !isAllSelected &&
+    visibleRowIds.some((id) => selectedIds.has(id));
 
+  const selectAllRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (isInitialFilterRender.current) {
-      isInitialFilterRender.current = false;
-      return;
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = isSomeSelected;
     }
-
-    const handler = window.setTimeout(() => {
-      setDebouncedFilters(filters);
-    }, 300);
-
-    return () => {
-      window.clearTimeout(handler);
-    };
-  }, [filters]);
+  }, [isSomeSelected]);
 
   /* ------------------------------------------------------------------------ */
-  /* Load Columns                                                             */
+  /* Load columns                                                             */
   /* ------------------------------------------------------------------------ */
 
   const loadColumns = useCallback(async () => {
     try {
       const config = await columnsConfigApi.get(moduleKey);
-
-      // console.log("[DataTable] Columns:", {
-      //   moduleKey,
-      //   total: config.length,
-      //   visible: config.filter((col) => col.isVisible).length,
-      //   keys: config.map((col) => col.columnKey),
-      // });
-
-      const sortedConfig = [...config].sort(
-        (a, b) => a.columnOrder - b.columnOrder,
-      );
-
-      setColumns(sortedConfig);
+      setColumns([...config].sort((a, b) => a.columnOrder - b.columnOrder));
     } catch (err) {
       console.error("Failed to load column configuration:", err);
+    } finally {
+      setColumnsLoaded(true);
     }
   }, [moduleKey, columnsConfigApi]);
 
+  useEffect(() => {
+    void loadColumns();
+  }, [loadColumns]);
+
   /* ------------------------------------------------------------------------ */
-  /* Load Data                                                                */
+  /* Load data                                                                */
   /* ------------------------------------------------------------------------ */
 
-  const loadData = useCallback(async () => {
+  useEffect(() => {
     const currentRequestId = ++requestIdRef.current;
     const requestQueryKey = currentQueryKey;
 
     setLoading(true);
+    setLoadError("");
     setLoadedQueryKey(null);
 
-    try {
-      const params: FetchParams = {
-        page,
-        pageSize,
-        filters: debouncedFilters,
-        search: globalSearch.trim(),
-        sortBy,
-        sortOrder,
-        statusFilter,
-      };
+    const params: FetchParams = {
+      page,
+      pageSize,
+      filters: debouncedFilters,
+      search: debouncedSearch,
+      sortBy,
+      sortOrder,
+      statusFilter,
+    };
 
-      const response = await fetchApi(params);
+    fetchApi(params)
+      .then((response) => {
+        if (currentRequestId !== requestIdRef.current) return;
+        setData(response.data || []);
+        setTotalRecords(response.totalRecords || 0);
+        setLoadedQueryKey(requestQueryKey);
+      })
+      .catch((err) => {
+        if (currentRequestId !== requestIdRef.current) return;
+        console.error("Failed to fetch table data:", err);
+        setData([]);
+        setTotalRecords(0);
+        setLoadError("Couldn't load records. Please try again.");
+      })
+      .finally(() => {
+        if (currentRequestId === requestIdRef.current) setLoading(false);
+      });
+    // reloadToken lets the Refresh button re-run the same query.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentQueryKey, fetchApi, reloadToken]);
 
-      if (currentRequestId !== requestIdRef.current) {
-        return;
-      }
-
-      setData(response.data || []);
-      setTotalRecords(response.totalRecords || 0);
-      setLoadedQueryKey(requestQueryKey);
-    } catch (err) {
-      if (currentRequestId !== requestIdRef.current) {
-        return;
-      }
-
-      console.error("Failed to fetch table data:", err);
-
-      setData([]);
-      setTotalRecords(0);
-      setLoadedQueryKey(null);
-    } finally {
-      if (currentRequestId === requestIdRef.current) {
-        setLoading(false);
-      }
-    }
-  }, [
-    page,
-    pageSize,
-    debouncedFilters,
-    globalSearch,
-    sortBy,
-    sortOrder,
-    statusFilter,
-    fetchApi,
-    currentQueryKey,
-  ]);
-
-  /* ------------------------------------------------------------------------ */
-  /* Effects                                                                  */
-  /* ------------------------------------------------------------------------ */
-
+  /* If the page is past the end (e.g. after filtering), step back. */
   useEffect(() => {
-    loadColumns();
-  }, [loadColumns]);
+    if (!loading && page > totalPages) setPage(totalPages);
+  }, [loading, page, totalPages]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
+  /* Selection resets whenever the query changes. */
   useEffect(() => {
     setSelectedIds(new Set());
   }, [currentQueryKey]);
 
-  // useEffect(() => {
-  //   setSelectedIds(new Set());
-  // }, [page, pageSize, debouncedFilters, sortBy, sortOrder, statusFilter, data]);
-
-  /**
-   * Inform parent component about selected IDs.
-   */
   useEffect(() => {
-    if (!onSelectionChange) {
-      return;
-    }
-
-    onSelectionChange(Array.from(selectedIds));
+    onSelectionChange?.(Array.from(selectedIds));
   }, [selectedIds, onSelectionChange]);
 
   /* ------------------------------------------------------------------------ */
-  /* Filter handlers                                                          */
+  /* Handlers                                                                 */
   /* ------------------------------------------------------------------------ */
 
   const handleFilterChange = useCallback(
     (columnKey: string, filterData: FilterValue[string]) => {
-      setFilters((previous) => ({
-        ...previous,
-        [columnKey]: filterData,
-      }));
-
+      setFilters((previous) => ({ ...previous, [columnKey]: filterData }));
       setPage(1);
     },
     [],
   );
+
+  const handleClearFilter = useCallback((columnKey: string) => {
+    setFilters((previous) => {
+      const next = { ...previous };
+      delete next[columnKey];
+      return next;
+    });
+    setPage(1);
+  }, []);
 
   const handleClearFilters = useCallback(() => {
     setFilters({});
@@ -492,71 +472,36 @@ export function DataTable<T extends object>({
   const handleStatusChange = useCallback(
     (nextStatus: ListingStatus) => {
       if (nextStatus === statusFilter) return;
-
-      setLoading(true);
       setStatusFilter(nextStatus);
       setPage(1);
-      setSelectedIds(new Set());
     },
     [statusFilter],
   );
 
-  /* ------------------------------------------------------------------------ */
-  /* Sorting                                                                  */
-  /* ------------------------------------------------------------------------ */
+  /* asc → desc → off (computed without nested state updates). */
+  const handleSortChange = useCallback(
+    (columnKey: string) => {
+      if (columnKey === "actions") return;
 
-  const handleSortChange = useCallback((columnKey: string) => {
-    if (columnKey === "actions") {
-      return;
-    }
-
-    setSortBy((previousSortBy) => {
-      /**
-       * First click:
-       * column ASC
-       */
-      if (previousSortBy !== columnKey) {
+      if (sortBy !== columnKey) {
+        setSortBy(columnKey);
         setSortOrder("asc");
-        return columnKey;
-      }
-
-      /**
-       * Second click:
-       * column DESC
-       */
-      setSortOrder((previousOrder) => {
-        if (previousOrder === "asc") {
-          return "desc";
-        }
-
-        /**
-         * Third click:
-         * remove sorting
-         */
+      } else if (sortOrder === "asc") {
+        setSortOrder("desc");
+      } else {
         setSortBy(undefined);
-        return undefined;
-      });
-
-      return columnKey;
-    });
-
-    setPage(1);
-  }, []);
-
-  /* ------------------------------------------------------------------------ */
-  /* Row Selection                                                            */
-  /* ------------------------------------------------------------------------ */
+        setSortOrder(undefined);
+      }
+      setPage(1);
+    },
+    [sortBy, sortOrder],
+  );
 
   const handleToggleSelection = useCallback((rowId: string | number) => {
     setSelectedIds((previous) => {
       const next = new Set(previous);
-
-      if (next.has(rowId)) {
-        next.delete(rowId);
-      } else {
-        next.add(rowId);
-      }
-
+      if (next.has(rowId)) next.delete(rowId);
+      else next.add(rowId);
       return next;
     });
   }, []);
@@ -564,303 +509,432 @@ export function DataTable<T extends object>({
   const handleSelectAll = useCallback(() => {
     setSelectedIds((previous) => {
       const next = new Set(previous);
-
       const allSelected =
         visibleRowIds.length > 0 && visibleRowIds.every((id) => next.has(id));
-
-      if (allSelected) {
-        visibleRowIds.forEach((id) => next.delete(id));
-      } else {
-        visibleRowIds.forEach((id) => next.add(id));
-      }
-
+      visibleRowIds.forEach((id) =>
+        allSelected ? next.delete(id) : next.add(id),
+      );
       return next;
     });
   }, [visibleRowIds]);
+
+  /* Active filter chips (label + readable value). */
+  const filterChips = useMemo(() => {
+    return Object.entries(filters)
+      .filter(([, f]) => isFilterActive(f))
+      .map(([key, f]) => {
+        const col = columns.find((c) => c.columnKey === key);
+        let text = "";
+        if (f.type === "select") {
+          text =
+            col?.options?.find((o) => String(o.value) === String(f.value))
+              ?.label ?? String(f.value);
+        } else if (f.type === "date" || f.type === "number") {
+          const from = f.from !== undefined && f.from !== "" ? String(f.from) : "";
+          const to = f.to !== undefined && f.to !== "" ? String(f.to) : "";
+          text = from && to ? `${from} – ${to}` : from ? `≥ ${from}` : `≤ ${to}`;
+        } else {
+          text = `"${f.value}"`;
+        }
+        return { key, label: col?.label ?? key, text };
+      });
+  }, [filters, columns]);
+
+  const colSpan = visibleColumns.length + (showSelectionColumn ? 1 : 0);
+  const skeletonRows = Math.min(pageSize, 8);
 
   /* ------------------------------------------------------------------------ */
   /* Render                                                                   */
   /* ------------------------------------------------------------------------ */
 
+  const toolbarButton =
+    "inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40";
+
   return (
-    <div className="w-full font-sans text-slate-800 dark:text-slate-100 rounded-xl overflow-hidden shadow-lg border border-emerald-900/30">
+    <div className="w-full overflow-hidden rounded-2xl border border-slate-200/90 bg-white font-sans text-slate-800 shadow-2xs dark:border-slate-800 dark:bg-[#11161D] dark:text-slate-100">
       {/* ------------------------------------------------------------------ */}
       {/* Toolbar                                                            */}
       {/* ------------------------------------------------------------------ */}
 
-      <div className="flex flex-col sm:flex-row xl:items-center xl:justify-between  bg-emerald-950 px-3 py-2 text-emerald-100 border-b border-emerald-900 gap-3">
-        {/* gap-3 w-full */}
-        {/* Left: Status and Search */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0 flex-1">
-          {/* Search */}
-          <div className="relative w-full sm:max-w-sm">
-            <input
-              type="text"
-              placeholder="Search records..."
-              value={globalSearch}
-              onChange={(e) => setGlobalSearch(e.target.value)}
-              className="w-full rounded-md border border-emerald-700/60
-                bg-emerald-900/50 py-2 pl-9 pr-9 text-xs text-white
-                placeholder:text-emerald-300/70 outline-none
-                transition-colors focus:border-emerald-400
-                focus:ring-2 focus:ring-emerald-500/20"
-            />
-
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-emerald-300 pointer-events-none">
-              🔍
-            </span>
-
-            {globalSearch && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => setGlobalSearch("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-emerald-300 hover:text-white"
-              >
-                ✕
-              </button>
-            )}
-          </div>
+      <div className="flex flex-col gap-3 border-b border-slate-200/90 bg-slate-50/60 px-3 py-3 dark:border-slate-800 dark:bg-slate-900/40 lg:flex-row lg:items-center lg:justify-between">
+        {/* Search */}
+        <div className="relative w-full lg:max-w-sm">
+          <Icon
+            icon="tabler:search"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+          />
+          <input
+            type="text"
+            placeholder="Search records…"
+            value={globalSearch}
+            onChange={(e) => setGlobalSearch(e.target.value)}
+            className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+          />
+          {globalSearch && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setGlobalSearch("")}
+              className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+            >
+              <Icon icon="tabler:x" className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
-        {/* Right: Table Actions */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {/* Actions */}
+        <div className="flex flex-wrap items-center gap-2">
+          {enableRowSelection && selectedIds.size > 0 && (
+            <span className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-100 px-3 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+              <Icon icon="tabler:checks" className="h-4 w-4" />
+              {selectedIds.size} selected
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="ml-0.5 rounded hover:text-emerald-950"
+                aria-label="Clear selection"
+              >
+                <Icon icon="tabler:x" className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          )}
+
           {/* Active / Inactive */}
           <div
-            className="inline-flex w-fit shrink-0 items-center gap-1 rounded-md border border-emerald-800/70 bg-slate-900/60 p-1"
+            className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-950"
             role="group"
             aria-label="Filter records by status"
           >
-            <button
-              type="button"
-              aria-pressed={statusFilter === "active"}
-              onClick={() => handleStatusChange("active")}
-              className={`inline-flex items-center justify-center gap-2
-                rounded-md px-3 py-1 text-xs font-semibold transition-all
-                focus-visible:outline-none focus-visible:ring-2
-                focus-visible:ring-emerald-400 ${
-                  statusFilter === "active"
-                    ? "bg-emerald-600 text-white shadow-sm"
-                    : "text-emerald-200 hover:bg-emerald-800/70"
-                }`}
-            >
-              {/* <span
-                className={`h-2 w-2 rounded-full ${
-                  statusFilter === "active"
-                    ? "bg-emerald-200"
-                    : "bg-emerald-400"
-                }`}
-              /> */}
-              Active
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={statusFilter === "inactive"}
-              onClick={() => handleStatusChange("inactive")}
-              className={`inline-flex items-center justify-center gap-2
-                rounded-md px-3 py-1 text-xs font-semibold transition-all
-                focus-visible:outline-none focus-visible:ring-2
-                focus-visible:ring-amber-400 ${
-                  statusFilter === "inactive"
-                    ? "bg-amber-500 text-white shadow-sm"
-                    : "text-emerald-200 hover:bg-emerald-800/70"
-                }`}
-            >
-              {/* <span
-                className={`h-2 w-2 rounded-full ${
-                  statusFilter === "inactive" ? "bg-amber-100" : "bg-amber-400"
-                }`}
-              /> */}
-              Inactive
-            </button>
+            {(["active", "inactive"] as ListingStatus[]).map((status) => {
+              const on = statusFilter === status;
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => handleStatusChange(status)}
+                  className={`inline-flex h-full items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors ${
+                    on
+                      ? status === "active"
+                        ? "bg-emerald-700 text-white shadow-sm"
+                        : "bg-amber-500 text-white shadow-sm"
+                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      on
+                        ? "bg-white"
+                        : status === "active"
+                          ? "bg-emerald-500"
+                          : "bg-amber-500"
+                    }`}
+                  />
+                  {status === "active" ? "Active" : "Inactive"}
+                </button>
+              );
+            })}
           </div>
-          <button
-            type="button"
-            onClick={() => setIsModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-md
-              border border-emerald-700/60 bg-emerald-900/50
-              px-3 py-2 text-xs font-medium text-emerald-100
-              transition-colors hover:bg-emerald-800"
-          >
-            <span>⚙️</span>
-            Customise
-          </button>
 
           <button
             type="button"
             aria-pressed={showFilters}
             onClick={() => setShowFilters((previous) => !previous)}
-            className={`inline-flex items-center gap-2 rounded-md
-              border px-3 py-2 text-xs font-medium transition-colors ${
-                showFilters
-                  ? "border-emerald-400 bg-emerald-700 text-white"
-                  : "border-emerald-700/60 bg-emerald-900/50 text-emerald-100 hover:bg-emerald-800"
-              }`}
+            disabled={visibleColumns.length === 0}
+            className={`${toolbarButton} ${
+              showFilters || activeFilterCount > 0
+                ? "border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+            } disabled:opacity-50`}
           >
-            <span>🔻</span>
-            Column Filters
+            <Icon
+              icon={showFilters ? "tabler:filter-off" : "tabler:filter"}
+              className="h-4 w-4"
+            />
+            {showFilters ? "Hide Filters" : "Column Filters"}
             {activeFilterCount > 0 && (
-              <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px]">
+              <span className="rounded-full bg-emerald-700 px-1.5 text-[10px] font-bold text-white">
                 {activeFilterCount}
               </span>
             )}
           </button>
 
-          {activeFilterCount > 0 && (
-            <button
-              type="button"
-              onClick={handleClearFilters}
-              className="rounded-md border border-rose-800/70
-                bg-rose-950/60 px-3 py-2 text-xs font-medium
-                text-rose-200 transition-colors hover:bg-rose-900"
-            >
-              Clear filters
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setIsModalOpen(true)}
+            disabled={!columnsLoaded}
+            className={`${toolbarButton} border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800`}
+          >
+            <Icon icon="tabler:layout-columns" className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+            Customise
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setReloadToken((t) => t + 1)}
+            disabled={loading}
+            title="Refresh"
+            aria-label="Refresh"
+            className={`${toolbarButton} w-9 justify-center border-slate-200 bg-white px-0 text-slate-600 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800`}
+          >
+            <Icon
+              icon="tabler:refresh"
+              className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+            />
+          </button>
         </div>
       </div>
 
-      
+      {/* Active filter chips */}
+      {filterChips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200/90 bg-emerald-50/40 px-3 py-2 dark:border-slate-800 dark:bg-emerald-950/10">
+          <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Filtered by
+          </span>
+          {filterChips.map((chip) => (
+            <span
+              key={chip.key}
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-white py-0.5 pl-2.5 pr-1 text-xs text-slate-700 dark:border-emerald-900 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <span className="font-semibold text-emerald-800 dark:text-emerald-300">
+                {chip.label}:
+              </span>
+              <span className="max-w-[180px] truncate">{chip.text}</span>
+              <button
+                type="button"
+                onClick={() => handleClearFilter(chip.key)}
+                aria-label={`Remove ${chip.label} filter`}
+                className="flex h-4.5 w-4.5 items-center justify-center rounded-full text-slate-400 hover:bg-red-50 hover:text-red-600"
+              >
+                <Icon icon="tabler:x" className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            onClick={handleClearFilters}
+            className="ml-1 text-xs font-semibold text-red-600 hover:underline"
+          >
+            Clear all
+          </button>
+        </div>
+      )}
 
       {/* ------------------------------------------------------------------ */}
       {/* Table                                                              */}
       {/* ------------------------------------------------------------------ */}
 
-      <div className="relative overflow-x-auto bg-white dark:bg-slate-900">
-        <table className="w-full border-collapse table-fixed text-left text-xs">
+      <div className="relative overflow-x-auto">
+        <table className="w-full min-w-max table-fixed border-collapse text-left">
+          <colgroup>
+            {showSelectionColumn && <col style={{ width: SELECTION_COL_WIDTH }} />}
+            {visibleColumns.map((col) => (
+              <col
+                key={`col-${col.columnKey}`}
+                style={{ width: col.columnWidth || DEFAULT_COL_WIDTH }}
+              />
+            ))}
+          </colgroup>
+
           <thead>
-            {/* Header */}
-            <tr className="bg-emerald-900 font-semibold text-emerald-50">
-              {/* Selection Header */}
+            <tr className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900">
               {showSelectionColumn && (
-                <th className="w-10 border-r border-emerald-800 p-2 text-center">
+                <th className="sticky left-0 z-20 bg-emerald-800 px-3 py-3 text-center dark:bg-emerald-900">
                   <input
+                    ref={selectAllRef}
                     type="checkbox"
                     checked={isAllSelected}
                     onChange={handleSelectAll}
                     aria-label="Select all rows"
-                    className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 accent-emerald-500 cursor-pointer"
+                    className="h-4 w-4 cursor-pointer rounded accent-emerald-400"
                   />
                 </th>
               )}
 
-              {/* Column Headers */}
-              {visibleColumns.map((col) => (
-                <th
-                  key={col.columnKey}
-                  onClick={() => handleSortChange(col.columnKey)}
-                  style={{
-                    width: col.columnWidth ? `${col.columnWidth}px` : "auto",
+              {visibleColumns.map((col) => {
+                const sortable = col.columnKey !== "actions";
+                const sorted = sortBy === col.columnKey;
+                const pinnedLeft = pinnedOffsets[col.columnKey];
+                const filtered = isFilterActive(filters[col.columnKey]);
 
-                    backgroundColor: col.headerColor || undefined,
-                  }}
-                  className={`border-r border-emerald-800/80 p-2 font-bold capitalize tracking-wider text-[11px] select-none ${
-                    col.columnKey !== "actions"
-                      ? "cursor-pointer hover:bg-emerald-800/60"
-                      : ""
-                  } ${col.isPinned ? "sticky left-0 z-20 shadow-md" : ""}`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span>{col.label}</span>
-
-                    {col.columnKey !== "actions" && (
-                      <span className="text-[10px] text-emerald-300 opacity-80">
-                        {sortBy === col.columnKey
-                          ? sortOrder === "asc"
-                            ? "▲"
-                            : "▼"
-                          : "⇅"}
-                      </span>
-                    )}
-                  </div>
-                </th>
-              ))}
-            </tr>
-
-            {/* Filter Row */}
-            {showFilters && (
-              <tr className="bg-emerald-900/90 border-b border-emerald-800">
-                {showSelectionColumn && (
-                  <td className="w-10 border-r border-emerald-800/80 p-2 text-center bg-emerald-900" />
-                )}
-
-                {visibleColumns.map((col) => (
-                  <td
-                    key={`filter-${col.columnKey}`}
+                return (
+                  <th
+                    key={col.columnKey}
+                    scope="col"
+                    aria-sort={
+                      sorted
+                        ? sortOrder === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : undefined
+                    }
                     style={{
                       backgroundColor: col.headerColor || undefined,
+                      left: pinnedLeft,
                     }}
-                    className="border-r border-emerald-800/80 p-2 items-start content-start"
+                    className={`select-none px-3 py-3 text-[11px] font-semibold uppercase tracking-wide ${
+                      pinnedLeft !== undefined
+                        ? "sticky z-20 bg-emerald-800 shadow-[1px_0_0_rgba(255,255,255,0.12)] dark:bg-emerald-900"
+                        : ""
+                    }`}
                   >
-                    <ColumnHeaderFilter
-                      column={col}
-                      filters={filters}
-                      onFilterChange={handleFilterChange}
-                    />
-                  </td>
-                ))}
+                    {sortable ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSortChange(col.columnKey)}
+                        title={`Sort by ${col.label}`}
+                        className="group/sort flex w-full items-center justify-between gap-1.5 text-left"
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate">{col.label}</span>
+                          {filtered && (
+                            <Icon
+                              icon="tabler:filter-filled"
+                              className="h-3 w-3 shrink-0 text-emerald-300"
+                              aria-label="Filtered"
+                            />
+                          )}
+                        </span>
+                        <Icon
+                          icon={
+                            sorted
+                              ? sortOrder === "asc"
+                                ? "tabler:sort-ascending"
+                                : "tabler:sort-descending"
+                              : "tabler:arrows-sort"
+                          }
+                          className={`h-3.5 w-3.5 shrink-0 transition-opacity ${
+                            sorted
+                              ? "text-emerald-200 opacity-100"
+                              : "text-emerald-200/60 opacity-60 group-hover/sort:opacity-100"
+                          }`}
+                        />
+                      </button>
+                    ) : (
+                      <span className="truncate">{col.label}</span>
+                    )}
+                  </th>
+                );
+              })}
+            </tr>
+
+            {/* Filter row */}
+            {showFilters && (
+              <tr className="border-b border-emerald-200/70 bg-emerald-50/80 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                {showSelectionColumn && (
+                  <td className="sticky left-0 z-20 bg-emerald-50 dark:bg-emerald-950" />
+                )}
+
+                {visibleColumns.map((col) => {
+                  const pinnedLeft = pinnedOffsets[col.columnKey];
+                  return (
+                    <td
+                      key={`filter-${col.columnKey}`}
+                      style={{ left: pinnedLeft }}
+                      className={`px-2 py-2 align-top ${
+                        pinnedLeft !== undefined
+                          ? "sticky z-20 bg-emerald-50 dark:bg-emerald-950"
+                          : ""
+                      }`}
+                    >
+                      {col.columnKey === "actions" ? null : (
+                        <ColumnHeaderFilter
+                          column={col}
+                          filters={filters}
+                          onFilterChange={handleFilterChange}
+                        />
+                      )}
+                    </td>
+                  );
+                })}
               </tr>
             )}
           </thead>
 
-          {/* ---------------------------------------------------------------- */}
-          {/* Body                                                            */}
-          {/* ---------------------------------------------------------------- */}
-
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-            {/* Loading */}
-            {loading ? (
-              /**
-               * IMPORTANT:
-               *
-               * Skeleton rows deliberately DO NOT render
-               * selection checkboxes.
-               *
-               * The checkbox column only appears after
-               * actual data has arrived.
-               */
-              Array.from({
-                length: pageSize,
-              }).map((_, rowIndex) => (
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            {!columnsLoaded || loading ? (
+              Array.from({ length: skeletonRows }).map((_, rowIndex) => (
                 <tr key={`skeleton-row-${rowIndex}`} className="animate-pulse">
-                  {visibleColumns.map((col) => (
-                    <td
-                      key={`skeleton-cell-${col.columnKey}`}
-                      className="border-r border-slate-200 dark:border-slate-800 p-2"
-                    >
-                      <div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-3/4" />
-                    </td>
-                  ))}
+                  {(visibleColumns.length ? visibleColumns : [null, null, null, null]).map(
+                    (col, i) => (
+                      <td key={`skeleton-${col?.columnKey ?? i}`} className="px-3 py-3">
+                        <div
+                          className="h-3.5 rounded bg-slate-200/80 dark:bg-slate-800"
+                          style={{ width: `${55 + ((rowIndex + i) % 4) * 10}%` }}
+                        />
+                      </td>
+                    ),
+                  )}
                 </tr>
               ))
-            ) : filteredData.length === 0 ? (
-              /* Empty */
+            ) : loadError ? (
               <tr>
-                <td
-                  colSpan={
-                    visibleColumns.length + (showSelectionColumn ? 1 : 0)
-                  }
-                  className="p-12 text-center text-slate-400 font-medium"
-                >
-                  No data matching criteria.
+                <td colSpan={colSpan || 1} className="px-6 py-14 text-center">
+                  <Icon
+                    icon="tabler:alert-triangle"
+                    className="mx-auto mb-2 h-8 w-8 text-red-400"
+                  />
+                  <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                    {loadError}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setReloadToken((t) => t + 1)}
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                  >
+                    <Icon icon="tabler:refresh" className="h-4 w-4" />
+                    Try again
+                  </button>
+                </td>
+              </tr>
+            ) : data.length === 0 ? (
+              <tr>
+                <td colSpan={colSpan || 1} className="px-6 py-14 text-center">
+                  <Icon
+                    icon={
+                      activeFilterCount > 0 || debouncedSearch
+                        ? "tabler:filter-search"
+                        : "tabler:database-off"
+                    }
+                    className="mx-auto mb-2 h-9 w-9 text-emerald-300"
+                  />
+                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    {activeFilterCount > 0 || debouncedSearch
+                      ? "No records match your search or filters"
+                      : statusFilter === "inactive"
+                        ? "No inactive records"
+                        : "No records yet"}
+                  </p>
+                  {(activeFilterCount > 0 || debouncedSearch) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleClearFilters();
+                        setGlobalSearch("");
+                      }}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    >
+                      <Icon icon="tabler:filter-off" className="h-4 w-4" />
+                      Clear search & filters
+                    </button>
+                  )}
                 </td>
               </tr>
             ) : (
-              /* Actual Rows */
-              filteredData.map((row, index) => {
+              data.map((row, index) => {
                 const rowId = getRowId(row, index, rowKey);
-
                 return (
                   <DataTableRow
                     key={rowId}
                     row={row}
                     rowId={rowId}
                     visibleColumns={visibleColumns}
+                    pinnedOffsets={pinnedOffsets}
                     renderRowCell={renderRowCell}
                     enableRowSelection={showSelectionColumn}
                     isSelected={selectedIds.has(rowId)}
                     onToggleSelection={handleToggleSelection}
+                    zebra={index % 2 === 1}
                   />
                 );
               })
@@ -873,58 +947,92 @@ export function DataTable<T extends object>({
       {/* Pagination                                                         */}
       {/* ------------------------------------------------------------------ */}
 
-      <div className="flex flex-col sm:flex-row items-center justify-between border-t bg-slate-50 dark:bg-slate-800/60 p-2 text-xs text-slate-600 dark:text-slate-300 gap-3">
-        <div className="font-semibold">{totalRecords} Total Records</div>
+      <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-200/90 bg-slate-50/60 px-3 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300 sm:flex-row">
+        <div>
+          {totalRecords > 0 ? (
+            <>
+              Showing{" "}
+              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                {startRecord.toLocaleString()}–{endRecord.toLocaleString()}
+              </span>{" "}
+              of{" "}
+              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                {totalRecords.toLocaleString()}
+              </span>{" "}
+              records
+            </>
+          ) : (
+            "No records"
+          )}
+        </div>
 
-        <div className="flex items-center gap-4">
-          <div>
-            Showing <span className="font-bold">{startRecord}</span> to{" "}
-            <span className="font-bold">{endRecord}</span>
-          </div>
-
-          <select
-            value={pageSize}
-            onChange={(e) => {
-              setPageSize(Number(e.target.value));
-              setPage(1);
-            }}
-            className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 outline-none cursor-pointer"
-          >
-            <option value={20}>20</option>
-
-            <option value={50}>50</option>
-
-            <option value={100}>100</option>
-          </select>
-
-          <span>per page</span>
-
-          <div className="flex gap-1.5">
-            <button
-              type="button"
-              disabled={loading || page === 1}
-              onClick={() => setPage((previous) => Math.max(1, previous - 1))}
-              className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1 disabled:opacity-40 font-semibold hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-1.5">
+            Rows
+            <select
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+              className="h-8 cursor-pointer rounded-lg border border-slate-200 bg-white px-2 text-xs outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950"
             >
-              Previous
-            </button>
+              {PAGE_SIZE_OPTIONS.map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </label>
 
-            <button
-              type="button"
-              disabled={
-                loading || endRecord >= totalRecords || totalRecords === 0
-              }
-              onClick={() => setPage((previous) => previous + 1)}
-              className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1 disabled:opacity-40 font-semibold hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-            >
-              Next
-            </button>
+          <div className="flex items-center gap-1">
+            {[
+              { icon: "tabler:chevrons-left", label: "First page", target: 1, disabled: page <= 1 },
+              { icon: "tabler:chevron-left", label: "Previous page", target: page - 1, disabled: page <= 1 },
+            ].map((b) => (
+              <button
+                key={b.label}
+                type="button"
+                aria-label={b.label}
+                title={b.label}
+                disabled={loading || b.disabled}
+                onClick={() => setPage(Math.max(1, b.target))}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-40 disabled:hover:bg-white dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+              >
+                <Icon icon={b.icon} className="h-4 w-4" />
+              </button>
+            ))}
+
+            <span className="px-2 font-medium">
+              Page{" "}
+              <span className="font-bold text-emerald-800 dark:text-emerald-300">
+                {Math.min(page, totalPages)}
+              </span>{" "}
+              of {totalPages}
+            </span>
+
+            {[
+              { icon: "tabler:chevron-right", label: "Next page", target: page + 1, disabled: page >= totalPages },
+              { icon: "tabler:chevrons-right", label: "Last page", target: totalPages, disabled: page >= totalPages },
+            ].map((b) => (
+              <button
+                key={b.label}
+                type="button"
+                aria-label={b.label}
+                title={b.label}
+                disabled={loading || b.disabled}
+                onClick={() => setPage(Math.min(totalPages, b.target))}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-40 disabled:hover:bg-white dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+              >
+                <Icon icon={b.icon} className="h-4 w-4" />
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
       {/* ------------------------------------------------------------------ */}
-      {/* Customisation Modal                                                */}
+      {/* Customisation modal                                                */}
       {/* ------------------------------------------------------------------ */}
 
       <CustomisationModal
@@ -934,20 +1042,16 @@ export function DataTable<T extends object>({
         columns={columns}
         onSave={async (updatedCols) => {
           await columnsConfigApi.save(moduleKey, updatedCols);
-
           setColumns(
             [...updatedCols].sort((a, b) => a.columnOrder - b.columnOrder),
           );
-
           setIsModalOpen(false);
         }}
         onResetDefault={async () => {
           const defaultConfig = await columnsConfigApi.reset(moduleKey);
-
           setColumns(
             [...defaultConfig].sort((a, b) => a.columnOrder - b.columnOrder),
           );
-
           setIsModalOpen(false);
         }}
       />

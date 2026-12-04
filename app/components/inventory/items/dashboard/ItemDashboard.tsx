@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@iconify/react";
+import QuickActionsCard from "@/app/components/shared/QuickActionsCard";
 
 import {
   Change,
@@ -440,25 +441,7 @@ export default function ItemDashboard({ slug, period, onViewAll }: Props) {
           </ul>
         </section>
 
-        <section className={`${cardClass} p-5 xl:col-span-3`}>
-          <h3 className="mb-3 flex items-center gap-2 text-base font-bold text-slate-950 dark:text-white">
-            <Icon icon="tabler:bolt" className="h-6 w-6 text-emerald-700" />
-            Quick Actions
-          </h3>
-          <div className="space-y-2.5">
-            {quickActions.map((action) => (
-              <Link
-                key={action.label}
-                href={action.href}
-                className="group flex items-center gap-3 rounded-xl border border-slate-200 px-3.5 py-3 text-sm font-medium text-slate-800 transition-colors hover:border-emerald-300 hover:bg-emerald-50/50 dark:border-slate-700 dark:text-slate-200 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/20"
-              >
-                <Icon icon={action.icon} className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-                <span className="flex-1">{action.label}</span>
-                <Icon icon="tabler:chevron-right" className="h-4 w-4 text-slate-500 transition-transform group-hover:translate-x-0.5" />
-              </Link>
-            ))}
-          </div>
-        </section>
+        <QuickActionsCard actions={quickActions} className="xl:col-span-3" />
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import React, { useState, useEffect, useCallback } from "react";
 
 import { ColumnConfig } from "@/types/table";
 import { Button } from "@/components/ui/button";
+import { Icon } from "@iconify/react";
 
 interface Props {
   isOpen: boolean;
@@ -196,34 +197,43 @@ export const CustomisationModal: React.FC<Props> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm transition-opacity">
-      <div className="w-full max-w-3xl rounded-xl bg-white shadow-2xl dark:bg-slate-900">
+      <div className="mx-4 w-full max-w-3xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#11161D]">
         {/* Header */}
-        <div className="flex items-center justify-between p-6 dark:border-slate-800 bg-emerald-950 text-white border-b border-emerald-900">
-          <div>
-            <h3 className="text-lg font-bold text-white">
-              Table Customisation
-            </h3>
-
-            <p className="text-xs text-emerald-200">
-              Reorder, pin, hide, or format grid columns for your profile.
-            </p>
+        <div className="relative flex items-center justify-between overflow-hidden bg-gradient-to-r from-[#0a3d22] via-[#0f5130] to-[#14663c] px-6 py-5 text-white">
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -right-10 -top-12 h-32 w-56 rounded-full bg-emerald-400/15 blur-2xl"
+          />
+          <div className="relative flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-300 text-emerald-950">
+              <Icon icon="tabler:layout-columns" className="h-5 w-5" />
+            </span>
+            <div>
+              <h3 className="text-lg font-bold text-white">
+                Customise Columns
+              </h3>
+              <p className="text-xs text-emerald-100/80">
+                Reorder, pin, hide, colour or resize columns. Saved for your profile.
+              </p>
+            </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
             disabled={saving || resetting}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-emerald-900 hover:text-white disabled:opacity-40"
+            aria-label="Close"
+            className="relative flex h-8 w-8 items-center justify-center rounded-lg text-emerald-100 hover:bg-white/10 hover:text-white disabled:opacity-40"
           >
-            ✕
+            <Icon icon="tabler:x" className="h-5 w-5" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="max-h-[60vh] overflow-y-auto my-4 mx-6 border rounded-lg border-slate-200 dark:border-slate-800">
+        <div className="mx-6 my-5 max-h-[60vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
           <table className="w-full text-left table-fixed text-xs border-collapse">
-            <thead className="bg-slate-50 dark:bg-slate-800/80 sticky top-0 border-b border-slate-200 dark:border-slate-800 z-10">
-              <tr className="text-slate-600 dark:text-slate-300 font-semibold capitalize tracking-wider">
+            <thead className="sticky top-0 z-10 bg-emerald-800 dark:bg-emerald-900">
+              <tr className="text-[11px] font-semibold uppercase tracking-wide text-emerald-50">
                 <th className="p-3 w-12 text-center">Order</th>
 
                 <th className="p-3">Column Name</th>
@@ -238,7 +248,7 @@ export const CustomisationModal: React.FC<Props> = ({
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {cols.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="p-8 text-center text-slate-400">
@@ -249,7 +259,9 @@ export const CustomisationModal: React.FC<Props> = ({
                 cols.map((col, index) => (
                   <tr
                     key={col.columnKey}
-                    className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors"
+                    className={`transition-colors hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20 ${
+                      col.isVisible ? "" : "opacity-60"
+                    }`}
                   >
                     {/* Order */}
                     <td className="p-3 text-center">
@@ -258,9 +270,9 @@ export const CustomisationModal: React.FC<Props> = ({
                           type="button"
                           disabled={index === 0 || saving || resetting}
                           onClick={() => moveColumn(index, "up")}
-                          className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30 text-slate-600 dark:text-slate-300"
+                          className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 hover:bg-emerald-100 hover:text-emerald-800 disabled:opacity-30 dark:text-slate-300 dark:hover:bg-emerald-950"
                         >
-                          ▲
+                          <Icon icon="tabler:chevron-up" className="h-4 w-4" />
                         </button>
 
                         <button
@@ -269,16 +281,21 @@ export const CustomisationModal: React.FC<Props> = ({
                             index === cols.length - 1 || saving || resetting
                           }
                           onClick={() => moveColumn(index, "down")}
-                          className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30 text-slate-600 dark:text-slate-300"
+                          className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 hover:bg-emerald-100 hover:text-emerald-800 disabled:opacity-30 dark:text-slate-300 dark:hover:bg-emerald-950"
                         >
-                          ▼
+                          <Icon icon="tabler:chevron-down" className="h-4 w-4" />
                         </button>
                       </div>
                     </td>
 
                     {/* Name */}
                     <td className="p-3 font-medium text-slate-800 dark:text-slate-200">
-                      {col.label}
+                      <span className="flex items-center gap-1.5">
+                        {col.isPinned && (
+                          <Icon icon="tabler:pin-filled" className="h-3.5 w-3.5 text-emerald-600" />
+                        )}
+                        {col.label}
+                      </span>
                     </td>
 
                     {/* Visible */}
@@ -355,7 +372,7 @@ export const CustomisationModal: React.FC<Props> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t pt-4 px-6 pb-6 dark:border-slate-800">
+        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/60 px-6 py-4 dark:border-slate-800 dark:bg-slate-900/40">
           <Button
             onClick={handleReset}
             variant="cancel"
