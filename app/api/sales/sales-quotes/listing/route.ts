@@ -3,7 +3,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { FetchParams } from "@/types/table";
-import { SalesQuoteService } from "@/lib/services/sales/sales-quote.service";
+import {
+  SalesQuoteService,
+  type SalesQuoteConversionFilter,
+} from "@/lib/services/sales/sales-quote.service";
+
+const CONVERSION_FILTERS: SalesQuoteConversionFilter[] = [
+  "UNCONVERTED",
+  "CONVERTED",
+  "ALL",
+];
 
 export async function POST(req: NextRequest) {
   try {
@@ -16,8 +25,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const params: FetchParams = await req.json();
-    const result = await SalesQuoteService.listPaginated(companyId, params);
+    const body: FetchParams & { conversionFilter?: string } = await req.json();
+    const { conversionFilter: rawConversion, ...params } = body;
+
+    // Default: only quotes that have not been converted to an order yet.
+    const conversionFilter = CONVERSION_FILTERS.includes(
+      rawConversion as SalesQuoteConversionFilter,
+    )
+      ? (rawConversion as SalesQuoteConversionFilter)
+      : "UNCONVERTED";
+
+    const result = await SalesQuoteService.listPaginated(
+      companyId,
+      params,
+      conversionFilter,
+    );
 
     return NextResponse.json({
       data: result.data,

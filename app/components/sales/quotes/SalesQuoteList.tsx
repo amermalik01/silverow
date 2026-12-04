@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { SalesQuote } from "@/types/sales-quote";
 import { ColumnConfig, FetchParams, FetchResponse } from "@/types/table";
@@ -11,10 +11,23 @@ import { Button } from "@/components/ui/button";
 import { DataTable } from "@/app/components/DataTable/DataTable";
 import Breadcrumbs from "../../layout/shared/breadcrumb/BreadcrumbComp";
 import { getSalesQuoteCellRenderers } from "./salesQuoteCellRenderers";
+import { Icon } from "@iconify/react";
 
 type Props = {
   slug: string;
 };
+
+type ConversionFilter = "UNCONVERTED" | "CONVERTED" | "ALL";
+
+const CONVERSION_TABS: {
+  value: ConversionFilter;
+  label: string;
+  icon: string;
+}[] = [
+  { value: "UNCONVERTED", label: "Open Quotes", icon: "tabler:file-text" },
+  { value: "CONVERTED", label: "Converted", icon: "tabler:arrows-exchange" },
+  { value: "ALL", label: "All", icon: "tabler:list" },
+];
 
 export default function SalesQuoteList({ slug }: Props) {
   const cellRenderers = useMemo(() => getSalesQuoteCellRenderers(slug), [slug]);
@@ -28,16 +41,21 @@ export default function SalesQuoteList({ slug }: Props) {
     [cellRenderers],
   );
 
-  const fetchSalesQuotes = async (
-    params: FetchParams,
-  ): Promise<FetchResponse<SalesQuote>> => {
-    const res = await fetch("/api/sales/sales-quotes/listing", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params),
-    });
-    return res.json();
-  };
+  // By default only quotes that are not yet converted to a Sales Order.
+  const [conversionFilter, setConversionFilter] =
+    useState<ConversionFilter>("UNCONVERTED");
+
+  const fetchSalesQuotes = useCallback(
+    async (params: FetchParams): Promise<FetchResponse<SalesQuote>> => {
+      const res = await fetch("/api/sales/sales-quotes/listing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...params, conversionFilter }),
+      });
+      return res.json();
+    },
+    [conversionFilter],
+  );
 
   const columnsConfigApi = {
     get: async (moduleKey: string): Promise<ColumnConfig[]> => {
@@ -87,8 +105,37 @@ export default function SalesQuoteList({ slug }: Props) {
         </Button>
       </div>
 
+      {/* Conversion filter */}
+      <div
+        role="tablist"
+        aria-label="Quote conversion filter"
+        className="flex w-fit items-center gap-1 rounded-xl border border-[#d5e2d2] bg-[#eef3ec] p-1 text-xs dark:border-slate-700 dark:bg-slate-800"
+      >
+        {CONVERSION_TABS.map((tab) => {
+          const active = conversionFilter === tab.value;
+          return (
+            <button
+              key={tab.value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setConversionFilter(tab.value)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 transition-all duration-200 ${
+                active
+                  ? "bg-[#d5e2d2] font-semibold text-[#36543b] shadow-sm dark:bg-[#45634a] dark:text-white"
+                  : "text-[#6b806c] hover:bg-[#e1eadf] hover:text-[#36543b] dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+              }`}
+            >
+              <Icon icon={tab.icon} className="h-4 w-4" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
       <div className="rounded-xl border dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
         <DataTable<SalesQuote>
+          key={conversionFilter}
           moduleKey="sales_quotes"
           fetchApi={fetchSalesQuotes}
           columnsConfigApi={columnsConfigApi}

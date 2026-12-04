@@ -11,6 +11,8 @@ import {
 } from "@/types/sales-quote";
 import { SalesQuotePayloadSchema } from "@/lib/validations/sales-quote.schema";
 
+export type SalesQuoteConversionFilter = "UNCONVERTED" | "CONVERTED" | "ALL";
+
 export class SalesQuoteService {
   /* -------------------------------------------------------------------------- */
   /* LIST QUOTES                                                                */
@@ -37,6 +39,8 @@ export class SalesQuoteService {
   static async listPaginated(
     companyId: string,
     params: FetchParams,
+    /** UNCONVERTED (default) hides quotes already turned into orders. */
+    conversionFilter: SalesQuoteConversionFilter = "UNCONVERTED",
   ): Promise<FetchResponse<SalesQuote>> {
     const page = Math.max(1, Number(params.page) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(params.pageSize) || 20));
@@ -68,6 +72,15 @@ export class SalesQuoteService {
 
     const queryValues: (string | number)[] = [companyId];
     const whereClauses = ["sq.company_id = $1"];
+
+    // Converted = fully turned into a Sales Order (see convertToSalesOrder).
+    const isConvertedSql = `(COALESCE(sq.is_converted, false) = true OR sq.status::text = 'converted' OR sq.conversion_status = 'CONVERTED')`;
+
+    if (conversionFilter === "CONVERTED") {
+      whereClauses.push(isConvertedSql);
+    } else if (conversionFilter === "UNCONVERTED") {
+      whereClauses.push(`NOT ${isConvertedSql}`);
+    }
 
     if (search) {
       queryValues.push(`%${search}%`);
