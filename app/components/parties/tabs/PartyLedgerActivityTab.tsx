@@ -6,6 +6,7 @@ import { useState, useCallback, useMemo } from "react";
 import { useLoader } from "@/app/context/LoaderContext";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { Icon } from "@iconify/react";
 import { DataTable } from "@/app/components/DataTable/DataTable";
 import { ColumnConfig, FetchParams, FetchResponse } from "@/types/table";
 
@@ -18,6 +19,15 @@ import {
   getPartyLedgerCellRenderers,
   LedgerEntry,
 } from "./partyLedgerCellRenderers";
+
+export type LedgerStatusFilter = "ALL" | "OPEN" | "CLOSED" | "OVERDUE";
+
+const STATUS_TABS: { value: LedgerStatusFilter; label: string }[] = [
+  { value: "OPEN", label: "Open" },
+  { value: "OVERDUE", label: "Overdue" },
+  { value: "CLOSED", label: "Closed" },
+  { value: "ALL", label: "All" },
+];
 
 interface Summary {
   totalOriginalFCY: number;
@@ -34,6 +44,10 @@ interface Props {
   slug?: string;
   sourceDocType?: string;
   onSummaryLoaded?: (summary: Summary) => void; // Added Callback
+  /** Filter to start with (e.g. set by a General / Finance KPI tile). */
+  initialFilter?: LedgerStatusFilter;
+  /** Name of the tile that opened this view, shown as a small chip. */
+  sourceLabel?: string;
 }
 
 export default function PartyLedgerActivityTab({
@@ -43,6 +57,8 @@ export default function PartyLedgerActivityTab({
   slug,
   sourceDocType = "",
   onSummaryLoaded,
+  initialFilter = "OPEN",
+  sourceLabel,
 }: Props) {
   const { show, hide } = useLoader();
 
@@ -56,7 +72,8 @@ export default function PartyLedgerActivityTab({
   });
 
   // Controls for DataTable parameter reloading
-  const [filter, setFilter] = useState<"ALL" | "OPEN" | "CLOSED">("OPEN");
+  const [filter, setFilter] = useState<LedgerStatusFilter>(initialFilter);
+  const [showSource, setShowSource] = useState(Boolean(sourceLabel));
   const [refreshKey, setRefreshKey] = useState(0);
 
   // Modals state
@@ -308,20 +325,46 @@ export default function PartyLedgerActivityTab({
         ))}
       </div> */}
 
-      <div className="flex items-center gap-1 bg-[#eef3ec] dark:bg-slate-800 p-1 rounded-xl text-xs w-fit border border-[#d5e2d2] dark:border-slate-700">
-        {(["OPEN", "CLOSED", "ALL"] as const).map((statusTab) => (
-          <button
-            key={statusTab}
-            onClick={() => setFilter(statusTab)}
-            className={`px-4 py-2 rounded-lg transition-all duration-200 capitalize ${
-              filter === statusTab
-                ? "bg-[#d5e2d2] text-[#36543b] dark:bg-[#45634a] dark:text-white font-semibold shadow-sm"
-                : "text-[#6b806c] hover:bg-[#e1eadf] hover:text-[#36543b] dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
-            }`}
-          >
-            {statusTab.toLowerCase()}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-1 bg-[#eef3ec] dark:bg-slate-800 p-1 rounded-xl text-xs w-fit border border-[#d5e2d2] dark:border-slate-700">
+          {STATUS_TABS.map((statusTab) => (
+            <button
+              key={statusTab.value}
+              type="button"
+              onClick={() => setFilter(statusTab.value)}
+              className={`px-4 py-2 rounded-lg transition-all duration-200 ${
+                filter === statusTab.value
+                  ? "bg-[#d5e2d2] text-[#36543b] dark:bg-[#45634a] dark:text-white font-semibold shadow-sm"
+                  : "text-[#6b806c] hover:bg-[#e1eadf] hover:text-[#36543b] dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+              }`}
+            >
+              {statusTab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Where this view was opened from (KPI tile) */}
+        {showSource && sourceLabel && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 py-1 pl-2.5 pr-1 text-[11px] font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <Icon icon="tabler:filter" className="h-3.5 w-3.5" />
+            From {sourceLabel}
+            <span className="text-emerald-600/70 dark:text-emerald-500/70">
+              ·
+            </span>
+            {STATUS_TABS.find((s) => s.value === filter)?.label} entries
+            <button
+              type="button"
+              onClick={() => {
+                setShowSource(false);
+                setFilter("ALL");
+              }}
+              title="Clear filter (show all)"
+              className="ml-0.5 rounded-full p-0.5 text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+            >
+              <Icon icon="tabler:x" className="h-3 w-3" />
+            </button>
+          </span>
+        )}
       </div>
 
       {/* Enterprise Data Table */}

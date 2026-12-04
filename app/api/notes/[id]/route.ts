@@ -5,6 +5,7 @@ import { pool } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import sanitizeHtml from "sanitize-html";
+import { sanitizeNoteHtml } from "@/lib/services/notes/note-html";
 
 type Context = {
   params: Promise<{ id: string }>;
@@ -24,25 +25,7 @@ function validateNote(subject: unknown, description: unknown) {
     return "Description is required.";
   }
 
-  const cleanHtml = sanitizeHtml(description, {
-    allowedTags: [
-      "p",
-      "br",
-      "strong",
-      "b",
-      "em",
-      "i",
-      "ul",
-      "ol",
-      "li",
-      "a",
-      "blockquote",
-    ],
-    allowedAttributes: {
-      a: ["href", "target", "rel"],
-    },
-    allowedSchemes: ["http", "https", "mailto"],
-  });
+  const cleanHtml = sanitizeNoteHtml(description);
 
   // Convert sanitized HTML to plain text for validation.
   const plainText = sanitizeHtml(cleanHtml, {
@@ -145,8 +128,8 @@ export async function PUT(req: NextRequest, { params }: Context) {
       record_id.trim(),
     ];
 
-    console.log("updateQry ==== ", updateQry);
-    console.log("updateParam ==== ", updateParam);
+    // console.log("updateQry ==== ", updateQry);
+    // console.log("updateParam ==== ", updateParam);
 
     const result = await pool.query(updateQry, updateParam);
 

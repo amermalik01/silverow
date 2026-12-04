@@ -8,6 +8,11 @@ import ProspectNoteModal, { type ProspectNote } from "./ProspectNoteModal";
 import ProspectAccordionItem, {
   ProspectAccordionToolbar,
 } from "./ProspectAccordionItem";
+import {
+  NOTE_BODY_CLASS,
+  noteToPlainText,
+  toSafeNoteHtml,
+} from "@/app/components/shared/noteHtml";
 
 interface Props {
   prospectId: string;
@@ -240,10 +245,13 @@ export default function ProspectNotesList({
                   ) : undefined
                 }
               >
-                {note.content ? (
-                  <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-700 dark:text-slate-300">
-                    {note.content}
-                  </p>
+                {noteToPlainText(note.content) ? (
+                  <div
+                    className={`${NOTE_BODY_CLASS} text-sm leading-6`}
+                    dangerouslySetInnerHTML={{
+                      __html: toSafeNoteHtml(note.content),
+                    }}
+                  />
                 ) : (
                   <p className="text-sm italic text-slate-400">
                     This note has no message.

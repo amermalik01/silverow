@@ -2,6 +2,8 @@
 
 "use client";
 
+import OverviewTile from "./OverviewTile";
+import type { LedgerStatusFilter } from "./PartyLedgerActivityTab";
 import React, { useEffect, useMemo, useState } from "react";
 import { Icon } from "@iconify/react";
 import type { Party, PartyContactDraft, PartyAddressDraft } from "@/types/erp";
@@ -50,6 +52,8 @@ type Props = {
   currencies?: CompanyCurrency[];
   summaryMetrics?: CustomerSummaryMetrics;
   onOpenActivities?: () => void;
+  /** Opens the Activity view with a status filter (KPI tile click). */
+  onOpenActivityView?: (filter: LedgerStatusFilter, source: string) => void;
   onOpenStatement?: () => void;
   onOpenSalespersonDetail?: (personId?: string | number) => void;
 };
@@ -73,6 +77,7 @@ export default function GeneralTab({
   currencies = [],
   summaryMetrics,
   onOpenActivities,
+  onOpenActivityView,
   onOpenSalespersonDetail,
 }: Props) {
   const [segments, setSegments] = useState<SetupDropdownItem[]>([]);
@@ -353,8 +358,16 @@ export default function GeneralTab({
             </div>
           </div>
 
-          {/* Credit limit */}
-          <div className="rounded-xl border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/20 px-3.5 py-2.5 flex items-center gap-3">
+          {/* Credit limit -> open entries using the limit */}
+          <OverviewTile
+            className="rounded-xl border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/20 px-3.5 py-2.5 flex items-center gap-3"
+            onClick={
+              onOpenActivityView
+                ? () => onOpenActivityView("OPEN", "Credit Limit")
+                : undefined
+            }
+            hint="View open entries using the credit limit"
+          >
             <div className="w-8 h-8 rounded-lg bg-sky-600/15 dark:bg-sky-500/20 flex items-center justify-center shrink-0">
               <Icon icon="tabler:coins" className="text-emerald-800 text-3xl" />
             </div>
@@ -366,7 +379,7 @@ export default function GeneralTab({
                 {metrics.creditLimitFormatted}
               </p>
             </div>
-          </div>
+          </OverviewTile>
 
           {/* Orders this year */}
           <div className="rounded-xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/40 dark:bg-teal-950/20 px-3.5 py-2.5 flex items-center gap-3">
@@ -398,8 +411,20 @@ export default function GeneralTab({
             </div>
           </div>
 
-          {/* Last activity (opens Activity when there is one) */}
-          <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 px-3.5 py-2.5 flex items-center gap-3">
+          {/* Last activity -> all entries, newest first */}
+          <OverviewTile
+            className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 px-3.5 py-2.5 flex items-center gap-3"
+            onClick={
+              onOpenActivityView && metrics.lastActivityDate !== "—"
+                ? () => onOpenActivityView("ALL", "Last Activity")
+                : !onOpenActivityView &&
+                    onOpenActivities &&
+                    metrics.lastActivityDate !== "—"
+                  ? onOpenActivities
+                  : undefined
+            }
+            hint="View all activity"
+          >
             <div className="w-8 h-8 rounded-lg bg-slate-600/10 dark:bg-slate-500/20 flex items-center justify-center shrink-0">
               <Icon icon="tabler:clock" className="text-emerald-800 text-3xl" />
             </div>
@@ -407,25 +432,22 @@ export default function GeneralTab({
               <p className="text-[11px] text-black dark:text-slate-400 truncate">
                 Last Activity
               </p>
-              {onOpenActivities && metrics.lastActivityDate !== "—" ? (
-                <button
-                  type="button"
-                  onClick={onOpenActivities}
-                  title="Open the Activity view"
-                  className="block max-w-full truncate text-sm font-bold text-black underline-offset-2 hover:text-emerald-700 hover:underline dark:text-slate-100 tabular-nums"
-                >
-                  {metrics.lastActivityDate}
-                </button>
-              ) : (
-                <p className="text-sm font-bold text-black dark:text-slate-100 tabular-nums truncate">
-                  {metrics.lastActivityDate}
-                </p>
-              )}
+              <p className="text-sm font-bold text-black dark:text-slate-100 tabular-nums truncate">
+                {metrics.lastActivityDate}
+              </p>
             </div>
-          </div>
+          </OverviewTile>
 
-          {/* Open outstanding */}
-          <div className="rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 px-3.5 py-2.5 flex items-center gap-3">
+          {/* Open outstanding -> open entries */}
+          <OverviewTile
+            className="rounded-xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 px-3.5 py-2.5 flex items-center gap-3"
+            onClick={
+              onOpenActivityView
+                ? () => onOpenActivityView("OPEN", "Open Outstanding")
+                : undefined
+            }
+            hint="View open (outstanding) entries"
+          >
             <div className="w-8 h-8 rounded-lg bg-amber-600/15 dark:bg-amber-500/20 flex items-center justify-center shrink-0">
               <Icon icon="game-icons:cash" className="text-emerald-800 text-3xl" />
             </div>
@@ -437,7 +459,7 @@ export default function GeneralTab({
                 {metrics.openOutstandingFormatted}
               </p>
             </div>
-          </div>
+          </OverviewTile>
         </div>
       </div>
 

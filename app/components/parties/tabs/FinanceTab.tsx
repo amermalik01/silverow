@@ -2,6 +2,8 @@
 
 "use client";
 
+import OverviewTile from "./OverviewTile";
+import type { LedgerStatusFilter } from "./PartyLedgerActivityTab";
 import React, { useEffect, useMemo, useState } from "react";
 import { Icon } from "@iconify/react";
 import type { Party } from "@/types/erp";
@@ -55,6 +57,8 @@ type Props = {
   errors?: Record<string, string>;
   currencies?: CompanyCurrency[];
   financeMetrics?: FinanceSummaryMetrics;
+  /** Opens the Activity view with a status filter (KPI tile click). */
+  onOpenActivityView?: (filter: LedgerStatusFilter, source: string) => void;
 };
 
 interface SwitchPillProps {
@@ -101,6 +105,7 @@ export default function FinanceTab({
   errors = {},
   currencies = [],
   financeMetrics,
+  onOpenActivityView,
 }: Props) {
   const [masterData, setMasterData] = useState<MasterData>({
     postingGroups: [],
@@ -289,7 +294,15 @@ export default function FinanceTab({
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
-          <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 px-3.5 py-2.5 flex items-center gap-3">
+          <OverviewTile
+            className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 px-3.5 py-2.5 flex items-center gap-3"
+            onClick={
+              onOpenActivityView
+                ? () => onOpenActivityView("OPEN", "Credit Limit")
+                : undefined
+            }
+            hint="View open entries using the credit limit"
+          >
             <div className="w-8 h-8 rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
               <Icon
                 icon="tabler:id-badge-2"
@@ -304,9 +317,17 @@ export default function FinanceTab({
                 {metrics.creditLimitFormatted}
               </p>
             </div>
-          </div>
+          </OverviewTile>
 
-          <div className="rounded-xl border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/20 px-3.5 py-2.5 flex items-center gap-3">
+          <OverviewTile
+            className="rounded-xl border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/20 px-3.5 py-2.5 flex items-center gap-3"
+            onClick={
+              onOpenActivityView
+                ? () => onOpenActivityView("OPEN", "Outstanding")
+                : undefined
+            }
+            hint="View open (outstanding) entries"
+          >
             <div className="w-8 h-8 rounded-lg bg-sky-600/15 dark:bg-sky-500/20 flex items-center justify-center shrink-0">
               <Icon
                 icon="tabler:file-invoice"
@@ -321,9 +342,17 @@ export default function FinanceTab({
                 {metrics.outstandingFormatted}
               </p>
             </div>
-          </div>
+          </OverviewTile>
 
-          <div className="rounded-xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/40 dark:bg-teal-950/20 px-3.5 py-2.5 flex items-center gap-3">
+          <OverviewTile
+            className="rounded-xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/40 dark:bg-teal-950/20 px-3.5 py-2.5 flex items-center gap-3"
+            onClick={
+              onOpenActivityView
+                ? () => onOpenActivityView("OPEN", "Available Credit")
+                : undefined
+            }
+            hint="View open entries reducing available credit"
+          >
             <div className="w-8 h-8 rounded-lg bg-teal-600/15 dark:bg-teal-500/20 flex items-center justify-center shrink-0">
               <Icon
                 icon="tabler:clock-dollar"
@@ -338,9 +367,17 @@ export default function FinanceTab({
                 {metrics.availableCreditFormatted}
               </p>
             </div>
-          </div>
+          </OverviewTile>
 
-          <div className="rounded-xl border border-violet-200/80 dark:border-violet-900/60 bg-violet-50/40 dark:bg-violet-950/20 px-3.5 py-2.5 flex items-center gap-3">
+          <OverviewTile
+            className="rounded-xl border border-violet-200/80 dark:border-violet-900/60 bg-violet-50/40 dark:bg-violet-950/20 px-3.5 py-2.5 flex items-center gap-3"
+            onClick={
+              onOpenActivityView
+                ? () => onOpenActivityView("OVERDUE", "Payment Terms")
+                : undefined
+            }
+            hint="View entries past their payment terms (overdue)"
+          >
             <div className="w-8 h-8 rounded-lg bg-violet-600/15 dark:bg-violet-500/20 flex items-center justify-center shrink-0">
               <Icon
                 icon="tabler:calendar-stats"
@@ -355,7 +392,7 @@ export default function FinanceTab({
                 {metrics.paymentTermsLabel}
               </p>
             </div>
-          </div>
+          </OverviewTile>
         </div>
       </div>
 

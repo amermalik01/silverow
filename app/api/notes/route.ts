@@ -5,6 +5,7 @@ import { pool } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import sanitizeHtml from "sanitize-html";
+import { sanitizeNoteHtml } from "@/lib/services/notes/note-html";
 
 
 function logNotesError(operation: string, err: unknown) {
@@ -50,24 +51,7 @@ function validateNote(subject: unknown, description: unknown) {
   }
 
   // Sanitize HTML safely using sanitize-html (no jsdom required)
-  const cleanHtml = sanitizeHtml(description, {
-    allowedTags: [
-      "p",
-      "br",
-      "strong",
-      "b",
-      "em",
-      "i",
-      "ul",
-      "ol",
-      "li",
-      "a",
-      "blockquote",
-    ],
-    allowedAttributes: {
-      a: ["href", "target", "rel"],
-    },
-  });
+  const cleanHtml = sanitizeNoteHtml(description);
 
   // Extract readable text to check length
   const plainText = sanitizeHtml(cleanHtml, {

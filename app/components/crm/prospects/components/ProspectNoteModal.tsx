@@ -4,6 +4,13 @@
 
 import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
+import NotesRichEditor from "@/app/components/shared/NotesRichEditor";
+import {
+  noteToPlainText,
+  toSafeNoteHtml,
+} from "@/app/components/shared/noteHtml";
+
+const MAX_NOTE_LENGTH = 10000;
 
 export interface ProspectNote {
   id: string;
@@ -31,19 +38,26 @@ export default function ProspectNoteModal({
   const isEditing = Boolean(note?.id);
 
   const [title, setTitle] = useState(note?.title ?? "");
-  const [content, setContent] = useState(note?.content ?? "");
+  // Rich-text HTML (older plain-text notes are converted to paragraphs).
+  const [content, setContent] = useState(() =>
+    toSafeNoteHtml(note?.content ?? ""),
+  );
+  const [contentText, setContentText] = useState(() =>
+    noteToPlainText(note?.content ?? ""),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     setTitle(note?.title ?? "");
-    setContent(note?.content ?? "");
+    setContent(toSafeNoteHtml(note?.content ?? ""));
+    setContentText(noteToPlainText(note?.content ?? ""));
   }, [note]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!content.trim()) {
+    if (!contentText.trim()) {
       setError("Please enter the note content.");
       return;
     }
@@ -63,7 +77,7 @@ export default function ProspectNoteModal({
         },
         body: JSON.stringify({
           title: title.trim() || "General Note Entry",
-          content: content.trim(),
+          content,
         }),
       });
 
@@ -99,7 +113,7 @@ export default function ProspectNoteModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="prospect-note-title"
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#11161D]"
+        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#11161D]"
       >
         <form onSubmit={handleSubmit}>
           <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
@@ -160,20 +174,18 @@ export default function ProspectNoteModal({
                 <span className="ml-1 text-red-500">*</span>
               </label>
 
-              <textarea
-                id="prospect-note-content"
-                value={content}
-                onChange={(event) => setContent(event.target.value)}
-                rows={7}
-                maxLength={10000}
-                required
-                placeholder="Write your prospect note here..."
-                className="w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm leading-6 text-slate-900 outline-none transition-colors focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-emerald-500"
-              />
-
-              <p className="mt-1 text-right text-[11px] text-slate-400">
-                {content.length}/10000
-              </p>
+              <div id="prospect-note-content">
+                <NotesRichEditor
+                  value={content}
+                  onChange={(html, text) => {
+                    setContent(html);
+                    setContentText(text);
+                  }}
+                  disabled={saving}
+                  maxLength={MAX_NOTE_LENGTH}
+                  minHeightClassName="min-h-[180px] max-h-[320px] overflow-y-auto"
+                />
+              </div>
             </div>
 
             {error && (
@@ -199,7 +211,7 @@ export default function ProspectNoteModal({
 
             <button
               type="submit"
-              disabled={saving || !content.trim()}
+              disabled={saving || !contentText.trim()}
               className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-500"
             >
               {saving ? (

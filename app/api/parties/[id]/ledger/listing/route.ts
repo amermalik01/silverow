@@ -265,6 +265,21 @@ export async function POST(
       whereConditions.push(
         `(combined.is_open = false OR ABS(combined.remaining_amount_fcy) = 0)`,
       );
+    } else if (statusFilter === "OVERDUE") {
+      // Open documents past their due date (payment terms exceeded).
+      // Payments / credit documents carry no payment obligation, so they
+      // are left out.
+      const creditDocPattern = isSupplier
+        ? "%(PAYMENT|DEBIT_NOTE|REFUND)%"
+        : "%(PAYMENT|CREDIT_NOTE|CREDIT_MEMO|REFUND)%";
+      whereConditions.push(
+        `combined.is_open = true
+         AND ABS(combined.remaining_amount_fcy) > 0
+         AND combined.is_fx_entry = false
+         AND combined.due_date IS NOT NULL
+         AND combined.due_date::date < CURRENT_DATE
+         AND UPPER(combined.document_type) NOT SIMILAR TO '${creditDocPattern}'`,
+      );
     }
 
     // Source Document Type Filter

@@ -1,6 +1,10 @@
 // lib/services/sales/crm/prospect/prospect.service.ts
 
 import { pool } from "@/lib/db";
+import {
+  noteHtmlToText,
+  toSafeNoteHtml,
+} from "@/lib/services/notes/note-html";
 import type { PoolClient, QueryResultRow } from "pg";
 import type { FetchParams, FetchResponse } from "@/types/table";
 
@@ -189,12 +193,20 @@ function getNotePayload(rawPayload: unknown): NotePayload {
     throw new Error("Note content is required.");
   }
 
+  // Content comes from the rich-text editor (HTML with colour / highlight);
+  // legacy plain text is converted to paragraphs. Always stored sanitised.
+  const content = toSafeNoteHtml(payload.content.trim());
+
+  if (!noteHtmlToText(content)) {
+    throw new Error("Note content is required.");
+  }
+
   return {
     title:
       typeof payload.title === "string"
         ? payload.title.trim()
         : "General Note Entry",
-    content: payload.content.trim(),
+    content,
   };
 }
 

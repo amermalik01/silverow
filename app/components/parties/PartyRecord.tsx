@@ -16,7 +16,9 @@ import FinanceTab, { type FinanceSummaryMetrics } from "./tabs/FinanceTab";
 import ContactsTab from "./tabs/ContactsTab";
 import AddressesTab from "./tabs/AddressesTab";
 import PriceListTab, { PriceListDraft } from "./tabs/PriceListTab";
-import PartyLedgerActivityTab from "./tabs/PartyLedgerActivityTab";
+import PartyLedgerActivityTab, {
+  type LedgerStatusFilter,
+} from "./tabs/PartyLedgerActivityTab";
 import NotesTab from "../shared/NotesTab";
 import AttachmentsTab from "../shared/AttachmentsTab";
 
@@ -187,6 +189,20 @@ export default function PartyRecord({
   const isNew = !id;
 
   const [activeTab, setActiveTab] = useState("general");
+
+  /* Filter the Activity view opens with. KPI tiles on the General / Finance
+     tabs set it (e.g. Outstanding -> open entries); `nonce` remounts the
+     list so a new click always applies its filter. */
+  const [activityView, setActivityView] = useState<{
+    filter: LedgerStatusFilter;
+    source?: string;
+    nonce: number;
+  }>({ filter: "OPEN", nonce: 0 });
+
+  const openActivityView = (filter: LedgerStatusFilter = "OPEN", source?: string) => {
+    setActivityView((prev) => ({ filter, source, nonce: prev.nonce + 1 }));
+    setActiveTab("activities");
+  };
   /* New records open straight in edit mode */
   const [isEditing, setIsEditing] = useState(isNew);
 
@@ -748,7 +764,7 @@ export default function PartyRecord({
           openEntriesCount={ledgerSummary.openCount}
           lcyBalance={ledgerSummary.totalRemainingLCY}
           isNew={isNew}
-          onOpenActivities={isNew ? undefined : () => setActiveTab("activities")}
+          onOpenActivities={isNew ? undefined : () => openActivityView("OPEN")}
           activityActive={activeTab === "activities"}
           activitySubtitle={
             partyMetrics?.lastActivityAt
@@ -836,7 +852,8 @@ export default function PartyRecord({
               currencies={currencies}
               isReadonly={effectiveReadonly}
               summaryMetrics={summaryMetrics}
-              onOpenActivities={() => setActiveTab("activities")}
+              onOpenActivities={() => openActivityView("ALL")}
+              onOpenActivityView={isNew ? undefined : openActivityView}
             />
           )}
 
@@ -848,6 +865,7 @@ export default function PartyRecord({
               errors={formErrors}
               currencies={currencies}
               financeMetrics={financeMetrics}
+              onOpenActivityView={isNew ? undefined : openActivityView}
             />
           )}
 
@@ -907,6 +925,9 @@ export default function PartyRecord({
 
           {activeTab === "activities" && (
             <PartyLedgerActivityTab
+              key={activityView.nonce}
+              initialFilter={activityView.filter}
+              sourceLabel={activityView.source}
               partyId={id}
               partyType={
                 module === "supplier" || account.is_supplier
