@@ -1,61 +1,33 @@
 // app/api/hr/leaves/route.ts
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-import { getCompanyId } from "@/lib/auth/getCompanyId";
-
+import { withPermission } from "@/lib/auth/authorize";
 import { LeaveService } from "@/lib/services/hr/leave.service";
+import { leaveFilterSchema, leaveRequestSchema } from "@/lib/validations/leave.schema";
 
-export async function GET() {
+import { leaveErrorResponse } from "./_shared";
+
+export const GET = withPermission("hr_leave.view", async (req, _context: unknown, auth) => {
   try {
-    const companyId = await getCompanyId();
-
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const data = await LeaveService.list(companyId);
-
-    return NextResponse.json({
-      data,
-    });
-  } catch (err) {
-    console.error(err);
-
-    return NextResponse.json(
-      {
-        error: "Failed to load leaves",
-      },
-      {
-        status: 500,
-      },
+    const params = Object.fromEntries(
+      [...new URL(req.url).searchParams.entries()].filter(([, value]) => value !== ""),
     );
-  }
-}
+    const filter = leaveFilterSchema.parse(params);
 
-export async function POST(req: NextRequest) {
+    return NextResponse.json({ data: await LeaveService.list(auth, filter) });
+  } catch (err) {
+    return leaveErrorResponse(err, "Could not load leave requests");
+  }
+});
+
+export const POST = withPermission("hr_leave.create", async (req, _context: unknown, auth) => {
   try {
-    const companyId = await getCompanyId();
+    const input = leaveRequestSchema.parse(await req.json());
+    const id = await LeaveService.create(auth, input);
 
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const body = await req.json();
-
-    const result = await LeaveService.create(companyId, body);
-
-    return NextResponse.json(result);
+    return NextResponse.json({ data: await LeaveService.find(auth, id) }, { status: 201 });
   } catch (err) {
-    console.error(err);
-
-    return NextResponse.json(
-      {
-        error: "Failed to create leave",
-      },
-      {
-        status: 500,
-      },
-    );
+    return leaveErrorResponse(err, "Could not save the leave request");
   }
-}
+});

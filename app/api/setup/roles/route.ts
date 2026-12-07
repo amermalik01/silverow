@@ -1,73 +1,55 @@
 // app/api/setup/roles/route.ts
 import { NextRequest, NextResponse } from "next/server";
 
-import { getCompanyId } from "@/lib/auth/getCompanyId";
+import { authorize } from "@/lib/auth/authorize";
+import { isDatabaseError } from "@/lib/db";
 import { RoleService } from "@/lib/services/auth/role.service";
+import { roleSchema } from "@/lib/validations/role.schema";
 
 export async function GET() {
   try {
-    const companyId = await getCompanyId();
+    const auth = await authorize("hr_roles.view");
 
-    if (!companyId) {
-      return NextResponse.json(
-        {
-          error: "Unauthorized",
-        },
-        {
-          status: 401,
-        },
-      );
-    }
+    if (!auth.ok) return auth.response;
 
-    const data = await RoleService.list(companyId);
+    const data = await RoleService.list(auth.ctx.companyId);
 
-    return NextResponse.json({
-      data,
-    });
+    return NextResponse.json({ data });
   } catch (err) {
     console.error(err);
 
-    return NextResponse.json(
-      {
-        error: "Failed to load roles",
-      },
-      {
-        status: 500,
-      },
-    );
+    return NextResponse.json({ error: "Failed to load roles" }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const companyId = await getCompanyId();
+    const auth = await authorize("hr_roles.create");
 
-    if (!companyId) {
+    if (!auth.ok) return auth.response;
+
+    const parsed = roleSchema.safeParse(await req.json());
+
+    if (!parsed.success) {
       return NextResponse.json(
-        {
-          error: "Unauthorized",
-        },
-        {
-          status: 401,
-        },
+        { error: parsed.error.issues[0]?.message ?? "Invalid role" },
+        { status: 400 },
       );
     }
 
-    const body = await req.json();
+    const data = await RoleService.create(auth.ctx.companyId, parsed.data);
 
-    const data = await RoleService.create(companyId, body);
-
-    return NextResponse.json(data);
+    return NextResponse.json({ data }, { status: 201 });
   } catch (err) {
+    if (isDatabaseError(err) && err.code === "23505") {
+      return NextResponse.json(
+        { error: "A role with this name already exists" },
+        { status: 409 },
+      );
+    }
+
     console.error(err);
 
-    return NextResponse.json(
-      {
-        error: err instanceof Error ? err.message : "Failed to create role",
-      },
-      {
-        status: 500,
-      },
-    );
+    return NextResponse.json({ error: "Failed to create role" }, { status: 500 });
   }
 }

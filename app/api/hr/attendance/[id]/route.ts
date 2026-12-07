@@ -1,103 +1,38 @@
 // app/api/hr/attendance/[id]/route.ts
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { z } from "zod";
 
-import { getCompanyId } from "@/lib/auth/getCompanyId";
-
+import { withPermission } from "@/lib/auth/authorize";
 import { AttendanceService } from "@/lib/services/hr/attendance.service";
+import { attendanceUpdateSchema } from "@/lib/validations/hr/attendance.schema";
 
-export async function GET(
-  req: NextRequest,
-  {
-    params,
-  }: {
-    params: Promise<{ id: string }>;
-  },
-) {
+import { attendanceErrorResponse } from "../_shared";
+
+type Context = { params: Promise<{ id: string }> };
+
+const idSchema = z.guid("Unknown attendance record");
+
+export const GET = withPermission("hr_attendance.view", async (_req, context: Context, auth) => {
   try {
-    const companyId = await getCompanyId();
+    const id = idSchema.parse((await context.params).id);
 
-    const { id } = await params;
-
-    const data = await AttendanceService.get(companyId!, id);
-
-    return NextResponse.json(data);
+    return NextResponse.json({ data: await AttendanceService.find(auth, id) });
   } catch (err) {
-    console.error(err);
-
-    return NextResponse.json(
-      {
-        error: "Failed to load attendance",
-      },
-      {
-        status: 500,
-      },
-    );
+    return attendanceErrorResponse(err, "Could not load the attendance record");
   }
-}
+});
 
-export async function PUT(
-  req: NextRequest,
-  {
-    params,
-  }: {
-    params: Promise<{ id: string }>;
-  },
-) {
+export const PUT = withPermission("hr_attendance.edit", async (req, context: Context, auth) => {
   try {
-    const companyId = await getCompanyId();
+    const id = idSchema.parse((await context.params).id);
+    const input = attendanceUpdateSchema.parse(await req.json());
 
-    const { id } = await params;
+    await AttendanceService.update(auth, id, input);
 
-    const body = await req.json();
-
-    await AttendanceService.update(companyId!, id, body);
-
-    return NextResponse.json({
-      success: true,
-    });
+    return NextResponse.json({ data: await AttendanceService.find(auth, id) });
   } catch (err) {
-    console.error(err);
-
-    return NextResponse.json(
-      {
-        error: "Failed to update attendance",
-      },
-      {
-        status: 500,
-      },
-    );
+    return attendanceErrorResponse(err, "Could not save the attendance record");
   }
-}
+});
 
-export async function DELETE(
-  req: NextRequest,
-  {
-    params,
-  }: {
-    params: Promise<{ id: string }>;
-  },
-) {
-  try {
-    const companyId = await getCompanyId();
-
-    const { id } = await params;
-
-    await AttendanceService.delete(companyId!, id);
-
-    return NextResponse.json({
-      success: true,
-    });
-  } catch (err) {
-    console.error(err);
-
-    return NextResponse.json(
-      {
-        error: "Failed to delete attendance",
-      },
-      {
-        status: 500,
-      },
-    );
-  }
-}

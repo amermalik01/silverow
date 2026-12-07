@@ -29,11 +29,32 @@ export type Attachment = {
   created_by_name?: string | null;
 };
 
+// type Props = {
+//   module: string;
+//   recordId: string;
+//   readonly?: boolean;
+//   onRequestEdit?: () => void;
+// };
+
 type Props = {
   module: string;
   recordId: string;
   readonly?: boolean;
   onRequestEdit?: () => void;
+  /** Folder cards and the "save to folder" picker. Off for simple lists such as leave proof. */
+  showFolders?: boolean;
+  /** Folder add / rename / delete. Needs the folder write API for the module. */
+  manageFolders?: boolean;
+  /** Delete button per file. Off unless the module allows removing files. */
+  allowDelete?: boolean;
+  /** Heading shown above the files. */
+  title?: string;
+  /** Text when there are no files yet. */
+  emptyText?: string;
+  /** Upload box text under the button. */
+  uploadHint?: string;
+  /** Told when files are added, e.g. so a list can refresh its paperclip count. */
+  onChanged?: () => void;
 };
 
 /** Modules whose records are parties (share the "parties" folder set). */
@@ -97,11 +118,26 @@ function inferFolderFromFile(
   return fallback;
 }
 
+// export default function AttachmentsTab({
+//   module,
+//   recordId,
+//   readonly = false,
+//   showFolders = true,
+//   onRequestEdit,
+// }: Props) {
+
 export default function AttachmentsTab({
   module,
   recordId,
   readonly = false,
   onRequestEdit,
+  showFolders = true,
+  manageFolders = false,
+  allowDelete = false,
+  title = "Attachments",
+  emptyText,
+  uploadHint = "Drag & drop files here or click to browse • PDF, Excel, Word, Images (max 10 MB)",
+  onChanged,
 }: Props) {
   const [files, setFiles] = useState<Attachment[]>([]);
   const [loading, setLoading] = useState(true);

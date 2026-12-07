@@ -49,6 +49,7 @@
     "dotenv-config": "^0.1.1",
     "embla-carousel-react": "^8.6.0",
     "input-otp": "^1.4.2",
+    "ioredis": "^6.1.1",
     "lodash": "^4.17.21",
     "lucide-react": "^0.540.0",
     "moment": "2.29.4",

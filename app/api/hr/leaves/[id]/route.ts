@@ -1,73 +1,38 @@
 // app/api/hr/leaves/[id]/route.ts
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { z } from "zod";
 
-import { getCompanyId } from "@/lib/auth/getCompanyId";
-
+import { withPermission } from "@/lib/auth/authorize";
 import { LeaveService } from "@/lib/services/hr/leave.service";
+import { leaveRequestSchema } from "@/lib/validations/leave.schema";
 
-export async function PUT(
-  req: NextRequest,
-  {
-    params,
-  }: {
-    params: Promise<{ id: string }>;
-  },
-) {
+import { leaveErrorResponse } from "../_shared";
+
+type Context = { params: Promise<{ id: string }> };
+
+const idSchema = z.guid("Unknown leave request");
+
+export const GET = withPermission("hr_leave.view", async (_req, context: Context, auth) => {
   try {
-    const companyId = await getCompanyId();
+    const id = idSchema.parse((await context.params).id);
 
-    const body = await req.json();
-
-    const { id } = await params;
-
-    await LeaveService.update(companyId!, id, body);
-
-    return NextResponse.json({
-      success: true,
-    });
+    return NextResponse.json({ data: await LeaveService.find(auth, id) });
   } catch (err) {
-    console.error(err);
-
-    return NextResponse.json(
-      {
-        error: "Failed to update leave",
-      },
-      {
-        status: 500,
-      },
-    );
+    return leaveErrorResponse(err, "Could not load the leave request");
   }
-}
+});
 
-export async function DELETE(
-  req: NextRequest,
-  {
-    params,
-  }: {
-    params: Promise<{ id: string }>;
-  },
-) {
+export const PUT = withPermission("hr_leave.edit", async (req, context: Context, auth) => {
   try {
-    const companyId = await getCompanyId();
+    const id = idSchema.parse((await context.params).id);
+    const input = leaveRequestSchema.parse(await req.json());
 
-    const { id } = await params;
+    await LeaveService.update(auth, id, input);
 
-    await LeaveService.delete(companyId!, id);
-
-    return NextResponse.json({
-      success: true,
-    });
+    return NextResponse.json({ data: await LeaveService.find(auth, id) });
   } catch (err) {
-    console.error(err);
-
-    return NextResponse.json(
-      {
-        error: "Failed to delete leave",
-      },
-      {
-        status: 500,
-      },
-    );
+    return leaveErrorResponse(err, "Could not update the leave request");
   }
-}
+});
+

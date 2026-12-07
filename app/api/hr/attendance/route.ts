@@ -1,62 +1,30 @@
 // app/api/hr/attendance/route.ts
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
-import { getCompanyId } from "@/lib/auth/getCompanyId";
-
+import { withPermission } from "@/lib/auth/authorize";
 import { AttendanceService } from "@/lib/services/hr/attendance.service";
+import { attendanceFilterSchema, attendanceSchema } from "@/lib/validations/hr/attendance.schema";
 
-export async function GET() {
+import { attendanceErrorResponse, queryParams } from "./_shared";
+
+export const GET = withPermission("hr_attendance.view", async (req, _context: unknown, auth) => {
   try {
-    const companyId = await getCompanyId();
+    const filter = attendanceFilterSchema.parse(queryParams(req));
 
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const data = await AttendanceService.list(companyId);
-
-    return NextResponse.json({
-      data,
-    });
+    return NextResponse.json({ data: await AttendanceService.list(auth, filter) });
   } catch (err) {
-    console.error(err);
-
-    return NextResponse.json(
-      {
-        error: "Failed to load attendance",
-      },
-      {
-        status: 500,
-      },
-    );
+    return attendanceErrorResponse(err, "Could not load attendance");
   }
-}
+});
 
-export async function POST(req: NextRequest) {
+export const POST = withPermission("hr_attendance.create", async (req, _context: unknown, auth) => {
   try {
-    const companyId = await getCompanyId();
+    const input = attendanceSchema.parse(await req.json());
+    const id = await AttendanceService.create(auth, input);
 
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const body = await req.json();
-
-    const data = await AttendanceService.create(companyId, body);
-
-    return NextResponse.json(data);
+    return NextResponse.json({ data: await AttendanceService.find(auth, id) }, { status: 201 });
   } catch (err) {
-    console.error(err);
-
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Failed to create attendance",
-      },
-      {
-        status: 500,
-      },
-    );
+    return attendanceErrorResponse(err, "Could not save attendance");
   }
-}
+});
