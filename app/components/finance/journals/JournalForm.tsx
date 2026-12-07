@@ -747,7 +747,7 @@ export default function JournalForm({
   const lookupButton =
     "flex h-8 w-7 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400 dark:disabled:border-slate-700 dark:disabled:bg-slate-800";
   const thClass =
-    "px-1 py-2.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-50";
+    "px-1 py-2.5 text-[12px] font-semibold tracking-wide text-emerald-50";
 
   return (
     <div className="space-y-5">
@@ -900,14 +900,14 @@ export default function JournalForm({
       {/* Summary tiles */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50 to-white p-4 dark:border-emerald-900/60 dark:from-emerald-950/40 dark:to-[#11161D]">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+          <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-emerald-700 dark:text-emerald-400">
             <Icon icon="tabler:list-numbers" className="h-4 w-4" />
             Lines
           </div>
           <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{lines.length}</p>
         </div>
         <div className="rounded-2xl border border-sky-200/80 bg-gradient-to-br from-sky-50 to-white p-4 dark:border-sky-900/60 dark:from-sky-950/40 dark:to-[#11161D]">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-400">
+          <div className="flex items-center gap-2 text-xs font-semibold  tracking-wider text-sky-700 dark:text-sky-400">
             <Icon icon="tabler:arrow-down-left" className="h-4 w-4" />
             Total Debit ({baseCurrencyCode})
           </div>
@@ -916,7 +916,7 @@ export default function JournalForm({
           </p>
         </div>
         <div className="rounded-2xl border border-violet-200/80 bg-gradient-to-br from-violet-50 to-white p-4 dark:border-violet-900/60 dark:from-violet-950/40 dark:to-[#11161D]">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-violet-700 dark:text-violet-400">
+          <div className="flex items-center gap-2 text-xs font-semibold  tracking-wider text-violet-700 dark:text-violet-400">
             <Icon icon="tabler:arrow-up-right" className="h-4 w-4" />
             Total Credit ({baseCurrencyCode})
           </div>
@@ -932,7 +932,7 @@ export default function JournalForm({
           }`}
         >
           <div
-            className={`flex items-center gap-2 text-xs font-semibold uppercase tracking-wider ${
+            className={`flex items-center gap-2 text-xs font-semibold tracking-wider ${
               isBalanced ? "text-emerald-100" : "text-red-700 dark:text-red-400"
             }`}
           >
@@ -1286,7 +1286,7 @@ export default function JournalForm({
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-emerald-200 bg-emerald-50/70 font-semibold text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
-                <td colSpan={9} className="px-3 py-3 text-right text-xs uppercase tracking-wider">
+                <td colSpan={9} className="px-3 py-3 text-right text-xs tracking-wider">
                   Converted totals ({baseCurrencyCode}) &middot; Dr {fmt(totalDebitConverted)} &middot; Cr{" "}
                   {fmt(totalCreditConverted)}
                 </td>

@@ -65,7 +65,7 @@ export default function ItemJournalTable({
         </colgroup>
 
         <thead>
-          <tr className="bg-emerald-800 text-[11px] font-semibold uppercase tracking-wide text-emerald-50 dark:bg-emerald-900">
+          <tr className="bg-emerald-800 text-[12px] font-semibold tracking-wide text-emerald-50 dark:bg-emerald-900">
             <th className="p-2">Posting Date</th>
             <th className="p-2">Tx Type</th>
             <th className="p-2">Item No.</th>

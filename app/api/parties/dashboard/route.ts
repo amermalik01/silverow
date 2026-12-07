@@ -69,11 +69,13 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Invalid role." }, { status: 400 });
     }
 
-    /* Period (default: this year to date) and the previous period */
+    /* Period (default: this month to date) and the previous period */
     const today = new Date();
     const fromParam = search.get("from");
     const toParam = search.get("to");
-    const from = isDate(fromParam) ? fromParam : `${today.getFullYear()}-01-01`;
+    const from = isDate(fromParam)
+      ? fromParam
+      : `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-01`;
     const to = isDate(toParam) ? toParam : ymd(today);
 
     const fromDate = new Date(`${from}T00:00:00Z`);
@@ -202,7 +204,27 @@ export async function GET(req: NextRequest) {
       {} as Record<string, unknown>,
     );
 
-    /* ---------- Monthly sales (max 24 months) ---------- */
+    /* ---------- Sales trend ----------
+       Short periods (<= 62 days, e.g. "This Month") are shown per day,
+       longer ones per month (max 24 months). */
+    const granularity: "day" | "month" = days <= 62 ? "day" : "month";
+    const seriesSql =
+      granularity === "day"
+        ? {
+            start: `$2::date`,
+            end: `$3::date`,
+            step: `interval '1 day'`,
+            trunc: `date_trunc('day', e.posting_date)::date`,
+            format: `'YYYY-MM-DD'`,
+          }
+        : {
+            start: `GREATEST(date_trunc('month', $2::date), date_trunc('month', $3::date) - interval '23 months')`,
+            end: `date_trunc('month', $3::date)`,
+            step: `interval '1 month'`,
+            trunc: `date_trunc('month', e.posting_date)::date`,
+            format: `'YYYY-MM'`,
+          };
+
     const monthly = await safe(
       "monthly",
       async () => {
@@ -210,20 +232,20 @@ export async function GET(req: NextRequest) {
           `
           WITH months AS (
             SELECT generate_series(
-              GREATEST(date_trunc('month', $2::date), date_trunc('month', $3::date) - interval '23 months'),
-              date_trunc('month', $3::date),
-              interval '1 month'
+              ${seriesSql.start},
+              ${seriesSql.end},
+              ${seriesSql.step}
             )::date AS m
           ),
           amounts AS (
-            SELECT date_trunc('month', e.posting_date)::date AS m, SUM(${signedAmount}) AS amount
+            SELECT ${seriesSql.trunc} AS m, SUM(${signedAmount}) AS amount
             FROM ${ledgerTable} e
             ${partyJoin}
             WHERE e.company_id = $1
               AND e.posting_date::date BETWEEN $2::date AND $3::date
             GROUP BY 1
           )
-          SELECT to_char(months.m, 'YYYY-MM') AS month, COALESCE(amounts.amount, 0) AS amount
+          SELECT to_char(months.m, ${seriesSql.format}) AS month, COALESCE(amounts.amount, 0) AS amount
           FROM months
           LEFT JOIN amounts ON amounts.m = months.m
           ORDER BY months.m
@@ -233,6 +255,34 @@ export async function GET(req: NextRequest) {
         return res.rows.map((r) => ({ month: r.month, amount: toNumber(r.amount) }));
       },
       [] as { month: string; amount: number }[],
+    );
+
+    /* ---------- Credit notes (customers) / debit notes (suppliers) ---------- */
+    const creditDocCondition = isPurchase
+      ? `(UPPER(e.document_type) LIKE '%DEBIT_NOTE%' OR UPPER(e.document_type) LIKE '%CREDIT_MEMO%')`
+      : `(UPPER(e.document_type) LIKE '%CREDIT_MEMO%' OR UPPER(e.document_type) LIKE '%CREDIT_NOTE%')`;
+
+    const creditNotes = await safe(
+      "creditNotes",
+      async () => {
+        const res = await pool.query(
+          `
+          SELECT
+            COUNT(*) FILTER (WHERE e.posting_date::date BETWEEN $2::date AND $3::date) AS current,
+            COUNT(*) FILTER (WHERE e.posting_date::date BETWEEN $4::date AND $5::date) AS previous,
+            COALESCE(SUM(ABS(${lcy})) FILTER (
+              WHERE e.posting_date::date BETWEEN $2::date AND $3::date
+            ), 0) AS amount
+          FROM ${ledgerTable} e
+          ${partyJoin}
+          WHERE e.company_id = $1
+            AND ${creditDocCondition}
+          `,
+          [companyId, from, to, prevFrom, prevTo],
+        );
+        return res.rows[0] ?? {};
+      },
+      {} as Record<string, unknown>,
     );
 
     /* ---------- Sales by segment (falls back to party count) ---------- */
@@ -443,6 +493,7 @@ export async function GET(req: NextRequest) {
     const active = toNumber(counts.active);
     const ordersCurrent = toNumber(orders.current);
     const salesCurrent = toNumber(sales.current);
+    const creditNotesCurrent = toNumber(creditNotes.current);
 
     return NextResponse.json(
       {
@@ -459,7 +510,14 @@ export async function GET(req: NextRequest) {
           ordersChange: pctChange(ordersCurrent, toNumber(orders.previous)),
           sales: salesCurrent,
           salesChange: pctChange(salesCurrent, toNumber(sales.previous)),
+          creditNotes: creditNotesCurrent,
+          creditNotesChange: pctChange(
+            creditNotesCurrent,
+            toNumber(creditNotes.previous),
+          ),
+          creditNotesAmount: toNumber(creditNotes.amount),
         },
+        granularity,
         monthly,
         segments,
         recentParties,

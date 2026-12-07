@@ -201,7 +201,7 @@ export default function AttendanceDayTab({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-sm">
             <thead>
-              <tr className="border-b border-slate-100 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-800">
+              <tr className="border-b border-slate-100 text-left text-[12px] font-semibold tracking-wide text-slate-500 dark:border-slate-800">
                 <th className="w-8 pb-2" />
                 <th className="pb-2">Person</th>
                 <th className="pb-2">Status</th>

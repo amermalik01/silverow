@@ -6,6 +6,7 @@ import OverviewTile from "./OverviewTile";
 import type { LedgerStatusFilter } from "./PartyLedgerActivityTab";
 import React, { useEffect, useMemo, useState } from "react";
 import { Icon } from "@iconify/react";
+import { useParams, useRouter } from "next/navigation";
 import type { Party, PartyContactDraft, PartyAddressDraft } from "@/types/erp";
 import MasterDropdown from "../../common/MasterDropdown";
 import SalespersonLookupModal, {
@@ -38,6 +39,44 @@ export interface CustomerSummaryMetrics {
   totalSpendThisYearFormatted?: string;
   lastActivityDate?: string;
   openOutstandingFormatted?: string;
+  overdueInvoicesCount?: number;
+}
+
+interface SwitchPillProps {
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}
+
+function SwitchPill({ checked, disabled, onChange, label }: SwitchPillProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => !disabled && onChange(!checked)}
+      className={`inline-flex items-center gap-2 text-sm font-medium transition-colors ${
+        disabled ? "opacity-60 cursor-not-allowed" : "cursor-pointer"
+      }`}
+    >
+      <span
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
+          checked
+            ? "bg-emerald-600 border-emerald-600"
+            : "bg-slate-200 dark:bg-slate-800 border-slate-300 dark:border-slate-700"
+        }`}
+      >
+        <span
+          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-2xs transition-transform ${
+            checked ? "translate-x-4.5" : "translate-x-0.5"
+          }`}
+        />
+      </span>
+      <span className="text-slate-700 dark:text-slate-200">{label}</span>
+    </button>
+  );
 }
 
 type Props = {
@@ -80,6 +119,33 @@ export default function GeneralTab({
   onOpenActivityView,
   onOpenSalespersonDetail,
 }: Props) {
+  const router = useRouter();
+  const routeParams = useParams<{ slug?: string }>();
+  const companySlug =
+    typeof routeParams?.slug === "string" ? routeParams.slug : "";
+
+  /* Suppliers / SRM vendors -> purchase documents, others -> sales. */
+  const isPurchaseParty = !!(account.is_supplier || account.is_srm_vendor);
+  const partyName = account.name || "";
+
+  /** Opens a document list filtered to this party (?party=…&partyName=…). */
+  const openPartyDocs = (kind: "orders" | "invoices") => {
+    if (!companySlug || !account.id) return;
+    const base = isPurchaseParty
+      ? kind === "orders"
+        ? "purchases/purchase-orders"
+        : "purchases/purchase-invoices"
+      : kind === "orders"
+        ? "sales/orders"
+        : "sales/invoices";
+    const query = new URLSearchParams({
+      party: String(account.id),
+      partyName,
+    });
+    router.push(`/${companySlug}/${base}?${query.toString()}`);
+  };
+  const canOpenDocs = !!companySlug && !!account.id;
+
   const [segments, setSegments] = useState<SetupDropdownItem[]>([]);
   const [territories, setTerritories] = useState<SetupDropdownItem[]>([]);
   const [buyingGroups, setBuyingGroups] = useState<SetupDropdownItem[]>([]);
@@ -309,7 +375,16 @@ export default function GeneralTab({
     totalSpendThisYearFormatted: "—",
     lastActivityDate: "—",
     openOutstandingFormatted: "—",
+    overdueInvoicesCount: undefined as number | undefined,
   };
+
+  const sinceLabel = account?.is_customer
+    ? "Customer Since"
+    : account?.is_supplier
+      ? "Supplier Since"
+      : "SRM Since";
+
+  const overdueCount = metrics.overdueInvoicesCount;
 
   const formatFCY = (val: number, code: string) => {
     const validCode =
@@ -334,29 +409,63 @@ export default function GeneralTab({
       {/* TOP KPI STRIP — same tile style as the Finance tab overview */}
       <div className="flex flex-col xl:flex-row xl:items-center gap-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-black dark:text-slate-100 shrink-0 px-1">
-          <Icon icon="tabler:chart-dots" className="text-emerald-800 text-3xl" />
+          <Icon
+            icon="tabler:chart-dots"
+            className="text-emerald-800 text-3xl"
+          />
           <span>Account Overview</span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-3 flex-1">
-          {/* Since */}
-          <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 px-3.5 py-2.5 flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
-              <Icon icon="tabler:calendar" className="text-emerald-800 text-3xl" />
+          {/* Overdue -> overdue entries in Activity */}
+          <OverviewTile
+            className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-3 ${
+              overdueCount
+                ? "border-rose-200/80 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20"
+                : "border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20"
+            }`}
+            onClick={
+              onOpenActivityView
+                ? () => onOpenActivityView("OVERDUE", "Overdue")
+                : undefined
+            }
+            hint="View overdue entries in Activity"
+          >
+            <div
+              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                overdueCount
+                  ? "bg-rose-600/15 dark:bg-rose-500/20"
+                  : "bg-emerald-600/15 dark:bg-emerald-500/20"
+              }`}
+            >
+              <Icon
+                icon="tabler:alarm"
+                className={`text-3xl ${
+                  overdueCount ? "text-rose-700" : "text-emerald-800"
+                }`}
+              />
             </div>
             <div className="min-w-0">
               <p className="text-[11px] text-black dark:text-slate-400 truncate">
-                {account?.is_customer
-                  ? "Customer Since"
-                  : account?.is_supplier
-                    ? "Supplier Since"
-                    : "SRM Since"}
+                Overdue
               </p>
-              <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums truncate">
-                {metrics.customerSince}
+              <p
+                className={`text-sm font-bold tabular-nums truncate ${
+                  overdueCount
+                    ? "text-rose-700 dark:text-rose-400"
+                    : "text-emerald-700 dark:text-emerald-400"
+                }`}
+              >
+                {overdueCount === undefined
+                  ? "—"
+                  : overdueCount === 0
+                    ? "None"
+                    : `${overdueCount.toLocaleString("en-GB")} ${
+                        overdueCount === 1 ? "invoice" : "invoices"
+                      }`}
               </p>
             </div>
-          </div>
+          </OverviewTile>
 
           {/* Credit limit -> open entries using the limit */}
           <OverviewTile
@@ -381,10 +490,19 @@ export default function GeneralTab({
             </div>
           </OverviewTile>
 
-          {/* Orders this year */}
-          <div className="rounded-xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/40 dark:bg-teal-950/20 px-3.5 py-2.5 flex items-center gap-3">
+          {/* Orders this year -> sales / purchase orders of this party */}
+          <OverviewTile
+            className="rounded-xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/40 dark:bg-teal-950/20 px-3.5 py-2.5 flex items-center gap-3"
+            onClick={canOpenDocs ? () => openPartyDocs("orders") : undefined}
+            hint={`View ${isPurchaseParty ? "purchase" : "sales"} orders of this ${
+              isPurchaseParty ? "supplier" : "customer"
+            }`}
+          >
             <div className="w-8 h-8 rounded-lg bg-teal-600/15 dark:bg-teal-500/20 flex items-center justify-center shrink-0">
-              <Icon icon="tabler:shopping-cart" className="text-emerald-800 text-3xl" />
+              <Icon
+                icon="tabler:shopping-cart"
+                className="text-emerald-800 text-3xl"
+              />
             </div>
             <div className="min-w-0">
               <p className="text-[11px] text-black dark:text-slate-400 truncate">
@@ -394,12 +512,21 @@ export default function GeneralTab({
                 {metrics.totalOrdersThisYear}
               </p>
             </div>
-          </div>
+          </OverviewTile>
 
-          {/* Spend this year */}
-          <div className="rounded-xl border border-violet-200/80 dark:border-violet-900/60 bg-violet-50/40 dark:bg-violet-950/20 px-3.5 py-2.5 flex items-center gap-3">
+          {/* Spend this year -> sales / purchase invoices of this party */}
+          <OverviewTile
+            className="rounded-xl border border-violet-200/80 dark:border-violet-900/60 bg-violet-50/40 dark:bg-violet-950/20 px-3.5 py-2.5 flex items-center gap-3"
+            onClick={canOpenDocs ? () => openPartyDocs("invoices") : undefined}
+            hint={`View ${isPurchaseParty ? "purchase" : "sales"} invoices of this ${
+              isPurchaseParty ? "supplier" : "customer"
+            }`}
+          >
             <div className="w-8 h-8 rounded-lg bg-violet-600/15 dark:bg-violet-500/20 flex items-center justify-center shrink-0">
-              <Icon icon="tabler:stack-2" className="text-emerald-800 text-3xl" />
+              <Icon
+                icon="tabler:stack-2"
+                className="text-emerald-800 text-3xl"
+              />
             </div>
             <div className="min-w-0">
               <p className="text-[11px] text-black dark:text-slate-400 truncate">
@@ -409,7 +536,7 @@ export default function GeneralTab({
                 {metrics.totalSpendThisYearFormatted}
               </p>
             </div>
-          </div>
+          </OverviewTile>
 
           {/* Last activity -> all entries, newest first */}
           <OverviewTile
@@ -449,7 +576,10 @@ export default function GeneralTab({
             hint="View open (outstanding) entries"
           >
             <div className="w-8 h-8 rounded-lg bg-amber-600/15 dark:bg-amber-500/20 flex items-center justify-center shrink-0">
-              <Icon icon="game-icons:cash" className="text-emerald-800 text-3xl" />
+              <Icon
+                icon="game-icons:cash"
+                className="text-emerald-800 text-3xl"
+              />
             </div>
             <div className="min-w-0">
               <p className="text-[11px] text-black dark:text-slate-400 truncate">
@@ -1110,7 +1240,24 @@ export default function GeneralTab({
               </span>
 
               {account.is_customer && (
-                <label className="flex items-center gap-2 text-sm text-black dark:text-slate-400 cursor-pointer">
+                <SwitchPill
+                  label="Anonymous Customer"
+                  checked={!!account.anonymous_customer}
+                  disabled={isReadonly}
+                  onChange={(val) => updateField("anonymous_customer", val)}
+                />
+              )}
+
+              {account.is_supplier && (
+                <SwitchPill
+                  label="Anonymous Supplier"
+                  checked={!!account.anonymous_supplier}
+                  disabled={isReadonly}
+                  onChange={(val) => updateField("anonymous_supplier", val)}
+                />
+              )}
+
+              {/* <label className="flex items-center gap-2 text-sm text-black dark:text-slate-400 cursor-pointer">
                   <input
                     type="checkbox"
                     disabled={isReadonly}
@@ -1121,10 +1268,10 @@ export default function GeneralTab({
                     className="rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500"
                   />
                   <span>Anonymous Customer</span>
-                </label>
-              )}
+                </label> */}
 
-              {account.is_supplier && (
+              
+              {/* {account.is_supplier && (
                 <label className="flex items-center gap-2 text-sm text-black dark:text-slate-400 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1137,7 +1284,7 @@ export default function GeneralTab({
                   />
                   <span>Anonymous Supplier</span>
                 </label>
-              )}
+              )} */}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1292,6 +1439,27 @@ export default function GeneralTab({
                   </div>
                 </div>
               )}
+
+              {/* Customer / Supplier since (read-only, from the record) */}
+              <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 px-3 py-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <Icon
+                    icon="tabler:calendar-heart"
+                    className="text-emerald-800 text-xl"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] text-black dark:text-slate-400">
+                      {sinceLabel}
+                    </p>
+                    <p className="text-sm font-semibold text-black dark:text-slate-100 truncate tabular-nums">
+                      {metrics.customerSince || "—"}
+                    </p>
+                  </div>
+                </div>
+                <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900">
+                  Auto
+                </span>
+              </div>
             </div>
           </div>
         </section>

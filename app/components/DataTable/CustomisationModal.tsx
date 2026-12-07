@@ -233,7 +233,7 @@ export const CustomisationModal: React.FC<Props> = ({
         <div className="mx-6 my-5 max-h-[60vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
           <table className="w-full text-left table-fixed text-xs border-collapse">
             <thead className="sticky top-0 z-10 bg-emerald-800 dark:bg-emerald-900">
-              <tr className="text-[11px] font-semibold uppercase tracking-wide text-emerald-50">
+              <tr className="text-[12px] font-semibold tracking-wide text-emerald-50">
                 <th className="p-3 w-12 text-center">Order</th>
 
                 <th className="p-3">Column Name</th>

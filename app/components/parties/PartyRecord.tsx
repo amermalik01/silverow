@@ -651,6 +651,7 @@ export default function PartyRecord({
         totalSpendThisYearFormatted: formatMoney(partyMetrics.spendThisYear),
         lastActivityDate: formatDay(partyMetrics.lastActivityAt),
         openOutstandingFormatted: formatMoney(outstandingValue),
+        overdueInvoicesCount: partyMetrics.overdueInvoices,
       }
     : undefined;
 

@@ -2,6 +2,9 @@
 
 "use client";
 
+import PartyFilterChip, {
+  usePartyFilter,
+} from "@/app/components/shared/PartyFilterChip";
 import { useCallback, useMemo } from "react";
 import { PurchaseInvoice } from "@/types/purchase-invoice";
 import { ColumnConfig, FetchParams, FetchResponse } from "@/types/table";
@@ -14,6 +17,13 @@ type Props = {
 };
 
 export default function PurchaseOrderList({ slug }: Props) {
+  // ?party=<id>&partyName=<name> (opened from a party record card)
+  const {
+    partyId,
+    partyName,
+    clear: clearPartyFilter,
+  } = usePartyFilter();
+
   // const cellRenderers = getPurchaseInvoiceCellRenderers(slug);
 
   const cellRenderers = useMemo(
@@ -35,11 +45,11 @@ export default function PurchaseOrderList({ slug }: Props) {
       const res = await fetch("/api/purchase-invoices/listing", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(params),
+        body: JSON.stringify({ ...params, partyId }),
       });
       return res.json();
     },
-    [],
+    [partyId],
   );
 
   // Memoize columnsConfigApi object reference
@@ -85,8 +95,17 @@ export default function PurchaseOrderList({ slug }: Props) {
         </div>
       </div>
 
+      {partyId && (
+        <PartyFilterChip
+          label="Supplier"
+          partyName={partyName}
+          onClear={clearPartyFilter}
+        />
+      )}
+
       <div className="rounded-xl border dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
         <DataTable<PurchaseInvoice>
+          key={partyId ?? "all"}
           moduleKey="purchase_invoices"
           fetchApi={fetchPurchaseInvoice}
           columnsConfigApi={columnsConfigApi}

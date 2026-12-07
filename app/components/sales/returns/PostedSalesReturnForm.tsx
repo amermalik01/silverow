@@ -370,7 +370,7 @@ export const PostedSalesReturnForm: React.FC<Props> = ({
 
             return (
               <div className="flex items-center justify-end gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-1.5 dark:border-slate-800 dark:bg-slate-900/40">
-                <span className="hidden shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 sm:flex">
+                <span className="hidden shrink-0 items-center gap-1 text-[12px] font-semibold tracking-wider text-slate-400 sm:flex">
                   <Icon
                     icon={isUpdatingStatus ? "tabler:loader-2" : "tabler:route-2"}
                     className={`h-3.5 w-3.5 ${isUpdatingStatus ? "animate-spin" : ""}`}

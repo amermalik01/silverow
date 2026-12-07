@@ -289,7 +289,7 @@ export default function AttendanceManagement() {
       )}
 
       {/* KPI CARDS */}
-      <div className="-mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+      <div className="-mb-1 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-slate-500">
         <Icon icon="tabler:calendar-stats" className="text-sm text-emerald-700" />
         {date === today ? "Today" : format(parseISO(date), "EEEE d MMMM")} at a glance
       </div>

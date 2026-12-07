@@ -296,7 +296,7 @@ export default function RoleManagement() {
                       {role.name}
                     </span>
                     {!role.status && (
-                      <span className="rounded bg-slate-100 px-1 text-[9px] font-semibold uppercase text-slate-500 dark:bg-slate-800">
+                      <span className="rounded bg-slate-100 px-1 text-[10px] font-semibold text-slate-500 dark:bg-slate-800">
                         Off
                       </span>
                     )}

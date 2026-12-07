@@ -231,7 +231,7 @@ export default function LeaveCalendarTab({
       )}
 
       <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-        <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/60">
+        <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs font-semibold tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/60">
           {WEEKDAYS.map((d) => (
             <div key={d} className="py-2">
               {d}

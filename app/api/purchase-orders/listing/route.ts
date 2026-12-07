@@ -16,8 +16,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const params: FetchParams = await req.json();
-    const result = await PurchaseOrderService.listPaginated(companyId, params);
+    const { partyId, ...params } = (await req.json()) as FetchParams & {
+      partyId?: string | null;
+    };
+    const result = await PurchaseOrderService.listPaginated(
+      companyId,
+      params,
+      typeof partyId === "string" ? partyId : null,
+    );
 
     // console.log('result.data === ',result.data);
 

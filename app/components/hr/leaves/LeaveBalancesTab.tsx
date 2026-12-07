@@ -200,7 +200,7 @@ export default function LeaveBalancesTab({ balances, loading, year }: Props) {
         </p>
       ) : (
         <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-          <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,2fr)_90px_90px_40px] gap-4 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500 md:grid dark:border-slate-800 dark:bg-slate-900/60">
+          <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,2fr)_90px_90px_40px] gap-4 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold tracking-wide text-slate-500 md:grid dark:border-slate-800 dark:bg-slate-900/60">
             <span>Person</span>
             <span>Annual leave</span>
             <span className="text-right">Taken</span>

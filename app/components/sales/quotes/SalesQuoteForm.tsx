@@ -644,7 +644,7 @@ export const SalesQuoteForm: React.FC<Props> = ({
               and can&apos;t be edited.
             </span>
           </span>
-          <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white">
+          <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[12px] font-bold tracking-wider text-white">
             Read only
           </span>
         </div>

@@ -9,6 +9,8 @@ export class SalesInvoiceService {
   static async listPaginated(
     companyId: string,
     params: FetchParams,
+    /** Optional party filter (customer / supplier id), e.g. from a party card. */
+    partyId?: string | null,
   ): Promise<FetchResponse<SalesOrder>> {
     const page = Math.max(1, Number(params.page) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(params.pageSize) || 20));
@@ -58,6 +60,14 @@ export class SalesInvoiceService {
       // "so.status::text != 'completed'",
       "so.is_posted = true",
     ];
+
+    if (
+      partyId &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(partyId)
+    ) {
+      queryValues.push(partyId);
+      whereClauses.push(`so.customer_id = $${queryValues.length}`);
+    }
 
     /* -------------------------------------------------------------------- */
     /* Global search */

@@ -629,7 +629,7 @@ export default function PurchaseOrderLines({
             <col className="w-[80px]" />
           </colgroup>
           <thead>
-            <tr className="bg-emerald-800 text-[11px] font-semibold uppercase tracking-wide text-emerald-50 dark:bg-emerald-900">
+            <tr className="bg-emerald-800 text-[12px] font-semibold tracking-wide text-emerald-50 dark:bg-emerald-900">
               <th className="p-2 w-[80px]">Type</th>
               <th className="p-2 w-[120px]">No</th>
               <th className="p-2 w-[180px]">Description</th>

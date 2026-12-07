@@ -20,9 +20,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = (await req.json()) as FetchParams;
+    const { partyId, ...body } = (await req.json()) as FetchParams & {
+      partyId?: string | null;
+    };
 
-    const result = await PurchaseInvoiceService.listPaginated(companyId, body);
+    const result = await PurchaseInvoiceService.listPaginated(
+      companyId,
+      body,
+      typeof partyId === "string" ? partyId : null,
+    );
 
     return NextResponse.json({
       success: true,

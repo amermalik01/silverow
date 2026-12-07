@@ -108,6 +108,8 @@ export class PurchaseOrderService {
   static async listPaginated(
     companyId: string,
     params: FetchParams,
+    /** Optional party filter (customer / supplier id), e.g. from a party card. */
+    partyId?: string | null,
   ): Promise<FetchResponse<PurchaseOrder>> {
     // const {
     //   page = 1,
@@ -166,6 +168,14 @@ export class PurchaseOrderService {
       "po.status::text != 'completed'",
       "po.is_invoiced = false",
     ];
+
+    if (
+      partyId &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(partyId)
+    ) {
+      queryValues.push(partyId);
+      whereClauses.push(`po.supplier_id = $${queryValues.length}`);
+    }
 
     /* -------------------------------------------------------------------- */
     /* Global search */

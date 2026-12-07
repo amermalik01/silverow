@@ -47,7 +47,7 @@ export default function PartyList({
 
   /* ?view=list shows the full-page listing; otherwise the dashboard */
   const view = searchParams.get("view") === "list" ? "list" : "dashboard";
-  const [period, setPeriod] = useState<PeriodKey>("this_year");
+  const [period, setPeriod] = useState<PeriodKey>("this_month");
 
   const changeView = useCallback(
     (next: "list" | "dashboard") => {

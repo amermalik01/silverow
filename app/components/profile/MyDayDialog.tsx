@@ -33,7 +33,7 @@ type Props = {
 function TimeBox({ label, value, icon }: { label: string; value: string; icon: string }) {
   return (
     <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-      <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+      <div className="flex items-center gap-1.5 text-[12px] font-medium tracking-wide text-slate-500">
         <Icon icon={icon} className="text-sm text-emerald-700" />
         {label}
       </div>

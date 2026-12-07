@@ -33,19 +33,19 @@ export default function QuickActionsCard({
 }: Props) {
   return (
     <section
-      className={`relative overflow-hidden rounded-2xl border border-emerald-950/40 bg-gradient-to-br from-[#0a3d22] via-[#0f5130] to-[#14663c] p-5 text-white shadow-md ${className}`}
+      className={`relative overflow-hidden rounded-2xl border border-emerald-950/40  text-white shadow-md ${className}`}
     >
       {/* decorative glows */}
-      <span
+      {/* <span
         aria-hidden
         className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-emerald-400/20 blur-2xl"
       />
       <span
         aria-hidden
         className="pointer-events-none absolute -bottom-16 -left-10 h-40 w-40 rounded-full bg-emerald-300/10 blur-2xl"
-      />
+      /> */}
 
-      <div className="relative mb-4 flex items-center gap-3">
+      <div className="relative mb-4 flex items-center gap-3 bg-gradient-to-br from-[#0a3d22] via-[#0f5130] to-[#14663c] p-5">
         <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-300 text-emerald-950 shadow-[0_0_16px_rgba(110,231,183,0.45)]">
           <Icon icon="tabler:bolt" className="h-5.5 w-5.5" />
         </span>
@@ -55,7 +55,7 @@ export default function QuickActionsCard({
         </div>
       </div>
 
-      <div className="relative space-y-2.5">
+      <div className="relative space-y-2.5 p-5">
         {actions.map((action, index) => {
           const primary = index === 0;
           return (
@@ -64,10 +64,12 @@ export default function QuickActionsCard({
               href={action.href}
               className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all duration-150 hover:-translate-y-0.5 ${
                 primary
-                  ? "bg-white text-emerald-900 shadow-sm hover:shadow-md"
-                  : "border border-white/15 bg-white/[0.07] text-white hover:border-white/30 hover:bg-white/[0.14]"
+                  ? "text-emerald-900 shadow-sm hover:shadow-md border border-emerald-950/40"
+                  : "bg-gradient-to-br from-[#0a3d22] via-[#0f5130] to-[#14663c] text-white border border-emerald-950/40"
               }`}
-            >
+            >{/* 
+            bg-white 
+            bg-white/[0.07] border border-white/15 hover:border-white/30 hover:bg-white/[0.14] */}
               <span
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
                   primary

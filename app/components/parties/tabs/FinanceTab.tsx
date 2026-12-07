@@ -623,7 +623,7 @@ export default function FinanceTab({
       {/* LOWER-MIDDLE ROW: E-Invoicing & Notifications | Credit Control */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <section
-          className={`${cardClass} lg:col-span-5 flex flex-col justify-center`}
+          className={`${cardClass} lg:col-span-7 flex flex-col justify-center`}
         >
           <div className={sectionHeaderClass}>
             <Icon
@@ -730,7 +730,7 @@ export default function FinanceTab({
         </section>
 
         <section
-          className={`${cardClass} lg:col-span-7 flex flex-col justify-center`}
+          className={`${cardClass} lg:col-span-5 flex flex-col justify-center`}
         >
           <div className={sectionHeaderClass}>
             <Icon
@@ -963,10 +963,10 @@ export default function FinanceTab({
           className={`${cardClass} lg:col-span-4 flex flex-col justify-between`}
         >
           <div>
-            <div className={sectionHeaderClass}>
+            <div className={`${sectionHeaderClass} bg-gradient-to-br from-[#0a3d22] via-[#0f5130] to-[#14663c] p-2 text-base font-bold tracking-tight text-white rounded-lg`}>
               <Icon
                 icon="tabler:chart-bar"
-                className="text-emerald-800 text-3xl"
+                className="text-3xl"
               />
               <span>Financial Activity</span>
             </div>

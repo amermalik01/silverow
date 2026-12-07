@@ -60,6 +60,8 @@ export class PurchaseInvoiceService {
   static async listPaginated(
     companyId: string,
     params: FetchParams,
+    /** Optional party filter (customer / supplier id), e.g. from a party card. */
+    partyId?: string | null,
   ): Promise<FetchResponse<PurchaseInvoice>> {
     const page = Math.max(1, Number(params.page) || 1);
 
@@ -90,6 +92,14 @@ export class PurchaseInvoiceService {
       "COALESCE(po.is_posted, false) = true",
       "po.purchase_invoice_no IS NOT NULL",
     ];
+
+    if (
+      partyId &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(partyId)
+    ) {
+      queryValues.push(partyId);
+      whereClauses.push(`po.supplier_id = $${queryValues.length}`);
+    }
 
     /* ============================================================
        GLOBAL SEARCH

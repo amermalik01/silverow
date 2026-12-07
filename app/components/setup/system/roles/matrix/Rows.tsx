@@ -112,7 +112,7 @@ export function GroupRow({
   return (
     <tr className="bg-slate-50/80 dark:bg-slate-800/40">
       <td className="py-2 pr-2" style={{ paddingLeft: 16 + indent * 20 }}>
-        <span className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-slate-500">
+        <span className="flex items-center gap-2 text-[12px] font-semibold tracking-wide text-slate-500">
           <Icon
             icon="solar:folder-with-files-linear"
             width={15}

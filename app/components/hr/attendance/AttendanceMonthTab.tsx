@@ -99,13 +99,13 @@ export default function AttendanceMonthTab({ data, loading, error, today, workHo
         <table className="w-max min-w-full border-collapse text-xs">
           <thead>
             <tr className="bg-slate-50 dark:bg-slate-900">
-              <th className="sticky left-0 z-10 min-w-[180px] bg-slate-50 px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-900">
+              <th className="sticky left-0 z-10 min-w-[180px] bg-slate-50 px-3 py-2 text-left text-[12px] font-semibold  tracking-wide text-slate-500 dark:bg-slate-900">
                 Person
               </th>
               {TOTAL_HEADERS.map((h, i) => (
                 <th
                   key={h.label}
-                  className={`whitespace-nowrap px-2 py-2 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500 ${
+                  className={`whitespace-nowrap px-2 py-2 text-right text-[12px] font-semibold tracking-wide text-slate-500 ${
                     i === TOTAL_HEADERS.length - 1 ? "border-r border-slate-200 dark:border-slate-700" : ""
                   }`}
                 >
@@ -129,7 +129,7 @@ export default function AttendanceMonthTab({ data, loading, error, today, workHo
                         isToday ? "bg-emerald-800 text-white hover:bg-emerald-900 dark:bg-emerald-600" : ""
                       }`}
                     >
-                      <span className="text-[9px] uppercase leading-none opacity-70">{format(parseISO(d), "EEEEE")}</span>
+                      <span className="text-[10px]  leading-none opacity-70">{format(parseISO(d), "EEEEE")}</span>
                       <span className="tabular-nums leading-tight">{Number(d.slice(8))}</span>
                     </button>
                   </th>

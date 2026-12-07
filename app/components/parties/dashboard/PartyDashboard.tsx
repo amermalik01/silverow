@@ -41,7 +41,12 @@ type DashboardData = {
     ordersChange: number | null;
     sales: number;
     salesChange: number | null;
+    creditNotes?: number;
+    creditNotesChange?: number | null;
+    creditNotesAmount?: number;
   };
+  /** "day" for short periods such as This Month, otherwise "month". */
+  granularity?: "day" | "month";
   monthly: { month: string; amount: number }[];
   segments: { basis: "sales" | "count"; rows: { name: string; value: number }[] };
   recentParties: {
@@ -98,8 +103,13 @@ export function periodRange(key: PeriodKey): { from: string; to: string; label: 
     case "last_year":
       return { from: `${y - 1}-01-01`, to: `${y - 1}-12-31`, label: `Last Year (${y - 1})` };
     case "this_year":
-    default:
       return { from: `${y}-01-01`, to: `${y}-12-31`, label: `This Year (Jan – Dec ${y})` };
+    default:
+      {
+      const from = new Date(y, now.getMonth(), 1);
+      const to = new Date(y, now.getMonth() + 1, 0);
+      return { from: ymd(from), to: ymd(to), label: `This Month (${MONTHS[now.getMonth()]} ${y})` };
+    };
   }
 }
 
@@ -360,14 +370,18 @@ export function AreaChart({
             <circle
               cx={x(i)}
               cy={y(p.value)}
-              r={hover === i ? 5.5 : 4}
+              r={hover === i ? 5.5 : points.length > 16 ? 2.5 : 4}
               fill="#15803d"
               stroke="white"
               strokeWidth="1.5"
             />
-            <text x={x(i)} y={H - 8} textAnchor="middle" className="fill-slate-600 text-[11px]">
-              {p.label}
-            </text>
+            {(points.length <= 12 ||
+              i % Math.ceil(points.length / 11) === 0 ||
+              i === points.length - 1) && (
+              <text x={x(i)} y={H - 8} textAnchor="middle" className="fill-slate-600 text-[11px]">
+                {p.label}
+              </text>
+            )}
             <rect
               x={x(i) - (W - padL - padR) / Math.max(points.length, 1) / 2}
               y={padT}
@@ -484,14 +498,15 @@ export default function PartyDashboard({ slug, basePath, roleFlag, period, onVie
       ];
 
   const kpis = data?.kpis;
-  const kpiCards = [
-    {
-      label: `Total ${text.many}`,
-      value: kpis ? kpis.total.toLocaleString("en-GB") : "—",
-      change: kpis?.totalChange ?? null,
-      suffix: " vs. start",
-      icon: "tabler:users",
-    },
+  const kpiCards: {
+    label: string;
+    value: string;
+    change: number | null;
+    suffix?: string;
+    icon: string;
+    sub?: string;
+  }[] = [
+    
     {
       label: `Active ${text.many}`,
       value: kpis ? kpis.active.toLocaleString("en-GB") : "—",
@@ -512,6 +527,14 @@ export default function PartyDashboard({ slug, basePath, roleFlag, period, onVie
       suffix: " vs. prev.",
       icon: "tabler:coins",
     },
+    {
+      label: purchase ? "Total Debit Notes" : "Total Credit Notes",
+      value: kpis ? (kpis.creditNotes ?? 0).toLocaleString("en-GB") : "—",
+      change: kpis?.creditNotesChange ?? null,
+      suffix: " vs. prev.",
+      icon: "tabler:receipt-refund",
+      sub: kpis ? money.full(kpis.creditNotesAmount ?? 0) : undefined,
+    },
   ];
 
   /* Segments: top 3 + Other */
@@ -525,8 +548,12 @@ export default function PartyDashboard({ slug, basePath, roleFlag, period, onVie
   const segmentTotal = segmentRows.reduce((s, r) => s + r.value, 0);
   const segmentBySales = data?.segments.basis === "sales";
 
+  const dailyTrend = data?.granularity === "day";
   const chartPoints = (data?.monthly ?? []).map((m) => {
-    const [yy, mm] = m.month.split("-").map(Number);
+    const [yy, mm, dd] = m.month.split("-").map(Number);
+    if (dailyTrend) {
+      return { label: `${dd || 1} ${MONTHS[(mm || 1) - 1]}`, value: m.amount };
+    }
     const multiYear = new Set((data?.monthly ?? []).map((x) => x.month.slice(0, 4))).size > 1;
     return {
       label: `${MONTHS[(mm || 1) - 1]}${multiYear ? ` ${String(yy).slice(2)}` : ""}`,
@@ -558,6 +585,11 @@ export default function PartyDashboard({ slug, basePath, roleFlag, period, onVie
                 }`}
               >
                 {card.value}
+                {card.sub && (
+                  <span className="ml-2 align-middle text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    {card.sub}
+                  </span>
+                )}
               </p>
               {kpis && <Change value={card.change} suffix={card.suffix} />}
             </div>
@@ -610,7 +642,7 @@ export default function PartyDashboard({ slug, basePath, roleFlag, period, onVie
         <section className={`${cardClass} p-5 xl:col-span-7`}>
           <h3 className="mb-2 flex items-center gap-2 text-base font-bold text-slate-950 dark:text-white">
             <Icon icon="tabler:trending-up" className="h-6 w-6 text-emerald-700" />
-            Monthly {purchase ? "Purchases" : "Sales"}
+            {dailyTrend ? "Daily" : "Monthly"} {purchase ? "Purchases" : "Sales"}
           </h3>
           {chartPoints.length === 0 ? (
             <div className="flex h-56 items-center justify-center text-sm text-slate-400">

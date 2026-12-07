@@ -16,8 +16,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const params: FetchParams = await req.json();
-    const result = await SalesInvoiceService.listPaginated(companyId, params);
+    const { partyId, ...params } = (await req.json()) as FetchParams & {
+      partyId?: string | null;
+    };
+    const result = await SalesInvoiceService.listPaginated(
+      companyId,
+      params,
+      typeof partyId === "string" ? partyId : null,
+    );
 
     return NextResponse.json({
       data: result.data,

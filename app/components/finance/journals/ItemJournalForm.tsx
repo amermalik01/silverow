@@ -229,14 +229,14 @@ export default function ItemJournalForm(props: ItemJournalFormProps) {
       {/* Summary tiles */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50 to-white p-4 dark:border-emerald-900/60 dark:from-emerald-950/40 dark:to-[#11161D]">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+          <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-emerald-700 dark:text-emerald-400">
             <Icon icon="tabler:list-numbers" className="h-4 w-4" />
             Lines
           </div>
           <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{lines.length}</p>
         </div>
         <div className="rounded-2xl border border-sky-200/80 bg-gradient-to-br from-sky-50 to-white p-4 dark:border-sky-900/60 dark:from-sky-950/40 dark:to-[#11161D]">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-400">
+          <div className="flex items-center gap-2 text-xs font-semibold  tracking-wider text-sky-700 dark:text-sky-400">
             <Icon icon="tabler:stack-2" className="h-4 w-4" />
             Total Quantity
           </div>
@@ -245,7 +245,7 @@ export default function ItemJournalForm(props: ItemJournalFormProps) {
           </p>
         </div>
         <div className="col-span-2 rounded-2xl border-emerald-300 bg-gradient-to-br from-emerald-600 to-emerald-800 p-4 text-white lg:col-span-1">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-100">
+          <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-emerald-100">
             <Icon icon="tabler:coins" className="h-4 w-4" />
             Total Amount
           </div>

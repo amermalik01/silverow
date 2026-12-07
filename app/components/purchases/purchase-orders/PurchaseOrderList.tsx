@@ -2,6 +2,9 @@
 
 "use client";
 
+import PartyFilterChip, {
+  usePartyFilter,
+} from "@/app/components/shared/PartyFilterChip";
 import { useCallback, useMemo } from "react";
 import Link from "next/link";
 
@@ -18,6 +21,13 @@ type Props = {
 };
 
 export default function PurchaseOrderList({ slug }: Props) {
+  // ?party=<id>&partyName=<name> (opened from a party record card)
+  const {
+    partyId,
+    partyName,
+    clear: clearPartyFilter,
+  } = usePartyFilter();
+
   /**
    * Renderer registry.
    *
@@ -51,7 +61,7 @@ export default function PurchaseOrderList({ slug }: Props) {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(params),
+        body: JSON.stringify({ ...params, partyId }),
       });
 
       if (!res.ok) {
@@ -60,7 +70,7 @@ export default function PurchaseOrderList({ slug }: Props) {
 
       return res.json();
     },
-    [],
+    [partyId],
   );
 
   /**
@@ -162,8 +172,17 @@ export default function PurchaseOrderList({ slug }: Props) {
       </div>
 
       {/* Main Data Table */}
+      {partyId && (
+        <PartyFilterChip
+          label="Supplier"
+          partyName={partyName}
+          onClear={clearPartyFilter}
+        />
+      )}
+
       <div className="rounded-xl border dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
         <DataTable<PurchaseOrder>
+          key={partyId ?? "all"}
           moduleKey="purchase_orders"
           fetchApi={fetchPurchaseOrders}
           columnsConfigApi={columnsConfigApi}

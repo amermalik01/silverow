@@ -2,6 +2,9 @@
 
 "use client";
 
+import PartyFilterChip, {
+  usePartyFilter,
+} from "@/app/components/shared/PartyFilterChip";
 import Link from "next/link";
 import { SalesInvoice } from "@/types/sales-invoice";
 import { Button } from "@/components/ui/button";
@@ -14,6 +17,13 @@ type Props = {
 };
 
 export default function SalesInvoiceList({ slug }: Props) {
+  // ?party=<id>&partyName=<name> (opened from a party record card)
+  const {
+    partyId,
+    partyName,
+    clear: clearPartyFilter,
+  } = usePartyFilter();
+
   // 1. Get registry renderers for sales invoice table
   const cellRenderers = getSalesInvoiceCellRenderers(slug);
 
@@ -30,7 +40,7 @@ export default function SalesInvoiceList({ slug }: Props) {
     const res = await fetch("/api/sales/sales-invoices/listing", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params),
+      body: JSON.stringify({ ...params, partyId }),
     });
     return res.json();
   };
@@ -78,8 +88,17 @@ export default function SalesInvoiceList({ slug }: Props) {
       </div>
 
       {/* Main Data Table */}
+      {partyId && (
+        <PartyFilterChip
+          label="Customer"
+          partyName={partyName}
+          onClear={clearPartyFilter}
+        />
+      )}
+
       <div className="rounded-xl border dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
         <DataTable<SalesInvoice>
+          key={partyId ?? "all"}
           moduleKey="sales_invoices"
           fetchApi={fetchSalesInvoices}
           columnsConfigApi={columnsConfigApi}

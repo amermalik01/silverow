@@ -48,7 +48,7 @@ function Detail({ icon, label, value }: { icon: string; label: string; value: st
     <div className="flex items-start gap-2.5">
       <Icon icon={icon} className="mt-0.5 shrink-0 text-lg text-emerald-700" />
       <div className="min-w-0">
-        <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</div>
+        <div className="text-[12px] font-medium tracking-wide text-slate-500">{label}</div>
         <div className="truncate text-sm text-slate-900 dark:text-slate-100">{value || "—"}</div>
       </div>
     </div>
@@ -479,7 +479,7 @@ export default function MyProfile() {
 
             <div className="grid grid-cols-7 gap-1 text-center">
               {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
-                <div key={d} className="pb-1 text-[11px] font-semibold uppercase text-slate-400">
+                <div key={d} className="pb-1 text-[12px] font-semibold text-slate-400">
                   {d}
                 </div>
               ))}

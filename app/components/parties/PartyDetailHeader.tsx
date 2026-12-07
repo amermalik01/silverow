@@ -433,7 +433,7 @@ export default function PartyDetailHeader({
                     }`}
                   />
                 ) : (
-                  <span className="relative rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-sky-700 dark:bg-sky-900/60 dark:text-sky-300">
+                  <span className="relative rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-sky-700 dark:bg-sky-900/60 dark:text-sky-300">
                     Soon
                   </span>
                 )}
