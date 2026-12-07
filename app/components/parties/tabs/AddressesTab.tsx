@@ -22,6 +22,8 @@ type Props = {
   errors: Record<string, string>;
   onRequestEdit?: () => void;
   onSave?: () => void;
+  /** Suppliers / SRM vendors: the third flag reads "Delivery" instead of "Collection". */
+  isPurchaseParty?: boolean;
 };
 
 type AddressFields = Pick<
@@ -209,8 +211,10 @@ export default function AddressesTab({
   errors,
   onRequestEdit,
   onSave,
+  isPurchaseParty = false,
 }: Props) {
   const countries = useMaster("Country");
+  const collectionLabel = isPurchaseParty ? "Delivery" : "Collection";
 
   /*
    * Rows can be changed when the record is in edit mode, or when the
@@ -586,24 +590,38 @@ export default function AddressesTab({
                             [
                               { field: "is_billing", label: "Billing" },
                               { field: "is_shipping", label: "Shipping" },
-                              { field: "is_collection", label: "Collection" },
+                              { field: "is_collection", label: collectionLabel },
                             ] as const
-                          ).map((option) => (
-                            <label
-                              key={option.field}
-                              className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={Boolean(a[option.field])}
-                                onChange={(e) =>
-                                  updateRowDraft(option.field, e.target.checked)
+                          ).map((option) => {
+                            const checked = Boolean(a[option.field]);
+                            return (
+                              <button
+                                key={option.field}
+                                type="button"
+                                role="switch"
+                                aria-checked={checked}
+                                onClick={() =>
+                                  updateRowDraft(option.field, !checked)
                                 }
-                                className="h-3.5 w-3.5 accent-emerald-700"
-                              />
-                              {option.label}
-                            </label>
-                          ))}
+                                className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300"
+                              >
+                                <span
+                                  className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors ${
+                                    checked
+                                      ? "border-emerald-600 bg-emerald-600"
+                                      : "border-slate-300 bg-slate-200 dark:border-slate-700 dark:bg-slate-800"
+                                  }`}
+                                >
+                                  <span
+                                    className={`inline-block h-3 w-3 transform rounded-full bg-white shadow-2xs transition-transform ${
+                                      checked ? "translate-x-3.5" : "translate-x-0.5"
+                                    }`}
+                                  />
+                                </span>
+                                {option.label}
+                              </button>
+                            );
+                          })}
                         </div>
                       </td>
 
@@ -743,7 +761,7 @@ export default function AddressesTab({
                           {[
                             a.is_billing && "Billing",
                             a.is_shipping && "Shipping",
-                            a.is_collection && "Collection",
+                            a.is_collection && collectionLabel,
                           ]
                             .filter(Boolean)
                             .join(" · ")}

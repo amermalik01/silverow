@@ -12,6 +12,9 @@ import GLAccountLookupModal, {
 } from "@/app/components/shared/modals/GLAccountLookupModal";
 import NumericTextInput from "@/components/ui/NumericTextInput";
 
+import { DatePicker } from "@/components/ui/date-picker";
+import { addDays, format, parseISO, isValid } from "date-fns";
+
 type Option = {
   id: string | number;
   name: string;
@@ -97,7 +100,6 @@ function SwitchPill({ checked, disabled, onChange, label }: SwitchPillProps) {
     </button>
   );
 }
-
 
 const RECIPIENT_FIELDS = [
   "e_statement_email_1",
@@ -187,9 +189,12 @@ export default function FinanceTab({
   /** Removes one email and moves the ones below it up. */
   const removeRecipient = (index: number) => {
     setAccount((prev) => {
-      const values = RECIPIENT_FIELDS.map((field) => prev[field] ?? null);
+      // undefined (not null): the account state types these as string | undefined.
+      const values: (string | undefined)[] = RECIPIENT_FIELDS.map(
+        (field) => prev[field] || undefined,
+      );
       values.splice(index, 1);
-      values.push(null);
+      values.push(undefined);
       const next = { ...prev };
       RECIPIENT_FIELDS.forEach((field, i) => {
         next[field] = values[i];
@@ -332,64 +337,11 @@ export default function FinanceTab({
       {/* TOP KPI STRIP */}
       <div className="flex flex-col xl:flex-row xl:items-center gap-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-black dark:text-slate-100 shrink-0 px-1">
-          <Icon
-            icon="tabler:wallet"
-            className="text-emerald-800 text-3xl"
-          />
+          <Icon icon="tabler:wallet" className="text-emerald-800 text-3xl" />
           <span>Finance Overview</span>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
-          <OverviewTile
-            className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 px-3.5 py-2.5 flex items-center gap-3"
-            onClick={
-              onOpenActivityView
-                ? () => onOpenActivityView("OPEN", "Credit Limit")
-                : undefined
-            }
-            hint="View open entries using the credit limit"
-          >
-            <div className="w-8 h-8 rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
-              <Icon
-                icon="tabler:id-badge-2"
-                className="text-emerald-800 text-3xl"
-              />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] text-black dark:text-slate-400">
-                Credit Limit
-              </p>
-              <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums truncate">
-                {metrics.creditLimitFormatted}
-              </p>
-            </div>
-          </OverviewTile>
-
-          <OverviewTile
-            className="rounded-xl border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/20 px-3.5 py-2.5 flex items-center gap-3"
-            onClick={
-              onOpenActivityView
-                ? () => onOpenActivityView("OPEN", "Outstanding")
-                : undefined
-            }
-            hint="View open (outstanding) entries"
-          >
-            <div className="w-8 h-8 rounded-lg bg-sky-600/15 dark:bg-sky-500/20 flex items-center justify-center shrink-0">
-              <Icon
-                icon="tabler:file-invoice"
-                className="text-emerald-800 text-3xl"
-              />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] text-black dark:text-slate-400">
-                Outstanding
-              </p>
-              <p className="text-sm font-bold text-black dark:text-slate-100 tabular-nums truncate">
-                {metrics.outstandingFormatted}
-              </p>
-            </div>
-          </OverviewTile>
-
           <OverviewTile
             className="rounded-xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/40 dark:bg-teal-950/20 px-3.5 py-2.5 flex items-center gap-3"
             onClick={
@@ -416,6 +368,31 @@ export default function FinanceTab({
           </OverviewTile>
 
           <OverviewTile
+            className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 px-3.5 py-2.5 flex items-center gap-3"
+            onClick={
+              onOpenActivityView
+                ? () => onOpenActivityView("OPEN", "Credit Limit")
+                : undefined
+            }
+            hint="View open entries using the credit limit"
+          >
+            <div className="w-8 h-8 rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
+              <Icon
+                icon="tabler:id-badge-2"
+                className="text-emerald-800 text-3xl"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] text-black dark:text-slate-400">
+                Credit Limit
+              </p>
+              <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums truncate">
+                {metrics.creditLimitFormatted}
+              </p>
+            </div>
+          </OverviewTile>
+
+          <OverviewTile
             className="rounded-xl border border-violet-200/80 dark:border-violet-900/60 bg-violet-50/40 dark:bg-violet-950/20 px-3.5 py-2.5 flex items-center gap-3"
             onClick={
               onOpenActivityView
@@ -436,6 +413,31 @@ export default function FinanceTab({
               </p>
               <p className="text-sm font-bold text-black dark:text-slate-100 truncate">
                 {metrics.paymentTermsLabel}
+              </p>
+            </div>
+          </OverviewTile>
+
+          <OverviewTile
+            className="rounded-xl border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/20 px-3.5 py-2.5 flex items-center gap-3"
+            onClick={
+              onOpenActivityView
+                ? () => onOpenActivityView("OPEN", "Outstanding")
+                : undefined
+            }
+            hint="View open (outstanding) entries"
+          >
+            <div className="w-8 h-8 rounded-lg bg-sky-600/15 dark:bg-sky-500/20 flex items-center justify-center shrink-0">
+              <Icon
+                icon="tabler:file-invoice"
+                className="text-emerald-800 text-3xl"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] text-black dark:text-slate-400">
+                Outstanding
+              </p>
+              <p className="text-sm font-bold text-black dark:text-slate-100 tabular-nums truncate">
+                {metrics.outstandingFormatted}
               </p>
             </div>
           </OverviewTile>
@@ -672,10 +674,7 @@ export default function FinanceTab({
           className={`${cardClass} lg:col-span-7 flex flex-col justify-center`}
         >
           <div className={sectionHeaderClass}>
-            <Icon
-              icon="tabler:send"
-              className="text-emerald-800 text-3xl"
-            />
+            <Icon icon="tabler:send" className="text-emerald-800 text-3xl" />
             <span>E-Invoicing &amp; Notifications</span>
           </div>
 
@@ -875,7 +874,25 @@ export default function FinanceTab({
                   <label className="text-sm font-medium text-black dark:text-slate-400 whitespace-nowrap">
                     Review Date
                   </label>
-                  <input
+
+                  <DatePicker
+                    value={
+                      creditReviewDateValue
+                        ? parseISO(creditReviewDateValue)
+                        : undefined
+                    }
+                    disabled={isReadonly}
+                    onChange={(date) =>
+                      setAccount((prev) => ({
+                        ...prev,
+                        credit_review_date: date
+                          ? format(date, "yyyy-MM-dd")
+                          : "",
+                      }))
+                    }
+                    className={`${getInputClass("finance.credit_review_date")} w-36 tabular-nums`}
+                  />
+                  {/* <input
                     type="date"
                     value={creditReviewDateValue}
                     disabled={isReadonly}
@@ -886,7 +903,7 @@ export default function FinanceTab({
                       }))
                     }
                     className={`${getInputClass("finance.credit_review_date")} w-36 tabular-nums`}
-                  />
+                  /> */}
                 </div>
               </>
             ) : (
@@ -1063,11 +1080,10 @@ export default function FinanceTab({
           className={`${cardClass} lg:col-span-4 flex flex-col justify-between`}
         >
           <div>
-            <div className={`${sectionHeaderClass} bg-gradient-to-br from-[#0a3d22] via-[#0f5130] to-[#14663c] p-2 text-base font-bold tracking-tight text-white rounded-lg`}>
-              <Icon
-                icon="tabler:chart-bar"
-                className="text-3xl"
-              />
+            <div
+              className={`${sectionHeaderClass} bg-gradient-to-br from-[#0a3d22] via-[#0f5130] to-[#14663c] p-2 text-base font-bold tracking-tight text-white rounded-lg`}
+            >
+              <Icon icon="tabler:chart-bar" className="text-3xl" />
               <span>Financial Activity</span>
             </div>
 

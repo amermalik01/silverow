@@ -65,6 +65,12 @@ type PartyMetrics = {
   lastInvoice: { amount: number; date: string | null } | null;
 };
 
+/** Display names for tabs whose key differs from the label. */
+const TAB_LABELS: Record<string, string> = {
+  contacts: "Alt Contacts",
+  locations: "Alt Locations",
+};
+
 /** Party fields that are edited on the Finance tab. */
 const FINANCE_FIELDS = new Set([
   "currency_id",
@@ -417,7 +423,7 @@ export default function PartyRecord({
           const field = String(issue.path[0] ?? "");
           add(
             `contacts.${idx}.${field}`,
-            `Contacts › ${row} › ${fieldLabel(field)}`,
+            `Alt Contacts › ${row} › ${fieldLabel(field)}`,
             describe(issue, field),
           );
         });
@@ -433,7 +439,7 @@ export default function PartyRecord({
           const field = String(issue.path[0] ?? "");
           add(
             `addresses.${idx}.${field}`,
-            `Locations › ${row} › ${fieldLabel(field)}`,
+            `Alt Locations › ${row} › ${fieldLabel(field)}`,
             describe(issue, field),
           );
         });
@@ -829,7 +835,7 @@ export default function PartyRecord({
                     : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
                 }`}
               >
-                {tab.replace("_", " ")}
+                {TAB_LABELS[tab] ?? tab.replace("_", " ")}
                 {hasErrorInTab && (
                   <span className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
                 )}
@@ -890,6 +896,10 @@ export default function PartyRecord({
           )}
           {activeTab === "locations" && (
             <AddressesTab
+              isPurchaseParty={
+                !!(account.is_supplier || account.is_srm_vendor) ||
+                module === "supplier"
+              }
               addresses={addresses}
               setAddresses={setAddresses}
               isReadonly={effectiveReadonly}
