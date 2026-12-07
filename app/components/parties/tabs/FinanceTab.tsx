@@ -98,6 +98,15 @@ function SwitchPill({ checked, disabled, onChange, label }: SwitchPillProps) {
   );
 }
 
+
+const RECIPIENT_FIELDS = [
+  "e_statement_email_1",
+  "e_statement_email_2",
+  "e_statement_email_3",
+  "e_statement_email_4",
+  "e_statement_email_5",
+] as const;
+
 export default function FinanceTab({
   account,
   setAccount,
@@ -153,6 +162,43 @@ export default function FinanceTab({
 
   const updateField = <K extends keyof Party>(key: K, value: Party[K]) => {
     setAccount((prev) => ({ ...prev, [key]: value }));
+  };
+
+  /* Notification recipients (E-Invoice / E-Reminder / E-Statement), max 5. */
+  const notificationsOn =
+    !!account.e_invoice || !!account.e_reminder || !!account.e_statement;
+  const activeNotificationLabels = [
+    account.e_invoice ? "E-Invoice" : null,
+    account.e_reminder ? "E-Reminder" : null,
+    account.e_statement ? "E-Statement" : null,
+  ].filter(Boolean) as string[];
+
+  // Rows shown = filled emails, or more if the user pressed "Add email".
+  const filledRecipientCount = RECIPIENT_FIELDS.reduce(
+    (last, field, index) => (account[field] ? index + 1 : last),
+    0,
+  );
+  const [extraRecipients, setExtraRecipients] = useState(1);
+  const visibleRecipientCount = Math.min(
+    RECIPIENT_FIELDS.length,
+    Math.max(1, filledRecipientCount, extraRecipients),
+  );
+
+  /** Removes one email and moves the ones below it up. */
+  const removeRecipient = (index: number) => {
+    setAccount((prev) => {
+      const values = RECIPIENT_FIELDS.map((field) => prev[field] ?? null);
+      values.splice(index, 1);
+      values.push(null);
+      const next = { ...prev };
+      RECIPIENT_FIELDS.forEach((field, i) => {
+        next[field] = values[i];
+      });
+      return next;
+    });
+    setExtraRecipients((count) =>
+      Math.max(1, Math.min(count, visibleRecipientCount) - 1),
+    );
   };
 
   useEffect(() => {
@@ -679,52 +725,106 @@ export default function FinanceTab({
             )}
           </div>
 
-          {/* E-Statement recipients (optional) — shown when E-Statement is on */}
-          {isCustomer && !!account.e_statement && (
+          {/* Notification recipients (optional, up to 5) — shown when
+              E-Invoice, E-Reminder or E-Statement is on */}
+          {isCustomer && notificationsOn && (
             <div className="mt-4 space-y-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/20">
-              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                <Icon icon="tabler:mail-forward" className="h-4 w-4" />
-                Statement recipients
-                <span className="font-normal text-slate-500 dark:text-slate-400">
-                  (optional)
-                </span>
-              </div>
-
-              {(
-                [
-                  ["e_statement_email_1", "Email 1", "accounts@customer.com"],
-                  ["e_statement_email_2", "Email 2", "finance@customer.com"],
-                ] as const
-              ).map(([field, label, placeholder]) => {
-                const errorKey = `general.${field}`;
-                return (
-                  <div key={field} className="grid grid-cols-3 items-center gap-2">
-                    <label
-                      htmlFor={field}
-                      className="text-sm font-medium text-slate-700 dark:text-slate-300"
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                  <Icon icon="tabler:mail-forward" className="h-4 w-4" />
+                  Notification recipients
+                  <span className="font-normal text-slate-500 dark:text-slate-400">
+                    (optional)
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {activeNotificationLabels.map((label) => (
+                    <span
+                      key={label}
+                      className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900"
                     >
                       {label}
-                    </label>
-                    <div className="col-span-2">
-                      <input
-                        id={field}
-                        type="email"
-                        value={account[field] || ""}
-                        onChange={(e) => updateField(field, e.target.value)}
-                        disabled={isReadonly}
-                        placeholder={isReadonly ? "" : placeholder}
-                        maxLength={255}
-                        className={getInputClass(errorKey)}
-                      />
-                      {errors[errorKey] && (
-                        <p className="mt-0.5 text-xs text-red-600">
-                          {errors[errorKey]}
-                        </p>
-                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {RECIPIENT_FIELDS.slice(0, visibleRecipientCount).map(
+                (field, index) => {
+                  const errorKey = `general.${field}`;
+                  return (
+                    <div
+                      key={field}
+                      className="grid grid-cols-3 items-start gap-2"
+                    >
+                      <label
+                        htmlFor={field}
+                        className="pt-2 text-sm font-medium text-slate-700 dark:text-slate-300"
+                      >
+                        Email {index + 1}
+                      </label>
+                      <div className="col-span-2">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            id={field}
+                            type="email"
+                            value={account[field] || ""}
+                            onChange={(e) => updateField(field, e.target.value)}
+                            disabled={isReadonly}
+                            placeholder={
+                              isReadonly
+                                ? ""
+                                : index === 0
+                                  ? "accounts@customer.com"
+                                  : "finance@customer.com"
+                            }
+                            maxLength={255}
+                            className={getInputClass(errorKey)}
+                          />
+                          {!isReadonly && index > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => removeRecipient(index)}
+                              title="Remove email"
+                              aria-label={`Remove email ${index + 1}`}
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-red-900 dark:hover:bg-red-950/40"
+                            >
+                              <Icon icon="tabler:x" className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                        {errors[errorKey] && (
+                          <p className="mt-0.5 text-xs text-red-600">
+                            {errors[errorKey]}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                },
+              )}
+
+              {!isReadonly && (
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {visibleRecipientCount} of {RECIPIENT_FIELDS.length} emails
+                  </span>
+                  {visibleRecipientCount < RECIPIENT_FIELDS.length && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExtraRecipients((count) =>
+                          Math.min(RECIPIENT_FIELDS.length, count + 1),
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                    >
+                      <Icon icon="tabler:plus" className="h-3.5 w-3.5" />
+                      Add email
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </section>

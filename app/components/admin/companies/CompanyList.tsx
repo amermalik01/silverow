@@ -235,7 +235,7 @@ export default function CompanyList() {
             key={k.label}
             className={`rounded-2xl border bg-gradient-to-br to-white p-4 dark:to-[#11161D] ${k.tone}`}
           >
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
+            <div className="flex items-center gap-2 text-xs font-semibold tracking-wider">
               <Icon icon={k.icon} className="h-4 w-4" />
               {k.label}
             </div>
@@ -273,7 +273,7 @@ export default function CompanyList() {
       {/* Listing card */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
         <div className="flex flex-col gap-2 border-b border-slate-200/90 px-4 pt-2 dark:border-slate-800 lg:flex-row lg:items-end lg:justify-between">
-          <div className="flex gap-1 overflow-x-auto">
+          <div className="flex gap-1">
             {STATUS_TABS.map((tab) => {
               const active = status === tab.key;
               const count =
@@ -341,7 +341,7 @@ export default function CompanyList() {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[860px] text-left text-sm">
             <thead>
-              <tr className="bg-emerald-800 text-[11px] font-semibold uppercase tracking-wide text-emerald-50 dark:bg-emerald-900">
+              <tr className="bg-emerald-800 text-[12px] font-semibold tracking-wide text-emerald-50 dark:bg-emerald-900">
                 <th className="px-4 py-3">Company</th>
                 <th className="px-4 py-3">Subdomain</th>
                 <th className="px-4 py-3">Company Admin</th>

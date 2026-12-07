@@ -122,7 +122,7 @@ export default function JournalList({
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
         {/* Accounting lifecycle status tabs */}
         <div className="flex flex-col gap-2 border-b border-slate-200/90 px-4 pt-2 dark:border-slate-800 sm:flex-row sm:items-end sm:justify-between">
-          <div className="flex gap-1 overflow-x-auto">
+          <div className="flex gap-1">
             {STATUS_TABS.map((tab) => {
               const active = status === tab.key;
               return (

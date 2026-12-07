@@ -298,6 +298,9 @@ export async function PUT(req: Request, { params }: Props) {
           bank_address_2 = $68,
           e_statement_email_1 = $71,
           e_statement_email_2 = $72,
+          e_statement_email_3 = $73,
+          e_statement_email_4 = $74,
+          e_statement_email_5 = $75,
           updated_at = NOW()
         WHERE id = $69 AND company_id = $70
         RETURNING id;
@@ -386,9 +389,12 @@ export async function PUT(req: Request, { params }: Props) {
         id,
         companyId,
 
-        // E-Statement recipients ($71 - $72)
+        // Notification recipients ($71 - $75)
         toCleanOrNull(validatedAccount.e_statement_email_1),
         toCleanOrNull(validatedAccount.e_statement_email_2),
+        toCleanOrNull(validatedAccount.e_statement_email_3),
+        toCleanOrNull(validatedAccount.e_statement_email_4),
+        toCleanOrNull(validatedAccount.e_statement_email_5),
       ];
 
       const partyResult = await client.query(partyUpdateQuery, partyValues);

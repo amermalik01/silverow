@@ -271,6 +271,7 @@ export async function POST(req: Request) {
 
           -- E-Statement recipients
           e_statement_email_1, e_statement_email_2,
+          e_statement_email_3, e_statement_email_4, e_statement_email_5,
 
           created_at, updated_at
         ) VALUES (
@@ -281,7 +282,7 @@ export async function POST(req: Request) {
           $41, $42, $43, $44, $45, $46, $47, $48, $49, $50,
           $51, $52, $53, $54, $55, $56, $57, $58, $59, $60,
           $61, $62, $63, $64, $65, $66, $67, $68, $69, $70, 
-          $71, $72, $73, $74, $75, now(), now()
+          $71, $72, $73, $74, $75, $76, $77, $78, now(), now()
         ) RETURNING *
       `;
 
@@ -366,9 +367,12 @@ export async function POST(req: Request) {
         toCleanOrNull(validatedAccount.bank_address),
         toCleanOrNull(validatedAccount.bank_address_2),
 
-        // E-Statement recipients ($74 - $75)
+        // Notification recipients ($74 - $78)
         toCleanOrNull(validatedAccount.e_statement_email_1),
         toCleanOrNull(validatedAccount.e_statement_email_2),
+        toCleanOrNull(validatedAccount.e_statement_email_3),
+        toCleanOrNull(validatedAccount.e_statement_email_4),
+        toCleanOrNull(validatedAccount.e_statement_email_5),
       ];
 
       const partyResult = await client.query(partyInsertQuery, partyValues);

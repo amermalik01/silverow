@@ -204,9 +204,13 @@ export const PartySchema = z.object({
   // 🟢 E-Document Generation Flags
   e_reminder: z.boolean().default(false),
   e_statement: z.boolean().default(false),
-  /* Optional recipients for e-statements (used when e_statement is on). */
+  /* Optional notification recipients (up to 5) for E-Invoice, E-Reminder
+     and E-Statement. Column names kept from the first version. */
   e_statement_email_1: looseEmail,
   e_statement_email_2: looseEmail,
+  e_statement_email_3: looseEmail,
+  e_statement_email_4: looseEmail,
+  e_statement_email_5: looseEmail,
   e_invoice: z.boolean().default(true),
   e_purchase_order: z.boolean().default(true),
   e_debit_note: z.boolean().default(true),

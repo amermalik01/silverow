@@ -132,7 +132,7 @@ const CompanySidebar = ({
         return (
           <div
             key={item.heading}
-            className="mt-4 mb-2 px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-100/50"
+            className="mt-4 mb-2 px-3 text-[12px] tracking-[0.14em] text-emerald-100/50"
           >
             {item.heading}
           </div>
