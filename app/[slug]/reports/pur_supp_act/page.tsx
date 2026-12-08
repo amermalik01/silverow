@@ -22,6 +22,11 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { format, startOfDay } from "date-fns";
 import { Button } from "@/components/ui/button";
 import * as XLSX from "xlsx";
+import {
+  ReportHero,
+  ReportFilterTitle,
+  reportFilterCardClass,
+} from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 
 type ReportLineItem = {
@@ -225,7 +230,7 @@ export default function SupplierActivityReport() {
   };
 
   return (
-    <div className="w-full p-4 space-y-6">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           { label: "All Reports", href: `/${slug}/reports` },
@@ -233,17 +238,25 @@ export default function SupplierActivityReport() {
         ]}
       />
 
-      <div className="bg-[#0b3310] text-white p-5 rounded-lg shadow-md space-y-4">
+      <ReportHero
+        title="Supplier Activity Report"
+        subtitle="Ledger activity and running balances per supplier over a period."
+        icon="tabler:activity"
+      />
+
+      <div className={reportFilterCardClass}>
+        <ReportFilterTitle />
+
         {validationError && (
-          <div className="bg-red-500/20 border border-red-500/50 text-red-200 px-3 py-1.5 rounded text-xs font-medium">
+          <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-400 px-3 py-1.5 rounded text-xs font-medium">
             ⚠️ {validationError}
           </div>
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs items-center">
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
-              Date Range <span className="text-red-400">*</span>
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
+              Date Range <span className="text-red-500">*</span>
             </label>
             <div className="flex gap-2">
               <DatePicker
@@ -253,7 +266,7 @@ export default function SupplierActivityReport() {
                   if (d && toDate) setValidationError(null);
                 }}
                 maxDate={toDate || new Date()}
-                className={`w-full bg-white text-slate-900 border px-3 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                className={`w-full bg-white text-slate-900 border px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500 ${
                   !fromDate && validationError
                     ? "border-red-500 ring-1 ring-red-500"
                     : "border-emerald-800"
@@ -268,7 +281,7 @@ export default function SupplierActivityReport() {
                 }}
                 minDate={fromDate}
                 maxDate={new Date()}
-                className={`w-full bg-white text-slate-900 border px-3 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                className={`w-full bg-white text-slate-900 border px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500 ${
                   !toDate && validationError
                     ? "border-red-500 ring-1 ring-red-500"
                     : "border-emerald-800"
@@ -278,13 +291,13 @@ export default function SupplierActivityReport() {
           </div>
 
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Document Type
             </label>
             <select
               value={documentType}
               onChange={(e) => setDocumentType(e.target.value)}
-              className="h-6 rounded border-0 bg-white/10 px-2 text-xs text-white outline-none ring-1 ring-white/20 transition focus:bg-white focus:text-slate-900 cursor-pointer"
+              className="h-6 rounded border-0 bg-white dark:bg-slate-950 px-2 text-xs text-slate-900 dark:text-slate-100 outline-none ring-1 ring-slate-300 dark:ring-slate-700 transition focus:bg-white focus:text-slate-900 cursor-pointer"
             >
               <option value="All">All Documents</option>
               <option value="Purchase Invoices">Purchase Invoices</option>
@@ -294,13 +307,13 @@ export default function SupplierActivityReport() {
           </div>
 
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Report Type
             </label>
             <select
               value={reportType}
               onChange={(e) => setReportType(e.target.value)}
-              className="h-6 rounded border-0 bg-white/10 px-2 text-xs text-white outline-none ring-1 ring-white/20 transition focus:bg-white focus:text-slate-900 cursor-pointer"
+              className="h-6 rounded border-0 bg-white dark:bg-slate-950 px-2 text-xs text-slate-900 dark:text-slate-100 outline-none ring-1 ring-slate-300 dark:ring-slate-700 transition focus:bg-white focus:text-slate-900 cursor-pointer"
             >
               <option value="By Posting Date">By Posting Date</option>
               <option value="By Due Date">By Due Date</option>
@@ -323,11 +336,11 @@ export default function SupplierActivityReport() {
           </div>
         </div>
 
-        <hr className="border-emerald-900" />
+        <hr className="border-emerald-100" />
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Select Supplier(s)
             </label>
             <div
@@ -342,7 +355,7 @@ export default function SupplierActivityReport() {
                     ? `${selectedSupplierIds.length} Supplier(s) selected`
                     : ""
                 }
-                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none"
+                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none border border-slate-300 dark:border-slate-700"
               />
               <Icon
                 icon="tabler:external-link"
@@ -403,7 +416,7 @@ export default function SupplierActivityReport() {
 
         <div className="overflow-x-auto w-full">
           <table className="w-full text-left border-collapse text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold sticky top-0 z-10">
+            <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold sticky top-0 z-10">
               <tr>
                 <th className="p-3">Posting Date</th>
                 <th className="p-3">Doc Type</th>

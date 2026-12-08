@@ -176,7 +176,7 @@ export default function TrialBalanceReport() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50/50 p-6 text-slate-800">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           // { label: "Reports", href: `/${slug}/reports` },
@@ -185,6 +185,7 @@ export default function TrialBalanceReport() {
         ]}
       />
       <ReportHeader
+        icon="tabler:scale-outline"
         title="Trial Balance Ledger"
         subtitle="Multi-period ledger performance verification"
         onExportPdf={() => handleExport("pdf")}
@@ -216,7 +217,7 @@ export default function TrialBalanceReport() {
         showOpeningClosingToggle={true}
       >
         <div className="flex flex-col space-y-1">
-          <label className="text-xs font-medium text-emerald-300">
+          <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
             Format Depth
           </label>
           <select
@@ -224,7 +225,7 @@ export default function TrialBalanceReport() {
             onChange={(e) =>
               setViewType(e.target.value as "summary" | "detailed")
             }
-            className="h-9 w-full rounded border-0 bg-white/10 px-2 text-xs text-white outline-none ring-1 ring-white/20 transition focus:bg-white focus:text-slate-900"
+            className="h-9 w-full rounded border-0 bg-white dark:bg-slate-950 px-2 text-xs text-slate-900 dark:text-slate-100 outline-none ring-1 ring-slate-300 dark:ring-slate-700 transition focus:bg-white focus:text-slate-900"
           >
             <option value="summary" className="text-slate-900">
               Summary Layout
@@ -236,7 +237,7 @@ export default function TrialBalanceReport() {
         </div>
       </ReportFilters>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm relative">
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D] relative">
         {isLoadingTable && (
           <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 backdrop-blur-[1px]">
             <div className="flex items-center space-x-2 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-lg text-xs font-semibold">
@@ -248,7 +249,7 @@ export default function TrialBalanceReport() {
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-100 text-slate-700 font-bold text-center">
+              <tr className="border-b border-emerald-900 bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold text-center">
                 <th
                   rowSpan={2}
                   className="px-4 py-3 text-left border-r border-slate-200 w-24"

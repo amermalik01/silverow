@@ -30,6 +30,11 @@ import { format, startOfMonth, endOfMonth } from "date-fns";
 import { Button } from "@/components/ui/button";
 import * as XLSX from "xlsx";
 import { useLoader } from "@/app/context/LoaderContext";
+import {
+  ReportHero,
+  ReportFilterTitle,
+  reportFilterCardClass,
+} from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 
 type SalesFigureEntry = {
@@ -216,7 +221,7 @@ export default function SalesFiguresByItemReport() {
   };
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           // { label: "Reports", href: `/${params.slug}/reports` },
@@ -225,10 +230,18 @@ export default function SalesFiguresByItemReport() {
         ]}
       />
 
+      <ReportHero
+        title="Sales Figures By Item"
+        subtitle="Quantities and sales value per item over a period."
+        icon="tabler:chart-bar"
+      />
+
       {/* Filter Board Container */}
-      <div className="bg-[#0b3310] text-white p-5 rounded-lg shadow-md space-y-4">
+      <div className={reportFilterCardClass}>
+        <ReportFilterTitle />
+
         {validationError && (
-          <div className="bg-red-500/20 border border-red-500/50 text-red-200 px-3 py-1.5 rounded text-xs font-medium">
+          <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-400 px-3 py-1.5 rounded text-xs font-medium">
             ⚠️ {validationError}
           </div>
         )}
@@ -236,8 +249,8 @@ export default function SalesFiguresByItemReport() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-center">
           {/* Date Range Inputs */}
           <div className="flex flex-col gap-1 md:col-span-2">
-            <label className="font-semibold text-slate-200">
-              Date Range <span className="text-red-400">*</span>
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
+              Date Range <span className="text-red-500">*</span>
             </label>
             <div className="grid grid-cols-2 gap-2">
               <DatePicker
@@ -246,7 +259,7 @@ export default function SalesFiguresByItemReport() {
                   setStartDate(d);
                   if (d) setValidationError(null);
                 }}
-                className="w-full bg-white text-slate-900 border border-emerald-800 px-3 py-1.5 rounded focus:outline-none"
+                className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
               />
               <DatePicker
                 value={endDate}
@@ -254,7 +267,7 @@ export default function SalesFiguresByItemReport() {
                   setEndDate(d);
                   if (d) setValidationError(null);
                 }}
-                className="w-full bg-white text-slate-900 border border-emerald-800 px-3 py-1.5 rounded focus:outline-none"
+                className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
               />
             </div>
           </div>
@@ -276,7 +289,7 @@ export default function SalesFiguresByItemReport() {
 
           {/* Select Item(s) */}
           <div className="flex flex-col gap-1 md:col-span-3">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Select Item(s)
             </label>
             <div
@@ -287,7 +300,7 @@ export default function SalesFiguresByItemReport() {
                 readOnly
                 placeholder="All Items Selected"
                 value={selectedItemsText}
-                className="w-full bg-white text-slate-800 rounded px-2.5 py-1.5 pr-8 focus:outline-none cursor-pointer text-xs"
+                className="w-full bg-white text-slate-800 rounded px-2.5 py-1.5 pr-8 focus:outline-none cursor-pointer text-xs border border-slate-300 dark:border-slate-700"
               />
               <Icon
                 icon="tabler:external-link"
@@ -298,7 +311,7 @@ export default function SalesFiguresByItemReport() {
 
           {/* Select Customer(s) */}
           <div className="flex flex-col gap-1 md:col-span-3">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Select Customer(s)
             </label>
             <div
@@ -309,7 +322,7 @@ export default function SalesFiguresByItemReport() {
                 readOnly
                 placeholder="All Customers Selected"
                 value={selectedCustomersText}
-                className="w-full bg-white text-slate-800 rounded px-2.5 py-1.5 pr-8 focus:outline-none cursor-pointer text-xs"
+                className="w-full bg-white text-slate-800 rounded px-2.5 py-1.5 pr-8 focus:outline-none cursor-pointer text-xs border border-slate-300 dark:border-slate-700"
               />
               <Icon
                 icon="tabler:external-link"
@@ -320,7 +333,7 @@ export default function SalesFiguresByItemReport() {
 
           {/* Select Salesperson(s) */}
           <div className="flex flex-col gap-1 md:col-span-3">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Select Salesperson(s)
             </label>
             <div
@@ -331,7 +344,7 @@ export default function SalesFiguresByItemReport() {
                 readOnly
                 placeholder="All Salespersons Selected"
                 value={selectedSalespersonsText}
-                className="w-full bg-white text-slate-800 rounded px-2.5 py-1.5 pr-8 focus:outline-none cursor-pointer text-xs"
+                className="w-full bg-white text-slate-800 rounded px-2.5 py-1.5 pr-8 focus:outline-none cursor-pointer text-xs border border-slate-300 dark:border-slate-700"
               />
               <Icon
                 icon="tabler:external-link"
@@ -342,11 +355,11 @@ export default function SalesFiguresByItemReport() {
 
           {/* Report Type Dropdown */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">Report Type</label>
+            <label className="font-semibold text-slate-700 dark:text-slate-300">Report Type</label>
             <select
               value={reportType}
               onChange={(e) => setReportType(e.target.value)}
-              className="w-full bg-white text-slate-900 border border-emerald-800 px-2.5 py-1.5 rounded focus:outline-none text-xs"
+              className="w-full bg-white text-slate-900 border border-slate-300 px-2.5 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 text-xs"
             >
               <option value="Detailed">Detailed</option>
               <option value="Summary">Summary</option>
@@ -442,7 +455,7 @@ export default function SalesFiguresByItemReport() {
 
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
-                      <thead className="bg-[#0b3310] text-white font-bold">
+                      <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold">
                         <tr>
                           {reportType === "Detailed" ? (
                             <>

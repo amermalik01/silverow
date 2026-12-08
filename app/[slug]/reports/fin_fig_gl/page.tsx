@@ -141,7 +141,7 @@ export default function FigureByGLReport() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 p-6 text-slate-800">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           // { label: "Reports", href: `/${slug}/reports` },
@@ -150,6 +150,7 @@ export default function FigureByGLReport() {
         ]}
       />
       <ReportHeader
+        icon="tabler:chart-histogram"
         title="Figure By G/L"
         subtitle="Granular analysis of individual transaction history entries grouped by chosen accounts"
         onExportPdf={() => handleExport("pdf")}
@@ -173,30 +174,30 @@ export default function FigureByGLReport() {
       >
         {/* Row 1 Custom Fields Injection - Matching Image Fields */}
         <div className="flex flex-col space-y-1">
-          <label className="text-xs font-medium text-emerald-300">
+          <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
             Select G/L No.(s)
           </label>
           <div
             onClick={() => setIsModalOpen(true)}
-            className="h-9 w-full rounded border-0 bg-white/10 px-3 flex items-center justify-between cursor-pointer text-xs text-emerald-100 hover:bg-white/15 ring-1 ring-white/20"
+            className="h-9 w-full rounded border-0 bg-white dark:bg-slate-950 px-3 flex items-center justify-between cursor-pointer text-xs text-slate-700 dark:text-slate-300 hover:bg-white/15 ring-1 ring-slate-300 dark:ring-slate-700"
           >
             <span className="truncate">
               {selectedGLs.length === 0
                 ? "Click to lookup accounts..."
                 : `${selectedGLs.length} Selected`}
             </span>
-            <Search className="h-3.5 w-3.5 text-emerald-400 flex-shrink-0 ml-1" />
+            <Search className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 flex-shrink-0 ml-1" />
           </div>
         </div>
 
         <div className="flex flex-col space-y-1">
-          <label className="text-xs font-medium text-emerald-300">
+          <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
             Report Type
           </label>
           <select
             value={reportType}
             onChange={(e) => setReportType(e.target.value)}
-            className="h-9 w-full rounded border-0 bg-white/10 px-2 text-xs text-white outline-none ring-1 ring-white/20 transition focus:bg-white focus:text-slate-900 focus:ring-emerald-500"
+            className="h-9 w-full rounded border-0 bg-white dark:bg-slate-950 px-2 text-xs text-slate-900 dark:text-slate-100 outline-none ring-1 ring-slate-300 dark:ring-slate-700 transition focus:bg-white focus:text-slate-900 focus:ring-emerald-500"
           >
             <option value="Detailed" className="text-slate-900">
               Detailed
@@ -259,7 +260,7 @@ export default function FigureByGLReport() {
           reportGroups.map((group) => (
             <div
               key={group.accountId}
-              className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+              className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]"
             >
               {/* Header Box Panel block matching legacy layout metadata labels */}
               <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex flex-col space-y-1">
@@ -297,7 +298,7 @@ export default function FigureByGLReport() {
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-100/60 text-slate-600 font-bold">
+                    <tr className="border-b border-emerald-900 bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold">
                       <th className="px-4 py-2 w-28">Posting Date</th>
                       <th className="px-4 py-2 w-36">Document Type</th>
                       <th className="px-4 py-2 w-32">Document No.</th>

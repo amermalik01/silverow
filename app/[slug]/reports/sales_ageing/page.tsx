@@ -23,6 +23,11 @@ import { format, startOfDay } from "date-fns";
 import { Button } from "@/components/ui/button";
 import * as XLSX from "xlsx";
 import { useLoader } from "@/app/context/LoaderContext";
+import {
+  ReportHero,
+  ReportFilterTitle,
+  reportFilterCardClass,
+} from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 
 type SummaryRow = {
@@ -241,17 +246,25 @@ export default function CustomerAgeingReport() {
   };
 
   return (
-    <div className="w-full p-4 space-y-6">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           { label: "All Reports", href: `/${slug}/reports` },
           { label: "Customer Ageing Report" },
         ]}
       />
+
+      <ReportHero
+        title="Customer Ageing Report"
+        subtitle="Outstanding customer balances grouped by age."
+        icon="tabler:hourglass"
+      />
       {/* Search Filter Board */}
-      <div className="bg-[#0b3310] text-white p-5 rounded-lg shadow-md space-y-4">
+      <div className={reportFilterCardClass}>
+        <ReportFilterTitle />
+
         {validationError && (
-          <div className="bg-red-500/20 border border-red-500/50 text-red-200 px-3 py-1.5 rounded text-xs font-medium">
+          <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-400 px-3 py-1.5 rounded text-xs font-medium">
             ⚠️ {validationError}
           </div>
         )}
@@ -259,8 +272,8 @@ export default function CustomerAgeingReport() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs items-center">
           {/* Mandatory Date Filter */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
-              Date as at <span className="text-red-400">*</span>
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
+              Date as at <span className="text-red-500">*</span>
             </label>
             <DatePicker
               value={asOfDate}
@@ -268,7 +281,7 @@ export default function CustomerAgeingReport() {
                 setAsOfDate(d);
                 if (d) setValidationError(null);
               }}
-              className="w-full bg-white text-slate-900 border border-emerald-800 px-3 py-1.5 rounded focus:outline-none"
+              className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
             />
             {/* <DatePicker
               value={asOfDate}
@@ -277,13 +290,13 @@ export default function CustomerAgeingReport() {
                 if (d) setValidationError(null);
               }}
               maxDate={new Date()}
-              className="w-full bg-white text-slate-900 border border-emerald-800 px-3 py-1.5 rounded focus:outline-none"
+              className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
             /> */}
           </div>
 
           {/* Customer Multi-select */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Select Customer(s)
             </label>
             <div
@@ -298,7 +311,7 @@ export default function CustomerAgeingReport() {
                     ? `${selectedCustomerIds.length} Customer(s) selected`
                     : ""
                 }
-                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer"
+                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer border border-slate-300 dark:border-slate-700"
               />
               <Icon
                 icon="tabler:external-link"
@@ -312,8 +325,8 @@ export default function CustomerAgeingReport() {
 
           {/* Radio View Mode Selector */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">Report Type</label>
-            <div className="flex items-center gap-4 pt-1 text-slate-200 font-medium">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">Report Type</label>
+            <div className="flex items-center gap-4 pt-1 text-slate-700 dark:text-slate-300 font-medium">
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="radio"
@@ -360,7 +373,7 @@ export default function CustomerAgeingReport() {
             </Button>
             <Button
               onClick={handleClearFilters}
-              className="bg-zinc-500 hover:bg-zinc-600 text-white font-medium px-3 py-1.5 rounded flex items-center gap-1.5 transition text-xs shadow"
+              className="bg-emerald-800 hover:bg-emerald-900 text-white font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition text-xs shadow"
             >
               <RotateCcw className="h-3.5 w-3.5" /> Clear Filter
             </Button>
@@ -412,7 +425,7 @@ export default function CustomerAgeingReport() {
           {viewMode === "Summary" ? (
             /* SUMMARY TABLE PRESENTATION */
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-[#0b3310] text-white font-bold sticky top-0 z-10">
+              <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold sticky top-0 z-10">
                 <tr>
                   <th className="p-3">Customer No.</th>
                   <th className="p-3">Name</th>
@@ -564,7 +577,7 @@ export default function CustomerAgeingReport() {
                         {group.vendor_name} ({group.vendor_no})
                       </h3>
                       <table className="w-full text-left border-collapse text-xs">
-                        <thead className="bg-[#0b3310] text-white font-bold">
+                        <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold">
                           <tr>
                             <th className="p-2.5">Posting Date</th>
                             <th className="p-2.5">Document Type</th>

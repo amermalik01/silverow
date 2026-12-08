@@ -18,6 +18,11 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { format, startOfDay } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { useLoader } from "@/app/context/LoaderContext";
+import {
+  ReportHero,
+  ReportFilterTitle,
+  reportFilterCardClass,
+} from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 
 type ReportLineItem = {
@@ -139,7 +144,7 @@ export default function UnpostedSalesOrdersReport() {
   };
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           // { label: "Reports", href: `/${slug}/reports` },
@@ -147,12 +152,20 @@ export default function UnpostedSalesOrdersReport() {
           { label: "Unposted Sales Orders" },
         ]}
       />
+
+      <ReportHero
+        title="Unposted Sales Orders"
+        subtitle="Open sales orders that are not yet invoiced."
+        icon="tabler:clipboard-list"
+      />
       {/* Search Criteria Control Board */}
-      <div className="bg-[#0b3310] text-white p-5 rounded-lg shadow-md space-y-4">
+      <div className={reportFilterCardClass}>
+        <ReportFilterTitle />
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-center">
           {/* Date Parameters Section */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Date Range
             </label>
             <div className="flex gap-2">
@@ -160,7 +173,7 @@ export default function UnpostedSalesOrdersReport() {
                 value={fromDate}
                 onChange={setFromDate}
                 maxDate={toDate || new Date()}
-                className="w-full bg-white text-slate-900 border border-emerald-800 px-3 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500"
               />
               <span>to</span>
               <DatePicker
@@ -168,20 +181,20 @@ export default function UnpostedSalesOrdersReport() {
                 onChange={setToDate}
                 minDate={fromDate}
                 maxDate={new Date()}
-                className="w-full bg-white text-slate-900 border border-emerald-800 px-3 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500"
               />
             </div>
           </div>
 
           {/* Report Type Options Dropdown Row */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Report Type
             </label>
             <select
               value={reportType}
               onChange={(e) => setReportType(e.target.value)}
-              className="w-full bg-white text-slate-800 rounded px-2 py-1.5 focus:outline-none h-[28px] cursor-pointer"
+              className="w-full bg-white text-slate-800 rounded px-2 py-1.5 focus:outline-none h-[28px] cursor-pointer border border-slate-300 dark:border-slate-700"
             >
               <option value="By Order Date">By Order Date</option>
               <option value="By Posting Date">By Posting Date</option>
@@ -213,20 +226,20 @@ export default function UnpostedSalesOrdersReport() {
             </Button>
             <Button
               onClick={handleClearFilters}
-              className="bg-zinc-500 hover:bg-zinc-600 text-white font-medium px-3 py-1.5 rounded flex items-center gap-1.5 transition text-xs shadow"
+              className="bg-emerald-800 hover:bg-emerald-900 text-white font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition text-xs shadow"
             >
               <RotateCcw className="h-3.5 w-3.5" /> Clear Filter
             </Button>
           </div> */}
         </div>
 
-        <hr className="border-emerald-900" />
+        <hr className="border-emerald-100" />
 
         {/* Dynamic Modal Entry Multi-Select Rows */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
           {/* Customer Selector Filter Row */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Select Customer(s)
             </label>
             <div
@@ -241,7 +254,7 @@ export default function UnpostedSalesOrdersReport() {
                     ? `${selectedCustomerIds.length} Customers selected`
                     : ""
                 }
-                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none"
+                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none border border-slate-300 dark:border-slate-700"
               />
               <Icon
                 icon="tabler:external-link"
@@ -255,7 +268,7 @@ export default function UnpostedSalesOrdersReport() {
 
           {/* Salesperson Selector Filter Row */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Select Salesperson(s)
             </label>
             <div
@@ -270,7 +283,7 @@ export default function UnpostedSalesOrdersReport() {
                     ? `${selectedSalespersonIds.length} Salespersons selected`
                     : ""
                 }
-                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none"
+                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none border border-slate-300 dark:border-slate-700"
               />
               <Icon
                 icon="tabler:external-link"
@@ -284,7 +297,7 @@ export default function UnpostedSalesOrdersReport() {
 
           {/* Order Stage Selector Filter Row */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Select Order Stage(s)
             </label>
             <div
@@ -299,7 +312,7 @@ export default function UnpostedSalesOrdersReport() {
                     ? `${selectedOrderStageIds.length} Order Stages selected`
                     : ""
                 }
-                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none"
+                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none border border-slate-300 dark:border-slate-700"
               />
               <Icon
                 icon="tabler:external-link"
@@ -338,7 +351,7 @@ export default function UnpostedSalesOrdersReport() {
         {/* Ledger Presentation Table */}
         <div className="overflow-x-auto w-full">
           <table className="w-full text-left border-collapse text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold sticky top-0 z-10">
+            <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold sticky top-0 z-10">
               <tr>
                 <th className="p-3">Order Date</th>
                 <th className="p-3">Order No</th>

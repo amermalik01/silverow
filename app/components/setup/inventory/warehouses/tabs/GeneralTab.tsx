@@ -83,7 +83,7 @@ export default function GeneralTab({
         {/* Left Column: Warehouse & Address */}
         <div className="space-y-3.5 col-span-2">
           <div className="flex items-center justify-between border-b border-slate-200/80 pb-2 dark:border-slate-800">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+            <h3 className="text-sm font-semibold tracking-wider text-emerald-800 dark:text-emerald-300">
               Warehouse Identification
             </h3>
 
@@ -268,7 +268,7 @@ export default function GeneralTab({
 
         {/* Right Column: Primary Contact */}
         <div className="space-y-3.5 col-span-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 border-b border-slate-200/80 pb-2 dark:border-slate-800">
+          <h3 className="text-sm font-semibold tracking-wider text-emerald-800 dark:text-emerald-300 border-b border-slate-200/80 pb-2 dark:border-slate-800">
             Primary Contact Details
           </h3>
 
@@ -346,7 +346,7 @@ export default function GeneralTab({
 
       {/* Bottom Grid: Storage Configuration & Costs */}
       <div className="p-5 rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D] space-y-3.5">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 border-b border-slate-200/80 pb-2 dark:border-slate-800">
+        <h3 className="text-sm font-semibold tracking-wider text-emerald-800 dark:text-emerald-300 border-b border-slate-200/80 pb-2 dark:border-slate-800">
           Storage Setup & Costing
         </h3>
 

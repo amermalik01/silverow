@@ -12,6 +12,10 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { useLoader } from "@/app/context/LoaderContext";
+import {
+  ReportFilterTitle,
+  reportFilterCardClass,
+} from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 import { useParams } from "next/navigation";
 
@@ -113,7 +117,7 @@ export default function LegacyCRMListing() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 p-6 text-slate-800">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           // { label: "Reports", href: `/${slug}/reports` },
@@ -122,6 +126,7 @@ export default function LegacyCRMListing() {
         ]}
       />
       <ReportHeader
+        icon="tabler:address-book"
         title="CRM Listing"
         subtitle="Review global corporate registry lines, credit authorization policies, and physical primary contact records"
         onExportPdf={() => handlePrintPDF()}
@@ -130,36 +135,38 @@ export default function LegacyCRMListing() {
       />
 
       {/* Dark Control Filter Dashboard Panel */}
-      <div className="bg-[#0f341d] rounded-lg p-5 text-white shadow-md mb-6">
+      <div className={reportFilterCardClass}>
+        <ReportFilterTitle />
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
           {/* Left Column: Constraints & Target Entities Selection */}
           <div className="space-y-3">
             <div className="flex items-center space-x-2">
-              <label className="text-xs font-bold w-24 text-slate-200">
-                Date as at <span className="text-red-400">*</span>
+              <label className="text-xs font-bold w-24 text-slate-700 dark:text-slate-300">
+                Date as at <span className="text-red-500">*</span>
               </label>
               {/* <input
                 type="date"
                 value={dateAsAt}
                 onChange={(e) => setDateAsAt(e.target.value)}
-                className="bg-white text-slate-900 px-2 py-1 text-xs rounded border-0 focus:outline-none w-full max-w-[180px]"
+                className="bg-white text-slate-900 px-2 py-1 text-xs rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 w-full max-w-[180px] border border-slate-300 dark:border-slate-700"
               /> */}
 
               <DatePicker
                 value={dateAsAt}
                 containerClassName="col-span-8"
                 onChange={setDateAsAt}
-                className="bg-white text-slate-900 px-2 py-1 text-xs rounded border-0 focus:outline-none w-full max-w-[180px]"
+                className="bg-white text-slate-900 px-2 py-1 text-xs rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 w-full max-w-[180px] border border-slate-300 dark:border-slate-700"
               />
             </div>
 
             <div className="flex items-center space-x-2">
-              <label className="text-xs font-bold w-24 text-slate-200">
+              <label className="text-xs font-bold w-24 text-slate-700 dark:text-slate-300">
                 Select CRM(s)
               </label>
               <div
                 onClick={() => setIsModalOpen(true)}
-                className="bg-white text-slate-700 px-3 py-1 text-xs rounded flex items-center justify-between cursor-pointer w-full max-w-[320px] min-h-[26px]"
+                className="bg-white text-slate-700 px-3 py-1 text-xs rounded flex items-center justify-between cursor-pointer w-full max-w-[320px] min-h-[26px] border border-slate-300 dark:border-slate-700"
               >
                 <span className="truncate max-w-[260px] italic">
                   {selectedCRMs.length === 0
@@ -173,7 +180,7 @@ export default function LegacyCRMListing() {
 
           {/* Center Column: Status Checkbox Rules */}
           <div className="space-y-2 border-l border-white/10 pl-6 h-full flex flex-col justify-center">
-            <span className="text-[10px] capitalize font-bold text-emerald-400 tracking-wider block mb-1">
+            <span className="text-[10px] capitalize font-bold text-emerald-700 dark:text-emerald-400 tracking-wider block mb-1">
               Filter by
             </span>
             <div className="flex items-center space-x-4">
@@ -184,7 +191,7 @@ export default function LegacyCRMListing() {
                   onChange={(e) =>
                     setStatusFilters({ active: e.target.checked })
                   }
-                  className="rounded bg-white/20 border-0 text-emerald-700 h-3.5 w-3.5"
+                  className="rounded border-slate-300 accent-emerald-700 h-3.5 w-3.5"
                 />
                 <span>Active</span>
               </label>
@@ -193,7 +200,7 @@ export default function LegacyCRMListing() {
 
           {/* Right Column: Address Sub-Matrix Display Controls */}
           <div className="space-y-2 border-l border-white/10 pl-6 h-full flex flex-col justify-center">
-            <span className="text-[10px] capitalize font-bold text-emerald-400 tracking-wider block mb-1">
+            <span className="text-[10px] capitalize font-bold text-emerald-700 dark:text-emerald-400 tracking-wider block mb-1">
               Display Options
             </span>
             <div className="flex items-center space-x-4">
@@ -207,7 +214,7 @@ export default function LegacyCRMListing() {
                       showAddresses: e.target.checked,
                     })
                   }
-                  className="rounded bg-white/20 border-0 text-emerald-700 h-3.5 w-3.5"
+                  className="rounded border-slate-300 accent-emerald-700 h-3.5 w-3.5"
                 />
                 <span>Show Addresses</span>
               </label>
@@ -221,7 +228,7 @@ export default function LegacyCRMListing() {
                       showOtherLocations: e.target.checked,
                     })
                   }
-                  className="rounded bg-white/20 border-0 text-emerald-700 h-3.5 w-3.5"
+                  className="rounded border-slate-300 accent-emerald-700 h-3.5 w-3.5"
                 />
                 <span>Show Other Locations</span>
               </label>
@@ -313,7 +320,7 @@ export default function LegacyCRMListing() {
       )}
 
       {/* Structured Print Layout Canvas Panel View Window */}
-      <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-8 min-h-[500px]">
+      <div className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D] p-8 min-h-[500px]">
         {!hasGenerated ? (
           <div className="text-center py-20 text-slate-400 italic text-xs">
             Configure report parameters and click Generate Report to build the

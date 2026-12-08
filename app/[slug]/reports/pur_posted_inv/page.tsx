@@ -36,6 +36,11 @@ import ItemLookupModal, {
 import GLAccountLookupModal, {
   GLAccountLookupRecord,
 } from "@/app/components/shared/modals/GLAccountLookupModal";
+import {
+  ReportHero,
+  ReportFilterTitle,
+  reportFilterCardClass,
+} from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 
 type POLine = {
@@ -290,7 +295,7 @@ export default function UnpostedPurchaseOrdersReport() {
   };
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           // { label: "Reports", href: `/${slug}/reports` },
@@ -298,9 +303,17 @@ export default function UnpostedPurchaseOrdersReport() {
           { label: "Posted Purchase Invoices and Debit Notes" },
         ]}
       />
-      <div className="bg-[#0b3310] text-white p-5 rounded-lg shadow-md space-y-4">
+
+      <ReportHero
+        title="Posted Purchase Invoices & Debit Notes"
+        subtitle="Posted purchase documents with totals per supplier."
+        icon="tabler:file-invoice"
+      />
+      <div className={reportFilterCardClass}>
+        <ReportFilterTitle />
+
         {validationError && (
-          <div className="bg-red-500/20 border border-red-500/50 text-red-200 px-3 py-1.5 rounded text-xs font-medium">
+          <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-400 px-3 py-1.5 rounded text-xs font-medium">
             ⚠️ {validationError}
           </div>
         )}
@@ -308,7 +321,7 @@ export default function UnpostedPurchaseOrdersReport() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs items-center">
           {/* Mandatory Date Bounds */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Date Range <span className="text-rose-400">*</span>
             </label>
             <div className="flex gap-2 items-center">
@@ -319,7 +332,7 @@ export default function UnpostedPurchaseOrdersReport() {
                   if (d && toDate) setValidationError(null);
                 }}
                 maxDate={toDate || new Date()}
-                className={`w-full bg-white text-slate-900 border px-3 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                className={`w-full bg-white text-slate-900 border px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500 ${
                   !fromDate && validationError
                     ? "border-rose-500 ring-1 ring-rose-500"
                     : "border-slate-700"
@@ -334,7 +347,7 @@ export default function UnpostedPurchaseOrdersReport() {
                 }}
                 minDate={fromDate}
                 maxDate={new Date()}
-                className={`w-full bg-white text-slate-900 border px-3 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                className={`w-full bg-white text-slate-900 border px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500 ${
                   !toDate && validationError
                     ? "border-rose-500 ring-1 ring-rose-500"
                     : "border-slate-700"
@@ -345,13 +358,13 @@ export default function UnpostedPurchaseOrdersReport() {
 
           {/* Report Type */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Report Type
             </label>
             <select
               value={reportType}
               onChange={(e) => setReportType(e.target.value)}
-              className="h-8 rounded border-0 bg-white/10 px-2 text-xs text-white outline-none ring-1 ring-white/20 transition focus:bg-white focus:text-slate-900 cursor-pointer"
+              className="h-8 rounded border-0 bg-white dark:bg-slate-950 px-2 text-xs text-slate-900 dark:text-slate-100 outline-none ring-1 ring-slate-300 dark:ring-slate-700 transition focus:bg-white focus:text-slate-900 cursor-pointer"
             >
               <option value="By Order Date">By Order Date</option>
               <option value="By Posting Date">By Posting Date</option>
@@ -360,9 +373,9 @@ export default function UnpostedPurchaseOrdersReport() {
 
           {/* View Mode Radio Group */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">View Format</label>
+            <label className="font-semibold text-slate-700 dark:text-slate-300">View Format</label>
             <div className="flex items-center gap-4 h-8">
-              <label className="flex items-center gap-1.5 cursor-pointer text-slate-200">
+              <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
                 <input
                   type="radio"
                   name="viewMode"
@@ -373,7 +386,7 @@ export default function UnpostedPurchaseOrdersReport() {
                 />
                 Summary
               </label>
-              <label className="flex items-center gap-1.5 cursor-pointer text-slate-200">
+              <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
                 <input
                   type="radio"
                   name="viewMode"
@@ -402,13 +415,13 @@ export default function UnpostedPurchaseOrdersReport() {
           </div>
         </div>
 
-        <hr className="border-emerald-900" />
+        <hr className="border-emerald-100" />
 
         {/* Lookups Row */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
           {/* Purchaser */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Select Purchaser(s)
             </label>
             <div
@@ -423,7 +436,7 @@ export default function UnpostedPurchaseOrdersReport() {
                     ? `${selectedPurchasers.length} Purchaser(s)`
                     : ""
                 }
-                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none"
+                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none border border-slate-300 dark:border-slate-700"
               />
               <Icon
                 icon="tabler:external-link"
@@ -437,7 +450,7 @@ export default function UnpostedPurchaseOrdersReport() {
 
           {/* Supplier */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Select Supplier(s)
             </label>
             <div
@@ -452,7 +465,7 @@ export default function UnpostedPurchaseOrdersReport() {
                     ? `${selectedSuppliers.length} Supplier(s)`
                     : ""
                 }
-                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none"
+                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none border border-slate-300 dark:border-slate-700"
               />
               <Icon
                 icon="tabler:external-link"
@@ -466,7 +479,7 @@ export default function UnpostedPurchaseOrdersReport() {
 
           {/* Item */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Select Item(s)
             </label>
             <div
@@ -479,7 +492,7 @@ export default function UnpostedPurchaseOrdersReport() {
                 value={
                   selectedItems.length ? `${selectedItems.length} Item(s)` : ""
                 }
-                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none"
+                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none border border-slate-300 dark:border-slate-700"
               />
               <Icon
                 icon="tabler:external-link"
@@ -493,7 +506,7 @@ export default function UnpostedPurchaseOrdersReport() {
 
           {/* G/L Account */}
           <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-200">
+            <label className="font-semibold text-slate-700 dark:text-slate-300">
               Select G/L Account(s)
             </label>
             <div
@@ -508,7 +521,7 @@ export default function UnpostedPurchaseOrdersReport() {
                     ? `${selectedGlAccounts.length} Account(s)`
                     : ""
                 }
-                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none"
+                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none border border-slate-300 dark:border-slate-700"
               />
               {/* <span className="absolute right-2.5 top-1.5 text-slate-400 pointer-events-none">
                 ❐
@@ -588,7 +601,7 @@ export default function UnpostedPurchaseOrdersReport() {
         {viewMode === "summary" && (
           <div className="overflow-x-auto w-full">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-100 border-b border-slate-200 text-slate-700 font-bold sticky top-0 z-10">
+              <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold sticky top-0 z-10">
                 <tr>
                   <th className="p-3">Order Date</th>
                   <th className="p-3">Posting Date</th>
@@ -689,7 +702,7 @@ export default function UnpostedPurchaseOrdersReport() {
 
                 {/* Line Items Grid */}
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 font-semibold">
+                  <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-semibold">
                     <tr>
                       <th className="p-2 pl-4">Item Code</th>
                       <th className="p-2">Description</th>

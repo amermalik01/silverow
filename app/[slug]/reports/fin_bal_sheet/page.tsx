@@ -121,15 +121,16 @@ export default function BalanceSheetReport() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 p-6 text-slate-800">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           // { label: "Reports", href: `/${slug}/reports` },
           { label: "All Reports", href: `/${slug}/reports` },
-          { label: "Trial Balance Report" },
+          { label: "Balance Sheet" },
         ]}
       />
       <ReportHeader
+        icon="tabler:scale"
         title="Balance Sheet Statement"
         subtitle="Statement of financial position reflecting assets, liabilities, and equity net worth capitalization"
         onExportPdf={() => handleExport("pdf")}
@@ -153,12 +154,12 @@ export default function BalanceSheetReport() {
       >
         {/* Dynamic Context Custom Slot to match the exact checkbox list inside the filter banner */}
         <div className="flex flex-col space-y-1 pt-1">
-          <label className="flex items-center space-x-2.5 cursor-pointer select-none text-xs text-emerald-200 hover:text-white transition">
+          <label className="flex items-center space-x-2.5 cursor-pointer select-none text-xs text-slate-700 dark:text-slate-300 hover:text-emerald-800 transition">
             <input
               type="checkbox"
               checked={comparePrior}
               onChange={(e) => setComparePrior(e.target.checked)}
-              className="h-4 w-4 rounded border-emerald-700 bg-white/10 text-emerald-600 focus:ring-emerald-500"
+              className="h-4 w-4 rounded border-slate-300 bg-white dark:bg-slate-950 text-emerald-600 focus:ring-emerald-500"
             />
             <span className="font-medium">Compare With Prior Period</span>
           </label>
@@ -166,7 +167,7 @@ export default function BalanceSheetReport() {
       </ReportFilters>
 
       {/* Sheet Presentation Board Canvas */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm relative">
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D] relative">
         {isLoadingTable && (
           <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 backdrop-blur-[1px]">
             <div className="flex items-center space-x-2 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-lg text-xs font-semibold">
@@ -179,7 +180,7 @@ export default function BalanceSheetReport() {
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-100 text-slate-700 font-bold text-right">
+              <tr className="border-b border-emerald-900 bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold text-right">
                 <th className="px-4 py-3 text-left">
                   Financial Statement Group
                 </th>

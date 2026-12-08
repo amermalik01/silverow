@@ -130,7 +130,7 @@ export default function HaulierAccrualsReport() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50/50 p-6 text-slate-800">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           // { label: "Reports", href: `/${slug}/reports` },
@@ -139,6 +139,7 @@ export default function HaulierAccrualsReport() {
         ]}
       />
       <ReportHeader
+        icon="tabler:truck"
         title="Haulier Accruals"
         subtitle="Review outstanding balancing logistics provisions matching sub-ledger tracking rows"
         onExportPdf={() => handleExport("pdf")}
@@ -162,19 +163,19 @@ export default function HaulierAccrualsReport() {
       >
         {/* Customized input block exactly matching the design token filter template */}
         <div className="flex flex-col space-y-1">
-          <label className="text-xs font-medium text-emerald-300">
-            Select G/L No.(s) <span className="text-red-400">*</span>
+          <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            Select G/L No.(s) <span className="text-red-500">*</span>
           </label>
           <div
             onClick={() => setIsModalOpen(true)}
-            className="h-9 w-full rounded border-0 bg-white/10 px-3 flex items-center justify-between cursor-pointer text-xs text-emerald-100 hover:bg-white/15 ring-1 ring-white/20"
+            className="h-9 w-full rounded border-0 bg-white dark:bg-slate-950 px-3 flex items-center justify-between cursor-pointer text-xs text-slate-700 dark:text-slate-300 hover:bg-white/15 ring-1 ring-slate-300 dark:ring-slate-700"
           >
             <span className="truncate">
               {selectedGLs.length === 0
                 ? "Lookup G/L Accounts..."
                 : `${selectedGLs.length} Selected`}
             </span>
-            <Search className="h-3.5 w-3.5 text-emerald-400 flex-shrink-0 ml-1" />
+            <Search className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 flex-shrink-0 ml-1" />
           </div>
         </div>
       </ReportFilters>
@@ -207,7 +208,7 @@ export default function HaulierAccrualsReport() {
       )}
 
       {/* Balance Statement Sheet Layout Content Matrix */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden relative">
+      <div className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D] overflow-hidden relative">
         {isLoading && (
           <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-20 backdrop-blur-[0.5px]">
             <div className="flex items-center space-x-2 bg-slate-900 text-white px-4 py-2 rounded-lg text-xs font-semibold">
@@ -220,7 +221,7 @@ export default function HaulierAccrualsReport() {
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-100/70 text-slate-600 font-bold">
+              <tr className="border-b border-emerald-900 bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold">
                 <th className="px-4 py-3 w-32">Haulier No.</th>
                 <th className="px-4 py-3">Haulier Name</th>
                 <th className="px-4 py-3 w-36">Document No.</th>

@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Star, FileText, Search } from "lucide-react";
+import { ReportHero } from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 
 // 1. Define strict TypeScript interfaces for our reports metadata
@@ -195,46 +196,34 @@ export default function ReportsPage() {
   };
 
   return (
-    <div className="space-y-6 ">{/* container mx-auto */}
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           { label: "Reports", href: `/${slug}/reports` },
           { label: "All Reports" },
         ]}
       />
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
-        {/* <div className="flex items-center space-x-2 text-xs text-slate-500">
-          <span>Reports</span>
-          <span>/</span>
-          <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-            All Reports
-          </span>
-        </div> */}
-
-        <div>
-          {" "}
-          <h2 className="text-xl font-semibold"> Reports </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            {" "}
-            Select the reports you use most frequently.{" "}
-          </p>{" "}
-        </div>
-
-        {/* Real-time Filter Field */}
-        <div className="relative w-72">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search reports..."
-            className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-9 pr-4 text-xs outline-none transition focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
-      </div>
+      <ReportHero
+        title="Reports"
+        subtitle="Finance, sales, purchase and inventory reports. Star the ones you use most."
+        icon="tabler:report-analytics"
+        hideAllReports
+        actions={
+          <div className="relative w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search reports..."
+              className="h-10 w-full rounded-xl border border-white/30 bg-white pl-9 pr-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-2 focus:ring-emerald-300"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+        }
+      />
 
       {favorites.length > 0 && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-4">
+        <div className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-4 shadow-2xs dark:border-amber-900/60 dark:from-amber-950/20 dark:to-[#11161D]">
           {" "}
           <div className="mb-3 flex items-center gap-2">
             {" "}
@@ -282,22 +271,30 @@ export default function ReportsPage() {
           return (
             <div
               key={category}
-              className="flex flex-col overflow-hidden rounded-lg border border-slate-200 shadow-sm bg-white"
+              className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]"
             >
               {/* Category Header Bar (Emulating legacy dark forest green style) */}
-              <div className="bg-emerald-950 px-4 py-3 text-xs font-semibold tracking-wide text-white">
-                {category}
+              <div className="flex items-center justify-between bg-gradient-to-r from-emerald-900 via-emerald-800 to-emerald-700 px-4 py-3 text-sm font-semibold tracking-wide text-white">
+                <span className="flex items-center gap-2">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/20">
+                    <FileText className="h-4 w-4" />
+                  </span>
+                  {category}
+                </span>
+                <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums">
+                  {filteredItems.length}
+                </span>
               </div>
 
               {/* Rows List */}
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
                 {filteredItems.map((report, index) => {
                   const isFav = favorites.includes(report.id);
                   return (
                     <div
                       key={report.id}
-                      className={`group flex items-center justify-between px-4 py-2.5 transition-colors hover:bg-slate-50 ${
-                        index % 2 === 1 ? "bg-slate-50/50" : "bg-white"
+                      className={`group flex items-center justify-between px-4 py-2.5 transition-colors hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20 ${
+                        index % 2 === 1 ? "bg-slate-50/50 dark:bg-slate-900/30" : ""
                       }`}
                     >
                       <div className="flex items-center space-x-3">
@@ -319,14 +316,14 @@ export default function ReportsPage() {
                         {/* Interactive Execution Link */}
                         <a
                           href={`./reports/${report.id.toLowerCase()}`}
-                          className="text-xs font-medium text-slate-700 hover:text-emerald-700 hover:underline"
+                          className="text-sm font-medium text-slate-700 hover:text-emerald-700 hover:underline dark:text-slate-300 dark:hover:text-emerald-400"
                         >
                           {report.name}
                         </a>
                       </div>
 
                       {/* Execution Icon action utility */}
-                      <FileText className="h-4 w-4 text-slate-300 opacity-0 transition-opacity group-hover:opacity-100" />
+                      <FileText className="h-4 w-4 text-emerald-600 opacity-0 transition-opacity group-hover:opacity-100" />
                     </div>
                   );
                 })}

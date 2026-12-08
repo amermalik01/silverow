@@ -20,6 +20,10 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { useLoader } from "@/app/context/LoaderContext";
+import {
+  ReportFilterTitle,
+  reportFilterCardClass,
+} from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 import { useParams } from "next/navigation";
 
@@ -126,7 +130,7 @@ export default function LegacyCustomerListing() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 p-6 text-slate-800">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           // { label: "Reports", href: `/${slug}/reports` },
@@ -135,6 +139,7 @@ export default function LegacyCustomerListing() {
         ]}
       />
       <ReportHeader
+        icon="tabler:users"
         title="Customer Listing"
         subtitle="Review global corporate registry lines, credit authorization policies, and physical primary contact records"
         onExportPdf={() => handlePrintPDF()}
@@ -143,36 +148,38 @@ export default function LegacyCustomerListing() {
       />
 
       {/* Legacy Control Filter Panel Bar Wrapper */}
-      <div className="bg-[#0f341d] rounded-lg p-5 text-white shadow-md mb-6">
+      <div className={reportFilterCardClass}>
+        <ReportFilterTitle />
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
           {/* Left Column: Dates & Lookups */}
           <div className="space-y-3">
             <div className="flex items-center space-x-2">
-              <label className="text-xs font-bold w-24 text-slate-200">
-                Date as at <span className="text-red-400">*</span>
+              <label className="text-xs font-bold w-24 text-slate-700 dark:text-slate-300">
+                Date as at <span className="text-red-500">*</span>
               </label>
               {/* <input
                 type="date"
                 value={dateAsAt}
                 onChange={(e) => setDateAsAt(e.target.value)}
-                className="bg-white text-slate-900 px-2 py-1 text-xs rounded border-0 focus:outline-none w-full max-w-[180px]"
+                className="bg-white text-slate-900 px-2 py-1 text-xs rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 w-full max-w-[180px] border border-slate-300 dark:border-slate-700"
               /> */}
 
               <DatePicker
                 value={dateAsAt}
                 containerClassName="col-span-8"
                 onChange={setDateAsAt}
-                className="bg-white text-slate-900 px-2 py-1 text-xs rounded border-0 focus:outline-none w-full max-w-[180px]"
+                className="bg-white text-slate-900 px-2 py-1 text-xs rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 w-full max-w-[180px] border border-slate-300 dark:border-slate-700"
               />
             </div>
 
             <div className="flex items-center space-x-2">
-              <label className="text-xs font-bold w-24 text-slate-200">
+              <label className="text-xs font-bold w-24 text-slate-700 dark:text-slate-300">
                 Select Customer(s)
               </label>
               <div
                 onClick={() => setIsModalOpen(true)}
-                className="bg-white text-slate-700 px-3 py-1 text-xs rounded flex items-center justify-between cursor-pointer w-full max-w-[320px] min-h-[26px]"
+                className="bg-white text-slate-700 px-3 py-1 text-xs rounded flex items-center justify-between cursor-pointer w-full max-w-[320px] min-h-[26px] border border-slate-300 dark:border-slate-700"
               >
                 <span className="truncate max-w-[260px] italic">
                   {selectedCustomers.length === 0
@@ -186,7 +193,7 @@ export default function LegacyCustomerListing() {
 
           {/* Center Column: Status Checkbox Rules */}
           <div className="space-y-2 border-l border-white/10 pl-6 h-full flex flex-col justify-center">
-            <span className="text-[10px] capitalize font-bold text-emerald-400 tracking-wider block mb-1">
+            <span className="text-[10px] capitalize font-bold text-emerald-700 dark:text-emerald-400 tracking-wider block mb-1">
               Filter by
             </span>
             <div className="flex flex-wrap gap-4 items-center">
@@ -200,7 +207,7 @@ export default function LegacyCustomerListing() {
                       active: e.target.checked,
                     })
                   }
-                  className="rounded bg-white/20 border-0 text-emerald-700 h-3.5 w-3.5"
+                  className="rounded border-slate-300 accent-emerald-700 h-3.5 w-3.5"
                 />
                 <span>Active</span>
               </label>
@@ -214,7 +221,7 @@ export default function LegacyCustomerListing() {
                       financeCharges: e.target.checked,
                     })
                   }
-                  className="rounded bg-white/20 border-0 text-emerald-700 h-3.5 w-3.5"
+                  className="rounded border-slate-300 accent-emerald-700 h-3.5 w-3.5"
                 />
                 <span>Finance Charges</span>
               </label>
@@ -228,7 +235,7 @@ export default function LegacyCustomerListing() {
                       insuranceCharges: e.target.checked,
                     })
                   }
-                  className="rounded bg-white/20 border-0 text-emerald-700 h-3.5 w-3.5"
+                  className="rounded border-slate-300 accent-emerald-700 h-3.5 w-3.5"
                 />
                 <span>Insurance Charges</span>
               </label>
@@ -237,7 +244,7 @@ export default function LegacyCustomerListing() {
 
           {/* Right Column: Address Display Visibility Toggles */}
           <div className="space-y-2 border-l border-white/10 pl-6 h-full flex flex-col justify-center">
-            <span className="text-[10px] capitalize font-bold text-emerald-400 tracking-wider block mb-1">
+            <span className="text-[10px] capitalize font-bold text-emerald-700 dark:text-emerald-400 tracking-wider block mb-1">
               Display Configuration
             </span>
             <div className="flex flex-col space-y-1.5">
@@ -251,7 +258,7 @@ export default function LegacyCustomerListing() {
                       showAddresses: e.target.checked,
                     })
                   }
-                  className="rounded bg-white/20 border-0 text-emerald-700 h-3.5 w-3.5"
+                  className="rounded border-slate-300 accent-emerald-700 h-3.5 w-3.5"
                 />
                 <span>Show Addresses</span>
               </label>
@@ -265,7 +272,7 @@ export default function LegacyCustomerListing() {
                       showOtherLocations: e.target.checked,
                     })
                   }
-                  className="rounded bg-white/20 border-0 text-emerald-700 h-3.5 w-3.5"
+                  className="rounded border-slate-300 accent-emerald-700 h-3.5 w-3.5"
                 />
                 <span>Show Other Locations</span>
               </label>
@@ -359,7 +366,7 @@ export default function LegacyCustomerListing() {
       )}
 
       {/* Report Canvas Print Document View Frame Area */}
-      <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-8 min-h-[500px]">
+      <div className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D] p-8 min-h-[500px]">
         {!hasGenerated ? (
           <div className="text-center py-20 text-slate-400 italic text-xs">
             Configure report parameters and click Generate Report to build the

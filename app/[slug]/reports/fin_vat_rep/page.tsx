@@ -117,7 +117,7 @@ export default function VatReportComponent() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 p-6 text-slate-800">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           // { label: "Reports", href: `/${slug}/reports` },
@@ -126,6 +126,7 @@ export default function VatReportComponent() {
         ]}
       />
       <ReportHeader
+        icon="tabler:receipt-tax"
         title="VAT Report"
         subtitle="Tax breakdown summary for return submissions"
         onExportPdf={() => handleExport("pdf")}
@@ -148,12 +149,12 @@ export default function VatReportComponent() {
       >
         {/* Customized Content Slot replicating legacy parameters checkboxes */}
         <div className="col-span-1 sm:col-span-2 lg:col-span-3 flex flex-col space-y-3">
-          <label className="flex items-center space-x-2 cursor-pointer text-xs text-emerald-200 hover:text-white transition">
+          <label className="flex items-center space-x-2 cursor-pointer text-xs text-slate-700 dark:text-slate-300 hover:text-emerald-800 transition">
             <input
               type="checkbox"
               checked={includeOpenBefore}
               onChange={(e) => setIncludeOpenBefore(e.target.checked)}
-              className="h-4 w-4 rounded border-emerald-700 bg-white/10 text-emerald-600 focus:ring-emerald-500"
+              className="h-4 w-4 rounded border-slate-300 bg-white dark:bg-slate-950 text-emerald-600 focus:ring-emerald-500"
             />
             <span className="font-medium">
               Include all open entries before {fromDate}
@@ -164,28 +165,28 @@ export default function VatReportComponent() {
             <Button
               type="button"
               onClick={() => handleSpecialAction("detailed")}
-              className="inline-flex items-center space-x-1 bg-white/10 hover:bg-white/20  text-white rounded transition border border-white/10"
+              className="inline-flex items-center space-x-1 bg-white dark:bg-slate-950 hover:bg-slate-50  text-slate-900 dark:text-slate-100 rounded transition border border-white/10"
             >
-              <Eye className="h-3 w-3 text-emerald-400" />
+              <Eye className="h-3 w-3 text-emerald-700 dark:text-emerald-400" />
               <span>Detailed VAT Report</span>
             </Button>
             <Button
               type="button"
               onClick={() => handleSpecialAction("open_before")}
-              className="inline-flex items-center space-x-1 bg-white/10 hover:bg-white/20  text-white rounded transition border border-white/10"
+              className="inline-flex items-center space-x-1 bg-white dark:bg-slate-950 hover:bg-slate-50  text-slate-900 dark:text-slate-100 rounded transition border border-white/10"
             >
-              <FileText className="h-3 w-3 text-emerald-400" />
+              <FileText className="h-3 w-3 text-emerald-700 dark:text-emerald-400" />
               <span>Open Entries Before Date From</span>
             </Button>
 
             <div className="flex items-center space-x-2 ml-auto">
-              <span className="text-xs font-medium text-emerald-300">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                 Include VAT Status
               </span>
               <select
                 value={vatStatus}
                 onChange={(e) => setVatStatus(e.target.value)}
-                className="h-7 rounded border-0 bg-white/10 px-2 text-xs text-white outline-none ring-1 ring-white/20 transition focus:bg-white focus:text-slate-900"
+                className="h-7 rounded border-0 bg-white dark:bg-slate-950 px-2 text-xs text-slate-900 dark:text-slate-100 outline-none ring-1 ring-slate-300 dark:ring-slate-700 transition focus:bg-white focus:text-slate-900"
               >
                 <option value="Open" className="text-slate-900">
                   Open
@@ -203,7 +204,7 @@ export default function VatReportComponent() {
       </ReportFilters>
 
       {/* Main VAT Matrix Board Grid Layout */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm relative">
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D] relative">
         {isLoadingTable && (
           <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 backdrop-blur-[1px]">
             <div className="flex items-center space-x-2 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-lg text-xs font-semibold">
@@ -216,7 +217,7 @@ export default function VatReportComponent() {
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-100 text-slate-700 font-bold">
+              <tr className="border-b border-emerald-900 bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold">
                 <th className="px-4 py-3 w-20 text-center">Row No.</th>
                 <th className="px-4 py-3 text-left">Description</th>
                 <th className="px-4 py-3 text-right w-48">Amount</th>

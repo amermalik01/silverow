@@ -20,6 +20,11 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { format, startOfDay } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { useLoader } from "@/app/context/LoaderContext";
+import {
+  ReportHero,
+  ReportFilterTitle,
+  reportFilterCardClass,
+} from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 
 // --- Type System Definitions ---
@@ -137,13 +142,19 @@ export default function PostedSalesInvoiceAndCreditNoteReport() {
   // };
 
   return (
-    <div className="space-y-6">
+    <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
           // { label: "Reports", href: `/${slug}/reports` },
           { label: "All Reports", href: `/${slug}/reports` },
           { label: "Posted Sales Invoice and Credit Note" },
         ]}
+      />
+
+      <ReportHero
+        title="Posted Sales Invoices & Credit Notes"
+        subtitle="Posted sales documents with totals per customer."
+        icon="tabler:file-invoice"
       />
       {/* <div className="gap-4 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
         <div className="flex items-center gap-2 text-xs text-slate-500 mb-4 bg-white px-4 py-2">
@@ -162,47 +173,49 @@ export default function PostedSalesInvoiceAndCreditNoteReport() {
       </div> */}
 
       {/* Primary Control Hub Panel Block */}
-      <div className="bg-[#093009] text-white p-5 rounded-lg shadow-lg border border-emerald-900 mb-6">
+      <div className={reportFilterCardClass}>
+        <ReportFilterTitle />
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-xs">
           {/* Column A: Chronological Bounds Controls */}
           <div className="flex flex-col gap-2.5">
-            <label className="font-semibold text-emerald-200 flex items-center gap-1.5">
+            <label className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
               <Calendar className="h-3.5 w-3.5" /> Date Range{" "}
-              <span className="text-red-400 font-bold">*</span>
+              <span className="text-red-500 font-bold">*</span>
             </label>
             <div className="flex items-center gap-2">
               <DatePicker
                 value={fromDate}
                 onChange={setFromDate}
                 maxDate={toDate}
-                className="w-full bg-white text-slate-900 border border-emerald-800 px-3 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500"
               />
               {/* <input
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
                 placeholder="From"
-                className="w-full bg-white text-slate-900 border border-emerald-800 px-3 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500"
               /> */}
-              <span className="text-emerald-300 font-medium">to</span>
+              <span className="text-slate-700 dark:text-slate-300 font-medium">to</span>
               <DatePicker
                 value={toDate}
                 onChange={setToDate}
                 minDate={fromDate}
                 maxDate={new Date()}
-                className="w-full bg-white text-slate-900 border border-emerald-800 px-3 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500"
               />
               {/* <input
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="w-full bg-white text-slate-900 border border-emerald-800 px-3 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500"
               /> */}
             </div>
 
             {/* Document Class Selector Dropdown */}
             <div className="flex flex-col gap-1 mt-1">
-              <label className="font-semibold text-emerald-200">
+              <label className="font-semibold text-slate-700 dark:text-slate-300">
                 Document Type
               </label>
               <select
@@ -210,7 +223,7 @@ export default function PostedSalesInvoiceAndCreditNoteReport() {
                 onChange={(e) =>
                   setDocumentType(e.target.value as DocumentTypeFilter)
                 }
-                className="w-full bg-white text-slate-900 border border-emerald-800 px-3 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
               >
                 <option value="both">Both (Invoices & Credit Notes)</option>
                 <option value="sales invoices">Sales Invoices</option>
@@ -222,12 +235,12 @@ export default function PostedSalesInvoiceAndCreditNoteReport() {
           {/* Column B: System Dimensions Entities Lookup */}
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1.5">
-              <label className="font-semibold text-emerald-200 flex items-center gap-1.5">
+              <label className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                 <Filter className="h-3.5 w-3.5" /> Select Salesperson(s)
               </label>
               <div
                 onClick={() => setSalespersonModalOpen(true)}
-                className="w-full bg-white text-slate-400 border border-emerald-800 px-3 py-1.5 rounded flex items-center justify-between cursor-pointer hover:bg-slate-50 transition min-h-[32px]"
+                className="w-full bg-white text-slate-400 border border-slate-300 px-3 py-1.5 rounded flex items-center justify-between cursor-pointer hover:bg-slate-50 transition min-h-[32px]"
               >
                 <span className="truncate text-[11px] font-mono text-slate-700">
                   {selectedSalespersonIds.length > 0
@@ -243,7 +256,7 @@ export default function PostedSalesInvoiceAndCreditNoteReport() {
           <div className="flex flex-col justify-between gap-4">
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1">
-                <label className="font-semibold text-emerald-200">
+                <label className="font-semibold text-slate-700 dark:text-slate-300">
                   Finance Channel
                 </label>
                 <select
@@ -251,7 +264,7 @@ export default function PostedSalesInvoiceAndCreditNoteReport() {
                   onChange={(e) =>
                     setFinanceOption(e.target.value as DropdownFilterOptions)
                   }
-                  className="w-full bg-white text-slate-900 border border-emerald-800 px-2.5 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                  className="w-full bg-white text-slate-900 border border-slate-300 px-2.5 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                 >
                   <option value="Both">Both</option>
                   <option value="Include">Include</option>
@@ -260,7 +273,7 @@ export default function PostedSalesInvoiceAndCreditNoteReport() {
               </div>
 
               <div className="flex flex-col gap-1">
-                <label className="font-semibold text-emerald-200">
+                <label className="font-semibold text-slate-700 dark:text-slate-300">
                   Insurance Channel
                 </label>
                 <select
@@ -268,7 +281,7 @@ export default function PostedSalesInvoiceAndCreditNoteReport() {
                   onChange={(e) =>
                     setInsuranceOption(e.target.value as DropdownFilterOptions)
                   }
-                  className="w-full bg-white text-slate-900 border border-emerald-800 px-2.5 py-1.5 rounded focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                  className="w-full bg-white text-slate-900 border border-slate-300 px-2.5 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                 >
                   <option value="Both">Both</option>
                   <option value="Include">Include</option>
@@ -307,7 +320,7 @@ export default function PostedSalesInvoiceAndCreditNoteReport() {
                 <RotateCcw className="h-3.5 w-3.5" /> Clear Filter
               </Button> */}
               <div className="relative group">
-                <Button className="border border-emerald-700 bg-emerald-900/50 hover:bg-emerald-900 text-emerald-200 font-semibold px-3 py-2 rounded shadow flex items-center gap-1 transition">
+                <Button className="border border-slate-300 bg-emerald-900/50 hover:bg-emerald-900 text-slate-700 dark:text-slate-300 font-semibold px-3 py-2 rounded shadow flex items-center gap-1 transition">
                   <Download className="h-3.5 w-3.5" /> Export As ▾
                 </Button>
                 <div className="absolute right-0 mt-1 w-32 bg-white rounded shadow-xl border border-slate-200 hidden group-hover:block z-30 text-slate-700">
@@ -339,7 +352,7 @@ export default function PostedSalesInvoiceAndCreditNoteReport() {
 
           <div className="overflow-x-auto w-full">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-[#093009] text-white font-bold sticky top-0">
+              <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold sticky top-0">
                 <tr>
                   <th className="p-3">Posting Date</th>
                   <th className="p-3">Document Type</th>

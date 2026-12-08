@@ -390,7 +390,7 @@ export default function LedgerDrilldownModal({
               <Icon icon="tabler:report-search" className="h-5 w-5 text-[#b8f5cf]" />
             </span>
             <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-200/70">
+              <p className="text-[12px] font-semibold tracking-[0.14em] text-emerald-200/70">
                 Ledger Entries
               </p>
               <h2

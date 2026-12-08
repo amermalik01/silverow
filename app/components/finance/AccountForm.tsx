@@ -349,7 +349,7 @@ export default function AccountForm({
 
         {/* Left: hierarchy */}
         <section className="space-y-3.5 rounded-xl border border-slate-200/90 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-900/40">
-          <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+          <h3 className="flex items-center gap-2 text-sm font-semibold tracking-wider text-emerald-800 dark:text-emerald-300">
             <Icon icon="tabler:hierarchy-2" className="h-4 w-4" />
             Placement
           </h3>
@@ -458,7 +458,7 @@ export default function AccountForm({
 
         {/* Right: account details */}
         <section className="space-y-3.5 rounded-xl border border-slate-200/90 p-4 dark:border-slate-800">
-          <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+          <h3 className="flex items-center gap-2 text-sm font-semibold tracking-wider text-emerald-800 dark:text-emerald-300">
             <Icon icon="tabler:file-description" className="h-4 w-4" />
             Account Details
           </h3>

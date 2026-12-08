@@ -1,9 +1,13 @@
 // components/reports/ReportHeader.tsx
+//
+// Report page header in the shared report theme (gradient hero with
+// "All Reports", Print / PDF and Excel buttons).
+
 "use client";
 
 import React from "react";
-import { ArrowLeft, Printer, FileSpreadsheet, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Icon } from "@iconify/react";
+import { ReportHero, reportHeroButton, reportHeroSolidButton } from "./ReportTheme";
 
 interface ReportHeaderProps {
   title: string;
@@ -11,6 +15,8 @@ interface ReportHeaderProps {
   onExportPdf: () => void;
   onExportExcel: () => void;
   isProcessing: "pdf" | "xlsx" | null;
+  /** Iconify icon for the hero tile. */
+  icon?: string;
 }
 
 export const ReportHeader: React.FC<ReportHeaderProps> = ({
@@ -19,50 +25,41 @@ export const ReportHeader: React.FC<ReportHeaderProps> = ({
   onExportPdf,
   onExportExcel,
   isProcessing,
+  icon = "tabler:report-analytics",
 }) => {
   return (
-    <div className="mb-6 flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-center">
-      <div className="flex items-center space-x-4">
-        <a
-          href="./"
-          className="rounded-lg border border-slate-200 bg-white p-2 text-slate-500 shadow-sm transition hover:text-slate-800 hover:bg-slate-50"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </a>
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
-            {title}
-          </h1>
-          <p className="text-xs text-slate-500">{subtitle}</p>
-        </div>
-      </div>
-
-      <div className="flex items-center space-x-2">
-        <Button
-          disabled={isProcessing !== null}
-          onClick={onExportPdf}
-          className="flex items-center space-x-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
-        >
-          {isProcessing === "pdf" ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Printer className="h-3.5 w-3.5" />
-          )}
-          <span>Print Preview</span>
-        </Button>
-        <Button
-          disabled={isProcessing !== null}
-          onClick={onExportExcel}
-          className="flex items-center space-x-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
-        >
-          {isProcessing === "xlsx" ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-          )}
-          <span>Export Excel</span>
-        </Button>
-      </div>
-    </div>
+    <ReportHero
+      title={title}
+      subtitle={subtitle}
+      icon={icon}
+      actions={
+        <>
+          <button
+            type="button"
+            disabled={isProcessing !== null}
+            onClick={onExportPdf}
+            className={reportHeroButton}
+          >
+            <Icon
+              icon={isProcessing === "pdf" ? "svg-spinners:180-ring-with-bg" : "tabler:printer"}
+              className="h-4.5 w-4.5"
+            />
+            Print / PDF
+          </button>
+          <button
+            type="button"
+            disabled={isProcessing !== null}
+            onClick={onExportExcel}
+            className={reportHeroSolidButton}
+          >
+            <Icon
+              icon={isProcessing === "xlsx" ? "svg-spinners:180-ring-with-bg" : "tabler:file-spreadsheet"}
+              className="h-4.5 w-4.5"
+            />
+            Export Excel
+          </button>
+        </>
+      }
+    />
   );
 };
