@@ -1197,7 +1197,7 @@ export const DebitNoteForm: React.FC<Props> = ({
           financials: financials,
           currency_id: note.currency_id,
           exchange_rate: note.exchange_rate,
-          order: note,          
+          order: note,
         }),
       });
 
@@ -1306,7 +1306,7 @@ export const DebitNoteForm: React.FC<Props> = ({
     "block col-span-4 truncate text-xs font-medium text-slate-600 dark:text-slate-400";
 
   const btnBase =
-    "flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold shadow-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+    "flex h-9 items-center gap-2 rounded-xl px-3 text-sm font-semibold shadow-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-50";
   const btnPrimary = `${btnBase} bg-emerald-800 text-white hover:bg-emerald-900`;
   const btnOutline = `${btnBase} border border-slate-200 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800`;
 
@@ -1347,7 +1347,7 @@ export const DebitNoteForm: React.FC<Props> = ({
               <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
                 Debit Note
               </h1>
-              {note.debit_note_no && (
+              {/* {note.debit_note_no && (
                 <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-sm font-semibold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300">
                   #{note.debit_note_no}
                 </span>
@@ -1375,7 +1375,7 @@ export const DebitNoteForm: React.FC<Props> = ({
                   : isUpdateMode
                     ? currentStage?.name || "Open"
                     : "New"}
-              </span>
+              </span> */}
               {isUpdateMode && isEditMode && !isCompleted && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/20 dark:bg-sky-950/50 dark:text-sky-400">
                   <Icon icon="tabler:pencil" className="h-3.5 w-3.5" />
@@ -1383,6 +1383,12 @@ export const DebitNoteForm: React.FC<Props> = ({
                 </span>
               )}
             </div>
+
+            {note.debit_note_no && (
+              <span className="text-xs font-semibold text-slate-500">
+                {note.debit_note_no}
+              </span>
+            )}
           </div>
         </div>
 
@@ -1479,8 +1485,8 @@ export const DebitNoteForm: React.FC<Props> = ({
               <Icon icon="tabler:lock" className="h-4.5 w-4.5" />
             </span>
             <span>
-              This debit note is <strong>completed / fully posted</strong>{" "}
-              and can&apos;t be edited.
+              This debit note is <strong>completed / fully posted</strong> and
+              can&apos;t be edited.
             </span>
           </span>
           <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[12px] font-bold tracking-wider text-white">
@@ -1501,16 +1507,18 @@ export const DebitNoteForm: React.FC<Props> = ({
             );
 
             return (
-              <div className="flex items-center justify-end gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-1.5 dark:border-slate-800 dark:bg-slate-900/40">
+              <div className="flex items-center justify-end gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-1 dark:border-slate-800 dark:bg-slate-900/40">
                 <span className="hidden shrink-0 items-center gap-1 text-[12px] font-semibold tracking-wider text-slate-400 sm:flex">
                   <Icon
-                    icon={isUpdatingStatus ? "tabler:loader-2" : "tabler:route-2"}
+                    icon={
+                      isUpdatingStatus ? "tabler:loader-2" : "tabler:route-2"
+                    }
                     className={`h-3.5 w-3.5 ${isUpdatingStatus ? "animate-spin" : ""}`}
                   />
                   Stage
                 </span>
 
-                <div>
+                <div className="bg-sky-300 rounded-xl p-1">
                   <ol
                     className={`flex flex-wrap select-none items-center justify-end gap-0.5 text-[11px] font-medium ${
                       isUpdatingStatus ? "pointer-events-none opacity-60" : ""
@@ -1526,16 +1534,19 @@ export const DebitNoteForm: React.FC<Props> = ({
                         ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900"
                         : isPassed
                           ? "text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
-                          : "text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300";
+                          : "text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300";
 
                       const dot = isActive
                         ? "bg-emerald-600 text-white"
                         : isPassed
                           ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300"
-                          : "border border-slate-300 text-slate-400 dark:border-slate-600";
+                          : "border border-slate-500 text-slate-500 dark:border-slate-600";
 
                       return (
-                        <li key={stage.id} className="flex items-center gap-0.5">
+                        <li
+                          key={stage.id}
+                          className="flex items-center gap-0.5"
+                        >
                           <button
                             type="button"
                             onClick={() => handleStageClick(stage)}
@@ -1552,12 +1563,17 @@ export const DebitNoteForm: React.FC<Props> = ({
                               className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold tabular-nums ${dot}`}
                             >
                               {isPassed ? (
-                                <Icon icon="tabler:check" className="h-2.5 w-2.5" />
+                                <Icon
+                                  icon="tabler:check"
+                                  className="h-2.5 w-2.5"
+                                />
                               ) : (
                                 index + 1
                               )}
                             </span>
-                            <span className={`whitespace-nowrap ${isActive ? "font-semibold" : ""}`}>
+                            <span
+                              className={`whitespace-nowrap ${isActive ? "font-semibold" : ""}`}
+                            >
                               {stage.name}
                             </span>
                           </button>
@@ -1568,7 +1584,7 @@ export const DebitNoteForm: React.FC<Props> = ({
                               className={`h-px w-3 ${
                                 isPassed
                                   ? "bg-emerald-300 dark:bg-emerald-700"
-                                  : "bg-slate-200 dark:bg-slate-700"
+                                  : "bg-slate-500 dark:bg-slate-700"
                               }`}
                             />
                           )}
@@ -1584,7 +1600,9 @@ export const DebitNoteForm: React.FC<Props> = ({
         {/* Main tabs (primary navigation) */}
         <div className="border-b border-slate-200/90 bg-white px-3 pt-2 dark:border-slate-800 dark:bg-[#11161D]">
           <div className="flex flex-wrap gap-1">
-            {(["general", "invoicing", "shipping", "attachments"] as TabType[]).map((tab) => {
+            {(
+              ["general", "invoicing", "shipping", "attachments"] as TabType[]
+            ).map((tab) => {
               const active = activeTab === tab;
               const meta = TAB_META[tab as keyof typeof TAB_META];
               return (
@@ -1593,14 +1611,14 @@ export const DebitNoteForm: React.FC<Props> = ({
                   type="button"
                   onClick={() => setActiveTab(tab)}
                   aria-selected={active}
-                  className={`-mb-px flex items-center gap-2 whitespace-nowrap rounded-t-xl border-b-[3px] px-4 py-2.5 text-sm font-semibold transition-colors ${
+                  className={`-mb-px flex items-center gap-2 whitespace-nowrap rounded-t-xl border-b-[3px] px-3.5 py-2 text-sm transition-colors ${
                     active
                       ? "border-emerald-600 bg-emerald-50/80 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/30 dark:text-emerald-300"
                       : "border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-200"
                   }`}
                 >
                   <span
-                    className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+                    className={`flex h-5 w-5 items-center justify-center rounded-lg transition-colors ${
                       active
                         ? "bg-emerald-600 text-white shadow-sm"
                         : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
@@ -1660,7 +1678,10 @@ export const DebitNoteForm: React.FC<Props> = ({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-5">
             <div>
               <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">
-                <Icon icon="tabler:lock" className="h-3.5 w-3.5 text-slate-400" />
+                <Icon
+                  icon="tabler:lock"
+                  className="h-3.5 w-3.5 text-slate-400"
+                />
                 Internal Notes
               </label>
               <textarea
@@ -1673,7 +1694,10 @@ export const DebitNoteForm: React.FC<Props> = ({
             </div>
             <div>
               <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">
-                <Icon icon="tabler:world" className="h-3.5 w-3.5 text-sky-500" />
+                <Icon
+                  icon="tabler:world"
+                  className="h-3.5 w-3.5 text-sky-500"
+                />
                 External Notes
               </label>
               <textarea
@@ -1689,7 +1713,10 @@ export const DebitNoteForm: React.FC<Props> = ({
           <div className="space-y-3 rounded-xl border border-slate-200/90 bg-white p-3 dark:border-slate-800 dark:bg-[#11161D] lg:col-span-3">
             <div className="flex items-center justify-between gap-3">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400">
-                <Icon icon="tabler:arrows-exchange" className="h-4 w-4 text-emerald-600" />
+                <Icon
+                  icon="tabler:arrows-exchange"
+                  className="h-4 w-4 text-emerald-600"
+                />
                 Conversion Rate
               </span>
               <NumericTextInput
@@ -1721,7 +1748,9 @@ export const DebitNoteForm: React.FC<Props> = ({
               {financials.totalDiscount > 0 && (
                 <>
                   <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                    <span className="font-sans font-semibold">Original Amount</span>
+                    <span className="font-sans font-semibold">
+                      Original Amount
+                    </span>
                     <span>
                       {money(financials.originalAmount)} {currencyCode}
                     </span>

@@ -1,7 +1,7 @@
 // app/[slug]/finance/chart-of-accounts/[id]/edit/page.tsx
 
 import AccountForm from "@/app/components/finance/AccountForm";
-// import EditAccountForm from "@/app/components/finance/EditAccountForm";
+import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 
 export default async function EditAccountPage({
   params,
@@ -9,16 +9,29 @@ export default async function EditAccountPage({
   params: Promise<{ slug: string; id: string }>;
 }) {
   const { slug, id } = await params;
-  return <AccountForm slug={slug} id={id} />;
-}
-/* return (
-    <div className="space-y-6 ">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
-        <h1 className="text-2xl font-bold">
-          Finance / Chart of Accounts / Edit
-        </h1>
-      </div>
 
-      
+  return (
+    <div className="space-y-5">
+      <Breadcrumbs
+        items={[
+          {
+            label: "Chart of Accounts",
+            href: `/${slug}/finance/chart-of-accounts`,
+          },
+          { label: "Edit Account" },
+        ]}
+      />
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
+          Edit G/L Account
+        </h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          Update the account&apos;s placement, details and status.
+        </p>
+      </div>
+      <div className="max-w-5xl">
+        <AccountForm slug={slug} id={id} />
+      </div>
     </div>
-  ); */
+  );
+}
