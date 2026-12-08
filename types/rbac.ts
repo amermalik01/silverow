@@ -68,9 +68,15 @@ export interface RbacUser {
   name: string | null;
   email: string;
   status: string;
+  /** Full access, from any source (platform admin, flag, system role). */
   is_admin: boolean;
+  /** The "Company admin" switch (users.role). */
+  admin_flag?: boolean;
   employee_id: string | null;
+  employee_code?: string | null;
   employee_name: string | null;
+  must_change_password?: boolean;
+  last_login_at?: string | null;
   roles: RbacUserRole[];
 }
 
@@ -78,5 +84,7 @@ export interface EmployeeOption {
   id: string;
   name: string;
   employee_code: string | null;
+  email?: string | null;
+  status?: string | null;
   user_id: string | null;
 }

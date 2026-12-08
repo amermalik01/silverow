@@ -1,15 +1,30 @@
 // app/[slug]/hr/designations/page.tsx
 
-import DesignationList from "@/app/components/hr/designations/DesignationList";
+import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
+import HrLookupManager from "@/app/components/hr/shared/HrLookupManager";
 
-export default function DesignationsPage() {
+export default async function DesignationsPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+
   return (
-    <div className="space-y-6 ">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
-        <h1 className="text-2xl font-bold">Human Resource / Designations</h1>
+    <div className="space-y-5">
+      <Breadcrumbs
+        items={[
+          { label: "Employees", href: `/${slug}/hr/employees` },
+          { label: "Designations" },
+        ]}
+      />
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
+          Designations
+        </h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Job titles used on employee profiles.</p>
       </div>
-
-      <DesignationList />
+      <HrLookupManager endpoint="/api/hr/designations" label="Designation" icon="tabler:id-badge-2" withStatus />
     </div>
   );
 }

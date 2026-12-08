@@ -1,19 +1,52 @@
 // lib/services/auth/user.service.ts
+//
+// Sign-in accounts (users). This is the single place logins are created and
+// changed: the Users & Roles screen, the employee "Login" card and the
+// "Give this employee a login" switch on a new employee all come here.
+//
+// Rules:
+//  - one login per employee, one employee per login, unique email;
+//  - roles come from user_roles; users.role only carries the
+//    "Company admin" flag ('admin' = full access, otherwise 'user');
+//  - only a company admin can grant or remove "Company admin";
+//  - the last active company admin can't be removed or blocked;
+//  - passwords set by someone else are temporary: the person must change
+//    it at their next sign-in.
 
 import bcrypt from "bcryptjs";
 import type { PoolClient } from "pg";
 
 import { pool, runQuery } from "@/lib/db";
+import {
+  COMPANY_ADMIN_ROLES,
+  companyAdminSql,
+} from "@/lib/services/auth/permission.service";
 import { PermissionCacheService } from "@/lib/services/auth/permission-cache.service";
+import { ensureUserColumns } from "@/lib/services/auth/user-columns";
 import type { CreateUserInput, UpdateUserInput } from "@/lib/validations/user.schema";
 import type { EmployeeOption, RbacUser } from "@/types/rbac";
 
-export type UserWriteResult =
-  | { ok: true; id: string }
-  | {
-      ok: false;
-      reason: "not_found" | "email_taken" | "employee_not_found" | "employee_taken" | "self_disable";
-    };
+export type UserFailReason =
+  | "not_found"
+  | "email_taken"
+  | "employee_not_found"
+  | "employee_taken"
+  | "self_disable"
+  | "last_admin"
+  | "admin_only"
+  | "wrong_password";
+
+export type UserWriteResult = { ok: true; id: string } | { ok: false; reason: UserFailReason };
+
+/** Who is making the change. */
+export interface UserActor {
+  userId: string;
+  isAdmin: boolean;
+}
+
+const ADMIN_ROLE_LIST = COMPANY_ADMIN_ROLES.map((r) => `'${r}'`).join(", ");
+/** users.role holds the "Company admin" flag. */
+const ROLE_IS_ADMIN = (alias: string) => `LOWER(TRIM(COALESCE(${alias}.role, ''))) IN (${ADMIN_ROLE_LIST})`;
 
 async function withTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
@@ -95,38 +128,145 @@ async function setRoles(client: PoolClient, companyId: string, userId: string, r
   );
 }
 
+/** Other active company admins besides `userId`. */
+async function otherActiveAdmins(client: PoolClient, companyId: string, userId: string): Promise<number> {
+  const result = await client.query<{ n: number }>(
+    `
+    SELECT COUNT(*)::int AS n
+    FROM users u
+    WHERE u.company_id = $1
+      AND u.id <> $2
+      AND u.status = 'active'
+      AND ${companyAdminSql("u")}
+    `,
+    [companyId, userId],
+  );
+
+  return result.rows[0]?.n ?? 0;
+}
+
+const USER_SELECT = `
+  SELECT
+    u.id,
+    u.name,
+    u.email,
+    u.status,
+    ${companyAdminSql("u")} AS is_admin,
+    ${ROLE_IS_ADMIN("u")} AS admin_flag,
+    u.employee_id,
+    e.employee_code,
+    COALESCE(NULLIF(e.display_name, ''), NULLIF(CONCAT_WS(' ', e.first_name, e.last_name), '')) AS employee_name,
+    u.must_change_password,
+    u.last_login_at,
+    COALESCE(
+      json_agg(json_build_object('id', r.id, 'name', r.name) ORDER BY r.name)
+        FILTER (WHERE r.id IS NOT NULL),
+      '[]'
+    ) AS roles
+  FROM users u
+  LEFT JOIN employees e ON e.id = u.employee_id
+  LEFT JOIN user_roles ur ON ur.user_id = u.id AND ur.company_id = u.company_id
+  LEFT JOIN auth_roles r ON r.id = ur.role_id
+`;
+const USER_GROUP = `GROUP BY u.id, e.display_name, e.first_name, e.last_name, e.employee_code`;
+
+/** Insert a login inside an existing transaction (also used when creating an employee). */
+export async function insertUser(
+  client: PoolClient,
+  companyId: string,
+  input: CreateUserInput,
+): Promise<UserWriteResult> {
+  await ensureUserColumns();
+
+  if (await emailTaken(client, input.email, null)) {
+    return { ok: false, reason: "email_taken" };
+  }
+
+  const employee = await checkEmployee(client, companyId, input.employee_id, null);
+
+  if (employee !== "ok") return { ok: false, reason: employee };
+
+  const passwordHash = await bcrypt.hash(input.password, 10);
+
+  const inserted = await client.query<{ id: string }>(
+    `
+    INSERT INTO users (email, password_hash, name, company_id, role, status, employee_id, must_change_password)
+    VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
+    RETURNING id
+    `,
+    [
+      input.email,
+      passwordHash,
+      input.name,
+      companyId,
+      input.is_company_admin ? "admin" : "user",
+      input.employee_id,
+      input.must_change_password,
+    ],
+  );
+
+  const id = inserted.rows[0].id;
+
+  await setRoles(client, companyId, id, input.role_ids);
+
+  return { ok: true, id };
+}
+
 export class UserService {
   /**
    * LIST
    */
   static async list(companyId: string): Promise<RbacUser[]> {
+    await ensureUserColumns();
+
     const result = await runQuery<RbacUser>(
       `
-      SELECT
-        u.id,
-        u.name,
-        u.email,
-        u.status,
-        (u.role = 'admin') AS is_admin,
-        u.employee_id,
-        COALESCE(NULLIF(e.display_name, ''), NULLIF(CONCAT_WS(' ', e.first_name, e.last_name), '')) AS employee_name,
-        COALESCE(
-          json_agg(json_build_object('id', r.id, 'name', r.name) ORDER BY r.name)
-            FILTER (WHERE r.id IS NOT NULL),
-          '[]'
-        ) AS roles
-      FROM users u
-      LEFT JOIN employees e ON e.id = u.employee_id
-      LEFT JOIN user_roles ur ON ur.user_id = u.id AND ur.company_id = u.company_id
-      LEFT JOIN auth_roles r ON r.id = ur.role_id
+      ${USER_SELECT}
       WHERE u.company_id = $1
-      GROUP BY u.id, e.display_name, e.first_name, e.last_name
+      ${USER_GROUP}
       ORDER BY u.name NULLS LAST, u.email
       `,
       [companyId],
     );
 
     return result.rows;
+  }
+
+  /**
+   * ONE USER
+   */
+  static async find(companyId: string, userId: string): Promise<RbacUser | null> {
+    await ensureUserColumns();
+
+    const result = await runQuery<RbacUser>(
+      `
+      ${USER_SELECT}
+      WHERE u.company_id = $1 AND u.id = $2
+      ${USER_GROUP}
+      `,
+      [companyId, userId],
+    );
+
+    return result.rows[0] ?? null;
+  }
+
+  /**
+   * LOGIN OF AN EMPLOYEE (null when the employee has none)
+   */
+  static async forEmployee(companyId: string, employeeId: string): Promise<RbacUser | null> {
+    await ensureUserColumns();
+
+    const result = await runQuery<RbacUser>(
+      `
+      ${USER_SELECT}
+      WHERE u.company_id = $1 AND u.employee_id = $2
+      ${USER_GROUP}
+      LIMIT 1
+      `,
+      [companyId, employeeId],
+    );
+
+    return result.rows[0] ?? null;
   }
 
   /**
@@ -139,6 +279,8 @@ export class UserService {
         e.id,
         COALESCE(NULLIF(e.display_name, ''), CONCAT_WS(' ', e.first_name, e.last_name)) AS name,
         e.employee_code,
+        COALESCE(NULLIF(e.work_email, ''), NULLIF(e.email, '')) AS email,
+        e.status,
         u.id AS user_id
       FROM employees e
       LEFT JOIN users u ON u.employee_id = e.id AND u.company_id = e.company_id
@@ -154,59 +296,58 @@ export class UserService {
   /**
    * CREATE USER
    */
-  static async create(companyId: string, input: CreateUserInput): Promise<UserWriteResult> {
-    return withTransaction(async (client) => {
-      if (await emailTaken(client, input.email, null)) {
-        return { ok: false, reason: "email_taken" };
-      }
+  static async create(companyId: string, actor: UserActor, input: CreateUserInput): Promise<UserWriteResult> {
+    if (input.is_company_admin && !actor.isAdmin) return { ok: false, reason: "admin_only" };
 
-      const employee = await checkEmployee(client, companyId, input.employee_id, null);
+    const result = await withTransaction((client) => insertUser(client, companyId, input));
 
-      if (employee !== "ok") return { ok: false, reason: employee };
+    if (result.ok) await PermissionCacheService.invalidateCompany(companyId);
 
-      const passwordHash = await bcrypt.hash(input.password, 10);
-
-      const inserted = await client.query<{ id: string }>(
-        `
-        INSERT INTO users (email, password_hash, name, company_id, role, status, employee_id)
-        VALUES ($1, $2, $3, $4, 'user', 'active', $5)
-        RETURNING id
-        `,
-        [input.email, passwordHash, input.name, companyId, input.employee_id],
-      );
-
-      const id = inserted.rows[0].id;
-
-      await setRoles(client, companyId, id, input.role_ids);
-
-      return { ok: true, id };
-    });
+    return result;
   }
 
   /**
-   * UPDATE USER
+   * UPDATE USER (details, employee link, roles, status, Company admin flag)
    */
   static async update(
     companyId: string,
-    actorId: string,
+    actor: UserActor,
     userId: string,
     input: UpdateUserInput,
   ): Promise<UserWriteResult> {
+    await ensureUserColumns();
+
     const result = await withTransaction<UserWriteResult>(async (client) => {
-      const current = await client.query<{ status: string }>(
+      const current = await client.query<{ status: string; admin_flag: boolean; is_admin: boolean }>(
         `
-        SELECT status
-        FROM users
-        WHERE id = $1 AND company_id = $2
+        SELECT u.status, ${ROLE_IS_ADMIN("u")} AS admin_flag, ${companyAdminSql("u")} AS is_admin
+        FROM users u
+        WHERE u.id = $1 AND u.company_id = $2
         FOR UPDATE
         `,
         [userId, companyId],
       );
 
-      if (!current.rows[0]) return { ok: false, reason: "not_found" };
+      const row = current.rows[0];
 
-      if (userId === actorId && input.status === "inactive") {
+      if (!row) return { ok: false, reason: "not_found" };
+
+      if (userId === actor.userId && input.status === "inactive") {
         return { ok: false, reason: "self_disable" };
+      }
+
+      const adminChange =
+        input.is_company_admin !== undefined && input.is_company_admin !== row.admin_flag;
+
+      if (adminChange && !actor.isAdmin) return { ok: false, reason: "admin_only" };
+
+      const losingAdmin =
+        row.is_admin &&
+        row.status === "active" &&
+        ((adminChange && input.is_company_admin === false) || input.status === "inactive");
+
+      if (losingAdmin && (await otherActiveAdmins(client, companyId, userId)) === 0) {
+        return { ok: false, reason: "last_admin" };
       }
 
       if (await emailTaken(client, input.email, userId)) {
@@ -218,7 +359,8 @@ export class UserService {
       if (employee !== "ok") return { ok: false, reason: employee };
 
       const passwordHash = input.password ? await bcrypt.hash(input.password, 10) : null;
-      const signOut = passwordHash !== null || (current.rows[0].status === "active" && input.status === "inactive");
+      const signOut = passwordHash !== null || (row.status === "active" && input.status === "inactive");
+      const newRole = adminChange ? (input.is_company_admin ? "admin" : "user") : null;
 
       await client.query(
         `
@@ -228,11 +370,24 @@ export class UserService {
             employee_id = $5,
             status = $6,
             password_hash = COALESCE($7, password_hash),
+            must_change_password = CASE WHEN $7::text IS NOT NULL THEN $9 ELSE must_change_password END,
+            role = COALESCE($10, role),
             token_version = token_version + CASE WHEN $8 THEN 1 ELSE 0 END,
             updated_at = now()
         WHERE id = $1 AND company_id = $2
         `,
-        [userId, companyId, input.name, input.email, input.employee_id, input.status, passwordHash, signOut],
+        [
+          userId,
+          companyId,
+          input.name,
+          input.email,
+          input.employee_id,
+          input.status,
+          passwordHash,
+          signOut,
+          input.must_change_password,
+          newRole,
+        ],
       );
 
       await setRoles(client, companyId, userId, input.role_ids);
@@ -243,5 +398,176 @@ export class UserService {
     if (result.ok) await PermissionCacheService.invalidateCompany(companyId);
 
     return result;
+  }
+
+  /**
+   * RESET PASSWORD (by an admin / HR). Temporary by default.
+   */
+  static async resetPassword(
+    companyId: string,
+    userId: string,
+    password: string,
+    mustChange: boolean,
+  ): Promise<UserWriteResult> {
+    await ensureUserColumns();
+
+    const hash = await bcrypt.hash(password, 10);
+    const result = await runQuery<{ id: string }>(
+      `
+      UPDATE users
+      SET password_hash = $3,
+          must_change_password = $4,
+          token_version = token_version + 1,
+          updated_at = now()
+      WHERE id = $1 AND company_id = $2
+      RETURNING id
+      `,
+      [userId, companyId, hash, mustChange],
+    );
+
+    if (!result.rows[0]) return { ok: false, reason: "not_found" };
+
+    await PermissionCacheService.invalidateCompany(companyId);
+
+    return { ok: true, id: userId };
+  }
+
+  /**
+   * BLOCK / ALLOW SIGN-IN
+   */
+  static async setStatus(
+    companyId: string,
+    actor: UserActor,
+    userId: string,
+    status: "active" | "inactive",
+  ): Promise<UserWriteResult> {
+    await ensureUserColumns();
+
+    const result = await withTransaction<UserWriteResult>(async (client) => {
+      const current = await client.query<{ status: string; is_admin: boolean }>(
+        `
+        SELECT u.status, ${companyAdminSql("u")} AS is_admin
+        FROM users u
+        WHERE u.id = $1 AND u.company_id = $2
+        FOR UPDATE
+        `,
+        [userId, companyId],
+      );
+
+      const row = current.rows[0];
+
+      if (!row) return { ok: false, reason: "not_found" };
+      if (row.status === status) return { ok: true, id: userId };
+
+      if (status === "inactive") {
+        if (userId === actor.userId) return { ok: false, reason: "self_disable" };
+        if (row.is_admin && !actor.isAdmin) return { ok: false, reason: "admin_only" };
+        if (row.is_admin && (await otherActiveAdmins(client, companyId, userId)) === 0) {
+          return { ok: false, reason: "last_admin" };
+        }
+      }
+
+      await client.query(
+        `
+        UPDATE users
+        SET status = $3,
+            token_version = token_version + CASE WHEN $3 = 'inactive' THEN 1 ELSE 0 END,
+            updated_at = now()
+        WHERE id = $1 AND company_id = $2
+        `,
+        [userId, companyId, status],
+      );
+
+      return { ok: true, id: userId };
+    });
+
+    if (result.ok) await PermissionCacheService.invalidateCompany(companyId);
+
+    return result;
+  }
+
+  /**
+   * CHANGE OWN PASSWORD (My Profile)
+   */
+  static async changeOwnPassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<UserWriteResult> {
+    await ensureUserColumns();
+
+    const current = await runQuery<{ password_hash: string }>(
+      `SELECT password_hash FROM users WHERE id = $1 AND status = 'active'`,
+      [userId],
+    );
+
+    const row = current.rows[0];
+
+    if (!row) return { ok: false, reason: "not_found" };
+
+    if (!(await bcrypt.compare(currentPassword, row.password_hash))) {
+      return { ok: false, reason: "wrong_password" };
+    }
+
+    const hash = await bcrypt.hash(newPassword, 10);
+
+    await runQuery(
+      `
+      UPDATE users
+      SET password_hash = $2,
+          must_change_password = false,
+          password_changed_at = now(),
+          updated_at = now()
+      WHERE id = $1
+      `,
+      [userId, hash],
+    );
+
+    return { ok: true, id: userId };
+  }
+
+  /**
+   * Does this person have to change their password?
+   */
+  static async mustChangePassword(userId: string): Promise<boolean> {
+    await ensureUserColumns();
+
+    const result = await runQuery<{ must: boolean }>(
+      `SELECT must_change_password AS must FROM users WHERE id = $1`,
+      [userId],
+    );
+
+    return Boolean(result.rows[0]?.must);
+  }
+
+  /**
+   * Record a successful sign-in.
+   */
+  static async markSignedIn(userId: string): Promise<void> {
+    try {
+      await ensureUserColumns();
+      await runQuery(`UPDATE users SET last_login_at = now() WHERE id = $1`, [userId]);
+    } catch (err) {
+      console.warn("[users] could not record sign-in time:", err);
+    }
+  }
+
+  /**
+   * When an employee is removed: keep the login (history), unlink and block it.
+   */
+  static async detachEmployee(client: PoolClient, companyId: string, employeeId: string): Promise<void> {
+    // Company admins keep signing in (so the company never loses its last admin);
+    // everyone else is blocked and signed out.
+    await client.query(
+      `
+      UPDATE users u
+      SET employee_id = NULL,
+          status = CASE WHEN ${companyAdminSql("u")} THEN u.status ELSE 'inactive' END,
+          token_version = u.token_version + 1,
+          updated_at = now()
+      WHERE u.company_id = $1 AND u.employee_id = $2
+      `,
+      [companyId, employeeId],
+    );
   }
 }

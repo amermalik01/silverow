@@ -10,6 +10,51 @@ import type {
   UserAccess,
 } from "@/types/rbac";
 
+/** Values of users.role that mean "company super admin". */
+export const COMPANY_ADMIN_ROLES = [
+  "admin",
+  "super_admin",
+  "superadmin",
+  "super admin",
+  "company_admin",
+  "owner",
+];
+
+/** System role codes (auth_roles.is_system) that also mean full access. */
+export const COMPANY_ADMIN_ROLE_CODES = [
+  "admin",
+  "super_admin",
+  "superadmin",
+  "company_admin",
+  "owner",
+];
+
+/**
+ * SQL boolean: is user `alias` a company super admin (or platform admin)?
+ * Super admins skip every role-permission check (pages and APIs); only
+ * other users (managers, staff) are limited by their roles.
+ */
+export function companyAdminSql(alias = "u"): string {
+  const roles = COMPANY_ADMIN_ROLES.map((r) => `'${r}'`).join(", ");
+  const codes = COMPANY_ADMIN_ROLE_CODES.map((r) => `'${r}'`).join(", ");
+  return `(
+    ${alias}.is_platform_admin IS TRUE
+    OR LOWER(TRIM(COALESCE(${alias}.role, ''))) IN (${roles})
+    OR EXISTS (
+      SELECT 1
+      FROM user_roles adm_ur
+      INNER JOIN auth_roles adm_r
+        ON adm_r.id = adm_ur.role_id
+       AND adm_r.company_id = adm_ur.company_id
+       AND adm_r.status = true
+      WHERE adm_ur.user_id = ${alias}.id
+        AND adm_ur.company_id = ${alias}.company_id
+        AND adm_r.is_system = true
+        AND LOWER(adm_r.code) IN (${codes})
+    )
+  )`;
+}
+
 export class PermissionService {
   /**
    * CATALOG
@@ -63,11 +108,11 @@ export class PermissionService {
   ): Promise<UserAccess | null> {
     const user = await runQuery<{ is_admin: boolean }>(
       `
-      SELECT (is_platform_admin IS TRUE OR role = 'admin') AS is_admin
-      FROM users
-      WHERE id = $1
-        AND company_id = $2
-        AND status = 'active'
+      SELECT ${companyAdminSql("u")} AS is_admin
+      FROM users u
+      WHERE u.id = $1
+        AND u.company_id = $2
+        AND u.status = 'active'
       `,
       [userId, companyId],
     );

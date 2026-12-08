@@ -3,6 +3,7 @@
 import { AuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { AuthService } from "@/lib/services/auth/auth.service";
+import { UserService } from "@/lib/services/auth/user.service";
 
 export const authOptions: AuthOptions = {
   session: {
@@ -52,7 +53,13 @@ export const authOptions: AuthOptions = {
     }),
   ],
   callbacks: {
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger }) {
+      // After "change password" the page calls session update(): re-read the
+      // flag from the database (never trust the client's value).
+      if (trigger === "update" && token.sub) {
+        token.must_change_password = await UserService.mustChangePassword(token.sub);
+      }
+
       if (user) {
         token.sub = user.id;
         token.id = user.id;
@@ -62,6 +69,7 @@ export const authOptions: AuthOptions = {
         token.company_id = user.company_id ?? null;
         token.company_slug = user.company_slug ?? null;
         token.is_platform_admin = user.is_platform_admin;
+        token.must_change_password = Boolean(user.must_change_password);
         token.employee_id = user.employee_id ?? null;
         token.employee_code = user.employee_code ?? null;
         token.employee_name = user.employee_name ?? null;
@@ -85,6 +93,7 @@ export const authOptions: AuthOptions = {
         session.user.company_slug =
           (token.company_slug as string | null | undefined) ?? null;
         session.user.is_platform_admin = token.is_platform_admin as boolean;
+        session.user.must_change_password = Boolean(token.must_change_password);
         session.user.employee_id =
           (token.employee_id as string | null | undefined) ?? null;
         session.user.employee_code =

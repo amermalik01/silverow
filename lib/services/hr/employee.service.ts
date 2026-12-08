@@ -1,7 +1,9 @@
 //  lib/services/hr/employee.service.ts
 
-import bcrypt from "bcryptjs";
 import { pool } from "@/lib/db";
+import { PermissionCacheService } from "@/lib/services/auth/permission-cache.service";
+import { insertUser, UserService } from "@/lib/services/auth/user.service";
+import type { EmployeeLoginInput } from "@/lib/validations/user.schema";
 
 import {
   EmployeePayload,
@@ -222,8 +224,9 @@ export class EmployeeService {
         d.name AS department_name,
         des.name AS designation_name,
         CONCAT(m.first_name,' ',m.last_name) AS manager_name,
+        u.id AS user_id,
         u.email AS login_email,
-        u.role AS login_role,
+        (u.status = 'active') AS allow_login,
         COALESCE(
           (SELECT json_agg(c) FROM employee_contacts c WHERE c.employee_id = e.id), '[]'::json
         ) AS contacts,
@@ -234,7 +237,7 @@ export class EmployeeService {
       LEFT JOIN hr_departments d ON d.id = e.department_id
       LEFT JOIN hr_designations des ON des.id = e.designation_id
       LEFT JOIN employees m ON m.id = e.manager_id
-      LEFT JOIN users u ON u.employee_id = e.id
+      LEFT JOIN users u ON u.employee_id = e.id AND u.company_id = e.company_id
       WHERE e.id = $1 AND e.company_id = $2
       `,
       [id, companyId],
@@ -243,7 +246,15 @@ export class EmployeeService {
     return result.rows[0] || null;
   }
 
-  static async create(companyId: string, payload: EmployeePayload) {
+  /**
+   * CREATE. `login` (already validated by the route) also creates the
+   * employee's sign-in account in the same transaction.
+   */
+  static async create(
+    companyId: string,
+    payload: EmployeePayload,
+    login: EmployeeLoginInput | null = null,
+  ) {
     this.validateEmployeePayload(payload);
     const client = await pool.connect();
 
@@ -393,27 +404,28 @@ export class EmployeeService {
 
       const employee = employeeResult.rows[0];
 
-      if (payload.access?.enable_login) {
-        if (!payload.access.email) throw new Error("Login email required.");
-        const passwordHash = await bcrypt.hash(
-          payload.access.password || "123456",
-          10,
-        );
+      if (login?.enable_login) {
+        const name =
+          (emp.display_name || "").trim() ||
+          [emp.first_name, emp.last_name].filter(Boolean).join(" ").trim();
 
-        await client.query(
-          `
-          INSERT INTO users (company_id, employee_id, email, password_hash, role, status)
-          VALUES ($1,$2,$3,$4,$5,$6)
-          `,
-          [
-            companyId,
-            employee.id,
-            payload.access.email,
-            passwordHash,
-            payload.access.role || "employee",
-            "active",
-          ],
-        );
+        const created = await insertUser(client, companyId, {
+          name,
+          email: login.email,
+          employee_id: employee.id,
+          role_ids: login.role_ids,
+          password: login.password,
+          must_change_password: true,
+          is_company_admin: false,
+        });
+
+        if (!created.ok) {
+          throw new Error(
+            created.reason === "email_taken"
+              ? "This login email is already used by another login."
+              : "Could not create the login for this employee.",
+          );
+        }
       }
 
       for (const contact of payload.contacts || []) {
@@ -425,6 +437,9 @@ export class EmployeeService {
       }
 
       await client.query("COMMIT");
+
+      if (login?.enable_login) await PermissionCacheService.invalidateCompany(companyId);
+
       return employee;
     } catch (err) {
       await client.query("ROLLBACK");
@@ -616,7 +631,8 @@ export class EmployeeService {
         `DELETE FROM employee_addresses WHERE employee_id = $1`,
         [id],
       );
-      await client.query(`DELETE FROM users WHERE employee_id = $1`, [id]);
+      // Keep the login (audit history): unlink it and block sign-in.
+      await UserService.detachEmployee(client, companyId, id);
 
       const result = await client.query(
         `DELETE FROM employees WHERE id = $1 AND company_id = $2`,
@@ -628,6 +644,8 @@ export class EmployeeService {
       }
 
       await client.query("COMMIT");
+
+      await PermissionCacheService.invalidateCompany(companyId);
     } catch (err) {
       await client.query("ROLLBACK");
       throw err;

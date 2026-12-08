@@ -168,7 +168,9 @@ export default function EmployeeDetailHeader({
   /* Length of service from the start date */
   const serviceLabel = (() => {
     if (!employee.hire_date) return "";
-    const start = new Date(`${String(employee.hire_date).slice(0, 10)}T00:00:00`);
+    const start = new Date(
+      `${String(employee.hire_date).slice(0, 10)}T00:00:00`,
+    );
     if (Number.isNaN(start.getTime())) return "";
     const now = new Date();
     let months =
@@ -179,14 +181,19 @@ export default function EmployeeDetailHeader({
     const years = Math.floor(months / 12);
     const rest = months % 12;
     if (!years && !rest) return "Less than a month";
-    return [years ? `${years}y` : "", rest ? `${rest}m` : ""].filter(Boolean).join(" ");
+    return [years ? `${years}y` : "", rest ? `${rest}m` : ""]
+      .filter(Boolean)
+      .join(" ");
   })();
 
   const startDateLabel = employee.hire_date
-    ? new Date(`${String(employee.hire_date).slice(0, 10)}T00:00:00`).toLocaleDateString(
-        "en-GB",
-        { day: "numeric", month: "short", year: "numeric" },
-      )
+    ? new Date(
+        `${String(employee.hire_date).slice(0, 10)}T00:00:00`,
+      ).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
     : "—";
 
   const jobStatusLabel =
@@ -206,7 +213,8 @@ export default function EmployeeDetailHeader({
     {
       label: "Hours / Week",
       value:
-        employee.hours_per_week != null && String(employee.hours_per_week) !== ""
+        employee.hours_per_week != null &&
+        String(employee.hours_per_week) !== ""
           ? String(employee.hours_per_week)
           : "—",
       sub: jobStatusLabel,
@@ -239,20 +247,28 @@ export default function EmployeeDetailHeader({
             </div>
 
             <div className="min-w-0">
-              <h1
-                className="truncate text-xl font-bold text-slate-950 dark:text-white"
-                title={employeeName}
-              >
-                {employeeName || (isNew ? "New Employee" : "Employee")}
-              </h1>
               <div className="mt-1 flex flex-wrap items-center gap-2">
-                <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
-                  Employee No. {employeeCode || (isNew ? "Auto" : "Not assigned")}
-                </span>
+                <h1
+                  className="truncate text-xl font-bold text-slate-950 dark:text-white"
+                  title={employeeName}
+                >
+                  {employeeName || (isNew ? "New Employee" : "Employee")}
+                </h1>
+
                 {jobTitle && (
                   <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
                     <Icon icon="tabler:briefcase" className="h-3.5 w-3.5" />
                     {jobTitle}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                {/* <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
+                  Employee No. {employeeCode || (isNew ? "Auto" : "Not assigned")}
+                </span> */}
+                {employeeCode && (
+                  <span className="text-xs font-semibold text-slate-500">
+                    {employeeCode || (isNew ? "Auto" : "Not assigned")}
                   </span>
                 )}
               </div>
@@ -281,7 +297,9 @@ export default function EmployeeDetailHeader({
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    currentStatus === "active" ? "bg-emerald-500" : "bg-slate-400"
+                    currentStatus === "active"
+                      ? "bg-emerald-500"
+                      : "bg-slate-400"
                   }`}
                 />
                 <span>{currentStatus}</span>
@@ -297,9 +315,16 @@ export default function EmployeeDetailHeader({
           <div className="flex flex-wrap items-center gap-2 xl:justify-end">
             {isEditing ? (
               <>
-                <button type="button" onClick={onSave} disabled={saving} className={solidButton}>
+                <button
+                  type="button"
+                  onClick={onSave}
+                  disabled={saving}
+                  className={solidButton}
+                >
                   <Icon
-                    icon={saving ? "svg-spinners:180-ring-with-bg" : "lucide:save"}
+                    icon={
+                      saving ? "svg-spinners:180-ring-with-bg" : "lucide:save"
+                    }
                     className="h-4 w-4"
                   />
                   {saving ? "Saving..." : isNew ? "Create Employee" : "Save"}
@@ -316,13 +341,21 @@ export default function EmployeeDetailHeader({
             ) : (
               <>
                 {canEdit && onEdit && (
-                  <button type="button" onClick={onEdit} className={outlineButton}>
+                  <button
+                    type="button"
+                    onClick={onEdit}
+                    className={outlineButton}
+                  >
                     <Icon icon="lucide:pencil" className="text-emerald-600" />
                     Edit
                   </button>
                 )}
                 {onClose && (
-                  <button type="button" onClick={onClose} className={outlineButton}>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className={outlineButton}
+                  >
                     Close
                   </button>
                 )}
@@ -340,10 +373,15 @@ export default function EmployeeDetailHeader({
                 className="flex items-center gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 px-3.5 py-2.5 dark:border-emerald-900/60 dark:bg-emerald-950/20"
               >
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20">
-                  <Icon icon={tile.icon} className="text-xl text-emerald-800 dark:text-emerald-400" />
+                  <Icon
+                    icon={tile.icon}
+                    className="text-xl text-emerald-800 dark:text-emerald-400"
+                  />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[11px] text-black dark:text-slate-400">{tile.label}</p>
+                  <p className="text-[11px] text-black dark:text-slate-400">
+                    {tile.label}
+                  </p>
                   <p className="truncate text-sm font-bold text-black dark:text-slate-100">
                     {tile.value}
                   </p>

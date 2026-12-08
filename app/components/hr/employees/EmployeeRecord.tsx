@@ -22,7 +22,11 @@ import EmployeeContactTab from "./tabs/EmployeeContactsTab";
 import EmployeePersonalTab from "./tabs/EmployeePersonalTab";
 import EmployeeSalaryTab from "./tabs/EmployeeSalaryTab";
 import EmployeeBenefitsTab from "./tabs/EmployeeBenefitsTab";
-import EmployeeAccessTab from "./tabs/EmployeeAccessTab";
+import EmployeeAccessTab, { type EmployeeAccessState } from "./tabs/EmployeeAccessTab";
+import EmployeeLoginCard, { type LoginCan } from "./EmployeeLoginCard";
+import { GeneralConfirmModal } from "@/app/components/shared/modals/GeneralConfirmModal";
+import { usePermissions } from "@/lib/hooks/usePermissions";
+import type { RbacUser } from "@/types/rbac";
 
 type Props = {
   /** Empty string ("") opens the record in create mode. */
@@ -39,12 +43,7 @@ type EmployeeRecordResponse = {
   addresses?: EmployeeAddress[];
 };
 
-type AccessState = {
-  enable_login: boolean;
-  email: string;
-  password: string;
-  role: string;
-};
+type AccessState = EmployeeAccessState;
 
 const ALL_TABS = [
   { id: "general", label: "General", icon: "tabler:id-badge-2" },
@@ -52,7 +51,7 @@ const ALL_TABS = [
   { id: "personal", label: "Personal", icon: "tabler:user" },
   { id: "salary", label: "Salary, Holidays & Pensions", icon: "tabler:cash" },
   { id: "benefits", label: "Benefits", icon: "tabler:gift" },
-  { id: "access", label: "Login Access", icon: "tabler:lock-access" },
+  { id: "access", label: "Login", icon: "tabler:lock-access" },
 ] as const;
 
 type TabId = (typeof ALL_TABS)[number]["id"];
@@ -76,6 +75,7 @@ export default function EmployeeRecord({
 }: Props) {
   const router = useRouter();
   const isNew = !id;
+  const { can, ready: permsReady } = usePermissions();
 
   const [activeTab, setActiveTab] = useState<TabId>("general");
   const [isEditing, setIsEditing] = useState(
@@ -92,8 +92,15 @@ export default function EmployeeRecord({
     enable_login: false,
     email: "",
     password: "",
-    role: "",
+    role_ids: [],
   });
+
+  // The employee's login (from the Login card), to offer blocking it too
+  // when the employee is set to inactive.
+  const [login, setLogin] = useState<{ user: RbacUser | null; can: LoginCan } | null>(null);
+  const [loginRefresh, setLoginRefresh] = useState(0);
+  const [askBlockLogin, setAskBlockLogin] = useState(false);
+  const [blockingLogin, setBlockingLogin] = useState(false);
 
   // Saved snapshots for Cancel.
   const [initialEmployee, setInitialEmployee] = useState<Partial<Employee>>({});
@@ -107,8 +114,37 @@ export default function EmployeeRecord({
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
 
-  /* The Login Access tab is only for creating a new employee */
-  const tabs = ALL_TABS.filter((tab) => tab.id !== "access" || isNew);
+  /* The Login tab is only for creating a new employee, by people who may create logins */
+  const canCreateLogin = permsReady && can("hr_roles.create");
+  const tabs = ALL_TABS.filter((tab) => tab.id !== "access" || (isNew && canCreateLogin));
+
+  const blockLogin = async () => {
+    if (!login?.user) return;
+    try {
+      setBlockingLogin(true);
+      const res = await fetch(`/api/setup/users/${login.user.id}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "inactive" }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not block the login.");
+      toast.success("Login blocked as well.");
+      setLoginRefresh((n) => n + 1);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not block the login.");
+    } finally {
+      setBlockingLogin(false);
+      setAskBlockLogin(false);
+    }
+  };
+
+  /** Employee went inactive while their login can still sign in: ask. */
+  const offerBlockLogin = (previous?: string, next?: string) => {
+    if (previous === "active" && next && next !== "active" && login?.user?.status === "active" && login.can.edit) {
+      setAskBlockLogin(true);
+    }
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -167,7 +203,7 @@ export default function EmployeeRecord({
     if (!employee.last_name?.trim()) {
       errors.last_name = "Last name is required.";
     }
-    if (isNew && access.enable_login) {
+    if (isNew && access.enable_login && canCreateLogin) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(access.email.trim())) {
         errors.access_email = "Enter a valid login email.";
       }
@@ -199,7 +235,7 @@ export default function EmployeeRecord({
           employee: employee as Employee,
           contacts,
           addresses,
-          access,
+          access: access.enable_login && canCreateLogin ? access : undefined,
         };
 
         const res = await fetch("/api/hr/employees", {
@@ -240,6 +276,8 @@ export default function EmployeeRecord({
         throw new Error(result.error || "Failed to save employee.");
       }
 
+      const previousStatus = initialEmployee.status;
+
       // Prefer the canonical employee returned by the API.
       const savedEmployee = result.employee ?? employee;
       const savedContacts = result.contacts ?? contacts;
@@ -256,6 +294,7 @@ export default function EmployeeRecord({
       setFormErrors({});
       setIsEditing(false);
       toast.success("Employee record saved successfully.");
+      offerBlockLogin(previousStatus, savedEmployee.status);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Failed to save employee record.";
@@ -326,6 +365,7 @@ export default function EmployeeRecord({
       <EmployeeDetailHeader
         employee={employee}
         onEmployeeUpdated={(updatedEmployee) => {
+          offerBlockLogin(employee.status, updatedEmployee.status);
           setEmployee((prev) => ({ ...prev, ...updatedEmployee }));
           setInitialEmployee((prev) => ({ ...prev, ...updatedEmployee }));
         }}
@@ -388,6 +428,40 @@ export default function EmployeeRecord({
               employee={employee}
               setEmployee={setEmployee}
               isReadonly={effectiveReadonly}
+              loginSlot={
+                isNew ? (
+                  canCreateLogin ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("access")}
+                      className="flex w-full items-center gap-3 rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/40 p-4 text-left transition hover:bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/20"
+                    >
+                      <Icon icon="tabler:lock-access" className="shrink-0 text-2xl text-emerald-800 dark:text-emerald-400" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">
+                          {access.enable_login ? "Login will be created on save" : "Give this employee a login"}
+                        </span>
+                        <span className="block text-[11px] text-slate-500">
+                          {access.enable_login ? access.email || "Set the sign-in email in the Login tab" : "Open the Login tab"}
+                        </span>
+                      </span>
+                      <Icon icon="tabler:chevron-right" className="ml-auto text-slate-400" />
+                    </button>
+                  ) : null
+                ) : employee.id ? (
+                  <EmployeeLoginCard
+                    employeeId={String(employee.id)}
+                    employeeName={
+                      employee.display_name ||
+                      [employee.first_name, employee.last_name].filter(Boolean).join(" ")
+                    }
+                    employeeEmail={employee.work_email || employee.email || null}
+                    slug={slug}
+                    refreshKey={loginRefresh}
+                    onLoaded={(user, loginCan) => setLogin({ user, can: loginCan })}
+                  />
+                ) : null
+              }
             />
           )}
 
@@ -427,11 +501,23 @@ export default function EmployeeRecord({
             <EmployeeAccessTab
               access={access}
               setAccess={setAccess}
+              suggestedEmail={employee.work_email || employee.email || ""}
               isReadonly={effectiveReadonly}
             />
           )}
         </div>
       </div>
+
+      <GeneralConfirmModal
+        isOpen={askBlockLogin}
+        title="Block their login too?"
+        message={`${
+          employee.display_name || [employee.first_name, employee.last_name].filter(Boolean).join(" ") || "This employee"
+        } can still sign in. Block the login as well? You can allow it again later.`}
+        loading={blockingLogin}
+        onCancel={() => setAskBlockLogin(false)}
+        onConfirm={() => void blockLogin()}
+      />
     </div>
   );
 }

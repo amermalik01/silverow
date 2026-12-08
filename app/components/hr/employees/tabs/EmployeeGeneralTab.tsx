@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useState, useEffect, type Dispatch, type SetStateAction } from "react";
+import { useState, useEffect, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { Employee } from "@/types/hr/employee";
 import { DatePicker } from "@/components/ui/date-picker";
 import { format, parseISO } from "date-fns";
@@ -38,12 +38,15 @@ type Props = {
     >
   >;
   isReadonly?: boolean;
+  /** The employee's Login card (existing employees only). */
+  loginSlot?: ReactNode;
 };
 
 export default function EmployeeGeneralTab({
   employee,
   setEmployee,
   isReadonly = false,
+  loginSlot,
 }: Props) {
   // Dropdown API states
   const [departments, setDepartments] = useState<Option[]>([]);
@@ -100,10 +103,6 @@ export default function EmployeeGeneralTab({
 
   const updateNumber = (key: "hours_per_week", value: string) => {
     updateField(key, value === "" ? undefined : Number(value));
-  };
-
-  const updateBoolean = (key: "allow_login", value: boolean) => {
-    updateField(key, value);
   };
 
   const toggleMultiSelect = (
@@ -311,54 +310,8 @@ export default function EmployeeGeneralTab({
         </div>
 
         <div className="space-y-4">
-          {/* Login and access */}
-          <Section
-            title="Login & Access"
-            description="Configure the employee's system account and access."
-          >
-            <FormField
-              label="User ID"
-              value={employee.user_id}
-              onChange={(value) => updateText("user_id", value)}
-              disabled={isReadonly}
-              placeholder="Linked user ID"
-            />
-
-            <FormField
-              label="Login Email"
-              type="email"
-              value={employee.login_email}
-              onChange={(value) => updateText("login_email", value)}
-              disabled={isReadonly}
-              placeholder="employee@company.com"
-            />
-
-            <FormField
-              label="Login Role"
-              value={employee.login_role}
-              onChange={(value) => updateText("login_role", value)}
-              disabled={isReadonly}
-              placeholder="Enter login role"
-            />
-
-            <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
-              <label className={labelClass}>Allow Login</label>
-              <div className="sm:col-span-2">
-                <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={employee.allow_login ?? false}
-                    onChange={(event) =>
-                      updateBoolean("allow_login", event.target.checked)
-                    }
-                    disabled={isReadonly}
-                    className="h-4 w-4 rounded border-slate-300 accent-emerald-700 focus:ring-emerald-500 disabled:cursor-not-allowed"
-                  />
-                  Allow this employee to log in
-                </label>
-              </div>
-            </div>
-          </Section>
+          {/* Login and access: read-only card, changes go through Users & Access */}
+          {loginSlot}
         </div>
       </div>
 

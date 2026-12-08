@@ -150,11 +150,12 @@ export interface EmployeePayload {
   employee: Employee;
   contacts: EmployeeContact[];
   addresses: EmployeeAddress[];
+  /** New employee only: also create a login (roles from Setup → Roles). */
   access?: {
     enable_login: boolean;
     email?: string;
     password?: string;
-    role?: string;
+    role_ids?: string[];
   };
 }
 

@@ -3,9 +3,13 @@
 import bcrypt from "bcryptjs";
 
 import { pool } from "@/lib/db";
+import { ensureUserColumns } from "@/lib/services/auth/user-columns";
+import { UserService } from "@/lib/services/auth/user.service";
 
 export class AuthService {
   static async validateUser(email: string, password: string) {
+    await ensureUserColumns();
+
     const result = await pool.query(
       `
       SELECT
@@ -18,10 +22,10 @@ export class AuthService {
       LEFT JOIN companies c ON c.id = u.company_id
       LEFT JOIN company_currencies cc ON cc.company_id = u.company_id AND cc.is_base = true AND cc.status = 1
       LEFT JOIN currencies curr ON curr.id = cc.currency_id
-      WHERE u.email = $1
+      WHERE lower(u.email) = lower($1)
       AND u.status = 'active'
       `,
-      [email],
+      [email.trim()],
     );
     /* const result = await pool.query(
       `
@@ -49,6 +53,8 @@ export class AuthService {
       return null;
     }
 
+    await UserService.markSignedIn(user.id);
+
     const roles = await this.getUserRoles(user.id);
     const permissions = await this.getUserPermissions(user.id);
 
@@ -62,6 +68,7 @@ export class AuthService {
       company_id: user.company_id,
       company_slug: user.company_slug,
       is_platform_admin: user.is_platform_admin,
+      must_change_password: Boolean(user.must_change_password),
       base_currency_id: user.base_currency_id ?? null,
       base_currency_code: user.base_currency_code ?? null,
       base_currency_symbol: user.base_currency_symbol ?? null,

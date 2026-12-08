@@ -40,6 +40,17 @@ export async function middleware(req: NextRequest) {
     }
   }
 
+  // TEMPORARY PASSWORD: change it before using the system.
+  if (token.must_change_password && token.company_slug) {
+    const profilePath = `/${token.company_slug}/profile`;
+
+    if (pathname !== profilePath) {
+      const url = new URL(profilePath, req.url);
+      url.searchParams.set("change-password", "1");
+      return NextResponse.redirect(url);
+    }
+  }
+
   return NextResponse.next();
 }
 

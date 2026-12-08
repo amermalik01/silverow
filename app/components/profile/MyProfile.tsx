@@ -14,6 +14,7 @@ import { toast } from "sonner";
 
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 import MyDayDialog, { describeRequest } from "@/app/components/profile/MyDayDialog";
+import ChangePasswordCard from "@/app/components/profile/ChangePasswordCard";
 import AttachmentLinks from "@/app/components/shared/AttachmentLinks";
 import MyDayCard from "@/app/components/hr/attendance/MyDayCard";
 import { STATE_STYLES, dayState, duration, shiftMonth } from "@/app/components/hr/attendance/attendanceUi";
@@ -248,6 +249,8 @@ export default function MyProfile() {
           )}
         </div>
       </section>
+
+      <ChangePasswordCard email={profile.user.email} slug={slug} />
 
       {profile.is_company_admin && (
         <section className={`${cardClass} p-4`}>

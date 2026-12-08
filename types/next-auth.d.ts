@@ -13,6 +13,7 @@ declare module "next-auth" {
       company_id?: string | null;
       company_slug?: string | null;
       is_platform_admin: boolean;
+      must_change_password?: boolean;
       employee_id?: string | null;
       employee_code?: string | null;
       employee_name?: string | null;
@@ -30,6 +31,7 @@ declare module "next-auth" {
     company_id?: string | null;
     company_slug?: string | null;
     is_platform_admin: boolean;
+    must_change_password?: boolean;
     employee_id?: string | null;
     employee_code?: string | null;
     employee_name?: string | null;
@@ -48,6 +50,7 @@ declare module "next-auth/jwt" {
     company_id?: string | null;
     company_slug?: string | null;
     is_platform_admin: boolean;
+    must_change_password?: boolean;
     employee_id?: string | null;
     employee_code?: string | null;
     employee_name?: string | null;
