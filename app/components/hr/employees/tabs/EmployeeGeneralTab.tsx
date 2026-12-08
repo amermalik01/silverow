@@ -15,6 +15,7 @@ import {
   checkboxClass,
   type SelectOption,
 } from "./employeeFormKit";
+import { MultiSelectModal, MultiSelectTrigger } from "./EmployeeMultiSelect";
 
 type Option = { id: string; name: string };
 type EmployeeOption = {
@@ -105,16 +106,11 @@ export default function EmployeeGeneralTab({
     updateField(key, value === "" ? undefined : Number(value));
   };
 
-  const toggleMultiSelect = (
-    field: "department_ids" | "designation_ids",
-    id: string
-  ) => {
-    const currentList = employee[field] || [];
-    const updatedList = currentList.includes(id)
-      ? currentList.filter((item) => item !== id)
-      : [...currentList, id];
-    setEmployee((prev) => ({ ...prev, [field]: updatedList }));
-  };
+  const setMulti = (field: "department_ids" | "designation_ids", ids: string[]) =>
+    setEmployee((prev) => ({ ...prev, [field]: ids }));
+
+  const removeMulti = (field: "department_ids" | "designation_ids", id: string) =>
+    setMulti(field, (employee[field] || []).filter((item) => item !== id));
 
   // Mapped options for SelectField components
   const managerOptions: SelectOption[] = managers.map((m) => ({
@@ -186,22 +182,14 @@ export default function EmployeeGeneralTab({
             <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
               <label className={labelClass}>Department(s)</label>
               <div className="sm:col-span-2">
-                <button
-                  type="button"
+                <MultiSelectTrigger
+                  options={departments}
+                  value={employee.department_ids || []}
+                  placeholder="Select departments…"
                   disabled={isReadonly}
-                  onClick={() => setIsDeptModalOpen(true)}
-                  className={`${inputClass} text-left flex justify-between items-center`}
-                >
-                  <span className="truncate">
-                    {employee.department_ids && employee.department_ids.length > 0
-                      ? departments
-                          .filter((d) => employee.department_ids?.includes(d.id))
-                          .map((d) => d.name)
-                          .join(", ")
-                      : "Select Departments..."}
-                  </span>
-                  <span className="text-slate-400 text-xs">▾</span>
-                </button>
+                  onOpen={() => setIsDeptModalOpen(true)}
+                  onRemove={(id) => removeMulti("department_ids", id)}
+                />
               </div>
             </div>
 
@@ -209,22 +197,14 @@ export default function EmployeeGeneralTab({
             <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
               <label className={labelClass}>Designation(s)</label>
               <div className="sm:col-span-2">
-                <button
-                  type="button"
+                <MultiSelectTrigger
+                  options={designations}
+                  value={employee.designation_ids || []}
+                  placeholder="Select designations…"
                   disabled={isReadonly}
-                  onClick={() => setIsDesigModalOpen(true)}
-                  className={`${inputClass} text-left flex justify-between items-center`}
-                >
-                  <span className="truncate">
-                    {employee.designation_ids && employee.designation_ids.length > 0
-                      ? designations
-                          .filter((d) => employee.designation_ids?.includes(d.id))
-                          .map((d) => d.name)
-                          .join(", ")
-                      : "Select Designations..."}
-                  </span>
-                  <span className="text-slate-400 text-xs">▾</span>
-                </button>
+                  onOpen={() => setIsDesigModalOpen(true)}
+                  onRemove={(id) => removeMulti("designation_ids", id)}
+                />
               </div>
             </div>
 
@@ -315,86 +295,32 @@ export default function EmployeeGeneralTab({
         </div>
       </div>
 
-      {/* DEPARTMENT MULTI-SELECT MODAL */}
-      {isDeptModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#11161D]">
-            <h3 className="mb-4 text-sm font-semibold text-slate-900 dark:text-white">
-              Select Departments
-            </h3>
-            <div className="max-h-60 space-y-2 overflow-y-auto">
-              {departments.map((dept) => {
-                const isSelected = employee.department_ids?.includes(dept.id);
-                return (
-                  <label
-                    key={dept.id}
-                    className="flex items-center gap-3 rounded-lg p-2 hover:bg-emerald-50/60 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isSelected || false}
-                      onChange={() => toggleMultiSelect("department_ids", dept.id)}
-                      className="h-4 w-4 rounded border-slate-300 accent-emerald-700 focus:ring-emerald-500"
-                    />
-                    <span className="text-xs text-slate-700 dark:text-slate-300">
-                      {dept.name}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-            <div className="mt-6 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsDeptModalOpen(false)}
-                className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* DEPARTMENT PICKER */}
+      {isDeptModalOpen && !isReadonly && (
+        <MultiSelectModal
+          title="Select departments"
+          subtitle="Pick every department this employee works in."
+          icon="tabler:building-community"
+          noun="department"
+          options={departments}
+          value={employee.department_ids || []}
+          onApply={(ids) => setMulti("department_ids", ids)}
+          onClose={() => setIsDeptModalOpen(false)}
+        />
       )}
 
-      {/* DESIGNATION MULTI-SELECT MODAL */}
-      {isDesigModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#11161D]">
-            <h3 className="mb-4 text-sm font-semibold text-slate-900 dark:text-white">
-              Select Designations
-            </h3>
-            <div className="max-h-60 space-y-2 overflow-y-auto">
-              {designations.map((desig) => {
-                const isSelected = employee.designation_ids?.includes(desig.id);
-                return (
-                  <label
-                    key={desig.id}
-                    className="flex items-center gap-3 rounded-lg p-2 hover:bg-emerald-50/60 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isSelected || false}
-                      onChange={() => toggleMultiSelect("designation_ids", desig.id)}
-                      className="h-4 w-4 rounded border-slate-300 accent-emerald-700 focus:ring-emerald-500"
-                    />
-                    <span className="text-xs text-slate-700 dark:text-slate-300">
-                      {desig.name}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-            <div className="mt-6 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsDesigModalOpen(false)}
-                className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* DESIGNATION PICKER */}
+      {isDesigModalOpen && !isReadonly && (
+        <MultiSelectModal
+          title="Select designations"
+          subtitle="Pick the job designations this employee holds."
+          icon="tabler:briefcase"
+          noun="designation"
+          options={designations}
+          value={employee.designation_ids || []}
+          onApply={(ids) => setMulti("designation_ids", ids)}
+          onClose={() => setIsDesigModalOpen(false)}
+        />
       )}
     </div>
   );
