@@ -372,7 +372,7 @@ export default function ChartOfAccountsList() {
         </div>
 
         {/* Table */}
-        <div className="max-h-[calc(100vh-340px)] min-h-[320px] overflow-auto">
+        <div className="max-h-[calc(100vh-370px)] min-h-[320px] overflow-auto">
           <table className="w-full min-w-[980px] table-fixed border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10">
               <tr className="bg-emerald-800 dark:bg-emerald-900">

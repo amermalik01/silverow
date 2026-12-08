@@ -368,7 +368,7 @@ export default function WarehouseLookupModal({
                   setLimit(Number(e.target.value));
                   setPage(1);
                 }}
-                className="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded px-2 py-1 w-12 text-xs focus:outline-none"
+                className="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded px-2 pr-4 py-1 w-12 text-xs focus:outline-none"
               >
                 <option value={10}>10</option>
                 <option value={20}>20</option>

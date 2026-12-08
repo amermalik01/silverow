@@ -50,13 +50,13 @@ export default function ContactsTab({
   return (
     <div className="space-y-4">
       {/* Top Filter Bar */}
-      <div className="flex justify-between items-center gap-4 bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
+      <div className="flex justify-between items-center gap-4 px-4 py-3 rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
         <input
           type="text"
           placeholder="Search contact name or job title..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="px-3.5 py-1.5 border border-slate-300 text-xs rounded-md w-72 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          className="px-3.5 py-1.5 border border-slate-200 h-9 text-sm rounded-lg w-72 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950"
         />
 
         {!isReadOnly && (
@@ -95,10 +95,10 @@ export default function ContactsTab({
       )}
 
       {/* High-density Contacts Data Table */}
-      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-sm">
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
         <table className="w-full text-left text-xs table-fixed">
           <thead>
-            <tr className="bg-slate-50 text-slate-600 border-b border-slate-200 font-semibold text-xs capitalize tracking-wider">
+            <tr className="bg-emerald-800 text-emerald-50 font-semibold text-[11px] tracking-wide dark:bg-emerald-900">
               <th className="px-4 py-3">Contact Name</th>
               <th className="px-4 py-3">Job Title</th>
               <th className="px-4 py-3">Location Name</th>
@@ -108,7 +108,7 @@ export default function ContactsTab({
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
             {filteredContacts.length === 0 ? (
               <tr>
                 <td
@@ -122,24 +122,24 @@ export default function ContactsTab({
               filteredContacts.map((c) => (
                 <tr
                   key={c.id}
-                  className="hover:bg-slate-50/80 transition-colors"
+                  className="hover:bg-emerald-50/60 transition-colors dark:hover:bg-emerald-950/20"
                 >
-                  <td className="px-4 py-3 font-medium text-slate-900">
+                  <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
                     {c.name}
                   </td>
-                  <td className="px-4 py-3 text-slate-600">
+                  <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                     {c.job_title || "—"}
                   </td>
-                  <td className="px-4 py-3 text-slate-600">
+                  <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                     {c.location_name || "—"}
                   </td>
-                  <td className="px-4 py-3 text-slate-600">
+                  <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                     {c.direct_line || "—"}
                   </td>
-                  <td className="px-4 py-3 text-slate-600">
+                  <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                     {c.mobile || "—"}
                   </td>
-                  <td className="px-4 py-3 text-blue-600">{c.email || "—"}</td>
+                  <td className="px-4 py-3 text-emerald-700 dark:text-emerald-400">{c.email || "—"}</td>
                   <td className="px-4 py-3 text-right space-x-2 font-medium text-xs">
                     <Button
                       onClick={() => {

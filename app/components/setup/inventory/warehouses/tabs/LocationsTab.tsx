@@ -32,13 +32,13 @@ export default function LocationsTab({
   return (
     <div className="space-y-4">
       {/* Top Filter Bar */}
-      <div className="flex justify-between items-center gap-4 bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
+      <div className="flex justify-between items-center gap-4 px-4 py-3 rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
         <input
           type="text"
           placeholder="Search storage location..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="px-3.5 py-1.5 border border-slate-300 text-sm rounded-md w-72 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          className="px-3.5 py-1.5 border border-slate-200 h-9 text-sm rounded-lg w-72 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950"
         />
 
         {!isReadOnly && (
@@ -77,10 +77,10 @@ export default function LocationsTab({
       )}
 
       {/* Storage Locations List Table */}
-      <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-sm">
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
         <table className="w-full text-left text-xs table-fixed">
           <thead>
-            <tr className="bg-slate-50 text-slate-600 border-b border-slate-200 font-semibold text-xs capitalize tracking-wider">
+            <tr className="bg-emerald-800 text-emerald-50 font-semibold text-[11px] tracking-wide dark:bg-emerald-900">
               <th className="px-4 py-3">Storage Location</th>
               <th className="px-4 py-3">Start Date</th>
               <th className="px-4 py-3">Unit Of Measure</th>
@@ -90,7 +90,7 @@ export default function LocationsTab({
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
             {filtered.length === 0 ? (
               <tr>
                 <td
@@ -104,21 +104,21 @@ export default function LocationsTab({
               filtered.map((loc) => (
                 <tr
                   key={loc.id}
-                  className="hover:bg-slate-50/80 transition-colors"
+                  className="hover:bg-emerald-50/60 transition-colors dark:hover:bg-emerald-950/20"
                 >
-                  <td className="px-4 py-3 font-medium text-slate-900">
+                  <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
                     {loc.title}
                   </td>
-                  <td className="px-4 py-3 text-slate-600">
+                  <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                     {loc.start_date || "—"}
                   </td>
-                  <td className="px-4 py-3 text-slate-600">
+                  <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                     {loc.unit_of_measure || "Pcs"}
                   </td>
-                  <td className="px-4 py-3 text-slate-600">
+                  <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                     {loc.cost_frequency || "Weekly"}
                   </td>
-                  <td className="px-4 py-3 text-slate-600">
+                  <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                     {loc.currency || "GBP"}
                   </td>
                   <td className="px-4 py-3 text-slate-900 font-mono font-medium">
@@ -130,7 +130,7 @@ export default function LocationsTab({
                         setSelectedLocation(loc);
                         setShowForm(false);
                       }}
-                      className="text-blue-600 hover:underline"
+                      className="text-emerald-700 hover:text-emerald-900 hover:underline dark:text-emerald-400"
                     >
                       {isReadOnly ? "View" : "Edit"}
                     </Button>

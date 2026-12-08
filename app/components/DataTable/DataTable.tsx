@@ -975,7 +975,7 @@ export function DataTable<T extends object>({
                 setPageSize(Number(e.target.value));
                 setPage(1);
               }}
-              className="h-8 cursor-pointer rounded-lg border border-slate-200 bg-white px-2 text-xs outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950"
+              className="h-8 cursor-pointer rounded-lg border border-slate-200 bg-white px-2 pr-4 text-xs outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950"
             >
               {PAGE_SIZE_OPTIONS.map((size) => (
                 <option key={size} value={size}>
