@@ -10,7 +10,7 @@ import {
 } from "@/types/hr/employee";
 
 import EmployeeGeneralTab from "./tabs/EmployeeGeneralTab";
-import EmployeeAccessTab from "./tabs/EmployeeAccessTab";
+import EmployeeAccessTab, { type EmployeeAccessState } from "./tabs/EmployeeAccessTab";
 import EmployeeContactsTab from "./tabs/EmployeeContactsTab";
 // import EmployeeAddressesTab from "./tabs/EmployeeAddressesTab";
 import { Button } from "@/components/ui/button";
@@ -28,14 +28,11 @@ export default function EmployeeForm({ slug }: Props) {
     status: "active",
   });
 
-  const [access, setAccess] = useState({
+  const [access, setAccess] = useState<EmployeeAccessState>({
     enable_login: false,
-
     email: "",
-
     password: "",
-
-    role: "",
+    role_ids: [],
   });
 
   const [loading, setLoading] = useState(false);
@@ -48,7 +45,7 @@ export default function EmployeeForm({ slug }: Props) {
         employee: employee as Employee,
         contacts,
         addresses,
-        access,
+        access: access.enable_login ? access : undefined,
       };
 
       const res = await fetch("/api/hr/employees", {
@@ -107,7 +104,11 @@ export default function EmployeeForm({ slug }: Props) {
 
       {/* ACCESS */}
       {activeTab === "access" && (
-        <EmployeeAccessTab access={access} setAccess={setAccess} />
+        <EmployeeAccessTab
+          access={access}
+          setAccess={setAccess}
+          suggestedEmail={employee.work_email || employee.email || ""}
+        />
       )}
 
       {/* {activeTab === "contacts" && (

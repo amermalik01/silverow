@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
+import { useSearchParams } from "next/navigation";
 import { Icon } from "@iconify/react";
 import { toast } from "sonner";
 
@@ -35,7 +36,11 @@ function strength(pw: string): { score: number; label: string; tone: string } {
 export default function ChangePasswordCard({ email, slug }: Props) {
   const { data: session, update } = useSession();
   const [mustChange, setMustChange] = useState(Boolean(session?.user?.must_change_password));
-  const [open, setOpen] = useState(false);
+  const searchParams = useSearchParams();
+  // Opened straight away when sent here to change a temporary password.
+  const [open, setOpen] = useState(
+    Boolean(searchParams.get("change-password")) || Boolean(session?.user?.must_change_password),
+  );
 
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -53,8 +58,6 @@ export default function ChangePasswordCard({ email, slug }: Props) {
         if (json.must_change_password) setOpen(true);
       })
       .catch(() => undefined);
-
-    if (new URLSearchParams(window.location.search).get("change-password")) setOpen(true);
 
     return () => {
       cancelled = true;

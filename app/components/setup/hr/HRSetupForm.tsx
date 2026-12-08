@@ -2,7 +2,8 @@
 
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Icon } from "@iconify/react";
 
 import RoleManagement from "../system/roles/RoleManagement";
@@ -49,13 +50,12 @@ const tabs: {
 
 
 export default function HRSetupForm() {
-  const [activeTab, setActiveTab] = useState<TabType>("roles");
+  // Deep link: /setup/hr?tab=users (e.g. "Users & Access" on an employee's Login card).
+  const searchParams = useSearchParams();
+  const urlTab = searchParams.get("tab");
+  const initialTab: TabType = tabs.some((t) => t.id === urlTab) ? (urlTab as TabType) : "roles";
 
-  // Deep link: /setup/hr?tab=users (e.g. "Manage in Users & Access" on an employee).
-  useEffect(() => {
-    const tab = new URLSearchParams(window.location.search).get("tab") as TabType | null;
-    if (tab && tabs.some((t) => t.id === tab)) setActiveTab(tab);
-  }, []);
+  const [activeTab, setActiveTab] = useState<TabType>(initialTab);
 
   const activeTabInfo = tabs.find((tab) => tab.id === activeTab);
 
