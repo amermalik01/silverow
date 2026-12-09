@@ -69,6 +69,27 @@ export async function POST(req: NextRequest) {
     };
 
     const result = await JournalService.create(companyId, balancedPayload);
+
+    // "Post Journal" on a new journal: save it, then post it to the ledgers.
+    if (body.is_posted && result?.id) {
+      try {
+        await JournalService.post(companyId, result.id);
+      } catch (postErr) {
+        console.error("Journal saved but posting failed:", postErr);
+        return NextResponse.json(
+          {
+            error: `Saved as draft ${result.entry_no ?? ""} but could not post: ${
+              postErr instanceof Error ? postErr.message : "posting failed"
+            }`,
+            id: result.id,
+            saved_as_draft: true,
+          },
+          { status: 422 },
+        );
+      }
+      return NextResponse.json({ ...result, is_posted: true, posted: true });
+    }
+
     return NextResponse.json(result);
   } catch (err) {
 

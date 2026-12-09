@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@iconify/react";
+import { toast } from "sonner";
 
 import { DatePicker } from "@/components/ui/date-picker";
 
@@ -515,12 +516,10 @@ export default function JournalForm({
     setIsPosting(true);
 
     try {
-      const success = await handlePersistAction(true);
-
-      if (success) {
-        setShowPostConfirmModal(false);
-      }
+      await handlePersistAction(true);
     } finally {
+      // Close the confirm box either way so the result (or error) is visible.
+      setShowPostConfirmModal(false);
       setIsPosting(false);
     }
   };
@@ -528,12 +527,16 @@ export default function JournalForm({
   const handlePersistAction = async (
     postToLedger: boolean = false,
   ): Promise<boolean> => {
-    // console.log('handlePostJournal formDisabled === ',formDisabled);
-    // if (formDisabled) return false;
     setErrorMsg(null);
 
+    // Show problems in the form and, when posting, as a toast too.
+    const fail = (message: string) => {
+      setErrorMsg(message);
+      if (postToLedger) toast.error(message);
+    };
+
     if (!metadata.entry_date) {
-      setErrorMsg(
+      fail(
         "Journal entry header requires a valid Entry Date definition.",
       );
       return false;
@@ -553,7 +556,7 @@ export default function JournalForm({
     });
 
     if (!hasValidLine) {
-      setErrorMsg(
+      fail(
         "Journal is empty. Please add at least one journal line with an account and amount.",
       );
       return false;
@@ -563,14 +566,14 @@ export default function JournalForm({
       const line = lines[i];
 
       if (line.transaction_type === "gl_no" && !line.account_id) {
-        setErrorMsg(
+        fail(
           `Line ${i + 1}: Missing explicit G/L Account binding target`,
         );
         return false;
       }
 
       if (line.transaction_type !== "gl_no" && !line.party_id) {
-        setErrorMsg(
+        fail(
           `Line ${i + 1}: Missing sub-ledger party profile reference link`,
         );
         return false;
@@ -582,14 +585,14 @@ export default function JournalForm({
           : Number(line.credit || 0);
 
       if (lineAmount === 0) {
-        setErrorMsg(
+        fail(
           `Line ${i + 1}: Entry legs require an amount value greater than 0 (Debit or Credit)`,
         );
         return false;
       }
 
       if (Number(line.exchange_rate || 0) <= 0) {
-        setErrorMsg(
+        fail(
           `Line ${i + 1}: Exchange conversion rate cannot be zero or a negative expression`,
         );
         return false;
@@ -603,7 +606,7 @@ export default function JournalForm({
         );
 
         if (totalAllocated > lineAmount) {
-          setErrorMsg(
+          fail(
             `Line ${i + 1}: Total allocated amount (${totalAllocated.toFixed(
               2,
             )}) exceeds the line total (${lineAmount.toFixed(2)}).`,
@@ -614,7 +617,7 @@ export default function JournalForm({
     }
 
     if (postToLedger && !isBalanced) {
-      setErrorMsg(
+      fail(
         `Posting blocked: Journal entries must be perfectly balanced. Discrepancy: ${difference.toFixed(2)}`,
       );
       return false;
@@ -668,17 +671,30 @@ export default function JournalForm({
       });
 
       if (!res.ok) {
-        const errData = await res.json();
+        const errData = await res.json().catch(() => ({}));
+
+        // New journal saved as a draft but posting was refused (e.g. closed
+        // period): open the draft so it isn't saved twice on the next try.
+        if (errData.saved_as_draft && errData.id && !journalId) {
+          router.replace(`${redirectPath}/${errData.id}`);
+        }
+
         throw new Error(
-          errData.error || "Failed to commit journal transaction layer.",
+          errData.error ||
+            (postToLedger ? "Could not post the journal." : "Could not save the journal."),
         );
       }
 
       const resData = await res.json();
 
       if (postToLedger) {
-        // Posted: Navigate back to the main listing page
+        // Posted: say so, then go back to the listing
+        toast.success(
+          `${journalLabel}${resData?.entry_no ? ` ${resData.entry_no}` : ""} posted to the ledger.`,
+        );
+        setIsPosted(true);
         router.push(redirectPath);
+        router.refresh();
       } else {
         // Saved as draft: Update original state snapshots and switch to View Mode
         setOriginalMetadata(metadata);
@@ -695,7 +711,7 @@ export default function JournalForm({
 
       return true;
     } catch (err) {
-      if (err instanceof Error) setErrorMsg(err.message);
+      fail(err instanceof Error ? err.message : "Something went wrong.");
       return false;
     } finally {
       hide();

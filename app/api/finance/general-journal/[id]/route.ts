@@ -65,7 +65,15 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       lines: normalizedLines,
     };
 
+    // 1. Save the lines (the journal stays a draft here)
     await JournalService.update(companyId, id, balancedPayload);
+
+    // 2. "Post Journal": post the saved draft to the ledgers
+    if (body.is_posted) {
+      await JournalService.post(companyId, id);
+      return NextResponse.json({ success: true, posted: true });
+    }
+
     return NextResponse.json({ success: true });
   } catch (err) {
 
