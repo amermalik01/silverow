@@ -1518,7 +1518,7 @@ export const DebitNoteForm: React.FC<Props> = ({
                   Stage
                 </span>
 
-                <div className="bg-sky-300 rounded-xl p-1">
+                <div className="bg-sky-50 text-sky-600 rounded-xl p-1">
                   <ol
                     className={`flex flex-wrap select-none items-center justify-end gap-0.5 text-[11px] font-medium ${
                       isUpdatingStatus ? "pointer-events-none opacity-60" : ""
