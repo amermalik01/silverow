@@ -61,6 +61,7 @@ export const MODULE_ICONS: Record<string, string> = {
   inventory: "solar:box-linear",
   hr: "solar:users-group-rounded-linear",
   reports: "solar:chart-2-linear",
+  company_dashboard: "solar:widget-5-linear",
 };
 
 export const REPORTS_MODULE = "reports";

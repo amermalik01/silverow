@@ -65,7 +65,8 @@ export default function QuickActionsCard({
               className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all duration-150 hover:-translate-y-0.5 ${
                 primary
                   ? "text-emerald-900 shadow-sm hover:shadow-md border border-emerald-950/40"
-                  : "bg-gradient-to-br from-[#0a3d22] via-[#0f5130] to-[#14663c] text-white border border-emerald-950/40"
+                  : "text-emerald-900 shadow-sm hover:shadow-md border border-emerald-950/40"
+                  // : "bg-gradient-to-br from-[#0a3d22] via-[#0f5130] to-[#14663c] text-white border border-emerald-950/40"
               }`}
             >{/* 
             bg-white 
@@ -74,7 +75,8 @@ export default function QuickActionsCard({
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
                   primary
                     ? "bg-emerald-600 text-white"
-                    : "bg-white/15 text-emerald-100 group-hover:bg-emerald-300 group-hover:text-emerald-950"
+                    : "bg-emerald-600 text-white"
+                    // : "bg-white/15 text-emerald-100 group-hover:bg-emerald-300 group-hover:text-emerald-950"
                 }`}
               >
                 <Icon icon={action.icon} className="h-4.5 w-4.5" />
@@ -85,7 +87,10 @@ export default function QuickActionsCard({
                 {action.description && (
                   <span
                     className={`block truncate text-[11px] font-normal ${
-                      primary ? "text-emerald-700/80" : "text-emerald-100/60"
+                      primary 
+                      ? "text-emerald-700/80"
+                      : "text-emerald-700/80"
+                      // : "text-emerald-100/60"
                     }`}
                   >
                     {action.description}

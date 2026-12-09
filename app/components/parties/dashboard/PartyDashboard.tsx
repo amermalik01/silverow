@@ -505,10 +505,15 @@ export default function PartyDashboard({ slug, basePath, roleFlag, period, onVie
     suffix?: string;
     icon: string;
     sub?: string;
+    /** Where the card leads: a listing page, or the list view of this screen. */
+    href?: string;
+    onClick?: () => void;
+    hint: string;
   }[] = [
-    
     {
       label: `Active ${text.many}`,
+      onClick: onViewAll,
+      hint: `Open the ${text.many.toLowerCase()} list`,
       value: kpis ? kpis.active.toLocaleString("en-GB") : "—",
       change: kpis?.activeChange ?? null,
       icon: "tabler:heart-handshake",
@@ -519,6 +524,8 @@ export default function PartyDashboard({ slug, basePath, roleFlag, period, onVie
       change: kpis?.ordersChange ?? null,
       suffix: " vs. prev.",
       icon: "tabler:file-text",
+      href: purchase ? `/${slug}/purchases/purchase-orders` : `/${slug}/sales/orders`,
+      hint: purchase ? "Open purchase orders" : "Open sales orders",
     },
     {
       label: text.sales,
@@ -526,6 +533,8 @@ export default function PartyDashboard({ slug, basePath, roleFlag, period, onVie
       change: kpis?.salesChange ?? null,
       suffix: " vs. prev.",
       icon: "tabler:coins",
+      href: purchase ? `/${slug}/purchases/purchase-invoices` : `/${slug}/sales/invoices`,
+      hint: purchase ? "Open posted purchase invoices" : "Open posted sales invoices",
     },
     {
       label: purchase ? "Total Debit Notes" : "Total Credit Notes",
@@ -534,6 +543,8 @@ export default function PartyDashboard({ slug, basePath, roleFlag, period, onVie
       suffix: " vs. prev.",
       icon: "tabler:receipt-refund",
       sub: kpis ? money.full(kpis.creditNotesAmount ?? 0) : undefined,
+      href: purchase ? `/${slug}/purchases/posted-debit-notes` : `/${slug}/sales/posted-credit-notes`,
+      hint: purchase ? "Open posted debit notes" : "Open posted credit notes",
     },
   ];
 
@@ -572,29 +583,46 @@ export default function PartyDashboard({ slug, basePath, roleFlag, period, onVie
 
       {/* KPI cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {kpiCards.map((card) => (
-          <div key={card.label} className={`${cardClass} flex items-center gap-4 p-5`}>
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-950/40">
-              <Icon icon={card.icon} className="h-8 w-8 text-emerald-800 dark:text-emerald-400" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">{card.label}</p>
-              <p
-                className={`truncate text-2xl font-bold text-slate-950 dark:text-white ${
-                  loading ? "animate-pulse opacity-60" : ""
-                }`}
-              >
-                {card.value}
-                {card.sub && (
-                  <span className="ml-2 align-middle text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    {card.sub}
-                  </span>
-                )}
-              </p>
-              {kpis && <Change value={card.change} suffix={card.suffix} />}
-            </div>
-          </div>
-        ))}
+        {kpiCards.map((card) => {
+          const body = (
+            <>
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-emerald-50 transition-colors group-hover:bg-emerald-100 dark:bg-emerald-950/40">
+                <Icon icon={card.icon} className="h-8 w-8 text-emerald-800 dark:text-emerald-400" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">{card.label}</p>
+                <p
+                  className={`truncate text-2xl font-bold text-slate-950 dark:text-white ${
+                    loading ? "animate-pulse opacity-60" : ""
+                  }`}
+                >
+                  {card.value}
+                  {card.sub && (
+                    <span className="ml-2 align-middle text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      {card.sub}
+                    </span>
+                  )}
+                </p>
+                {kpis && <Change value={card.change} suffix={card.suffix} />}
+              </div>
+              <Icon
+                icon="tabler:arrow-up-right"
+                className="absolute right-3 top-3 h-4.5 w-4.5 text-emerald-700 opacity-0 transition-opacity group-hover:opacity-100"
+              />
+            </>
+          );
+          const cls = `${cardClass} group relative flex w-full items-center gap-4 p-5 text-left transition hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:hover:border-emerald-800`;
+
+          return card.href ? (
+            <Link key={card.label} href={card.href} title={card.hint} className={cls}>
+              {body}
+            </Link>
+          ) : (
+            <button key={card.label} type="button" onClick={card.onClick} title={card.hint} className={cls}>
+              {body}
+            </button>
+          );
+        })}
       </div>
 
       {/* Charts */}

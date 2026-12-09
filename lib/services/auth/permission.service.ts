@@ -2,6 +2,7 @@
 
 import { runQuery } from "@/lib/db";
 import { PermissionCacheService } from "@/lib/services/auth/permission-cache.service";
+import { ensureDashboardSetup } from "@/lib/services/dashboard/dashboard-setup";
 import type {
   PermissionScope,
   RbacCatalog,
@@ -60,6 +61,9 @@ export class PermissionService {
    * CATALOG
    */
   static async catalog(): Promise<RbacCatalog> {
+    // Makes sure "Company Dashboard → View" is listed on the Roles screen.
+    await ensureDashboardSetup();
+
     const [modules, permissions] = await Promise.all([
       runQuery<RbacModule>(
         `
