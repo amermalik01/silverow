@@ -209,24 +209,28 @@ export default function CustomerLookupModal({
     );
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 rounded-lg shadow-2xl w-full max-w-6xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white text-slate-800 shadow-2xl dark:border-slate-800 dark:bg-[#11161D] dark:text-slate-100">
         {/* HEADER */}
-        <div className="flex justify-between items-center px-6 py-4 bg-[#103701] dark:bg-[#262F3C] text-white">
-          <div className="flex items-center gap-2">
-            <Icon
-              icon="tabler:users"
-              className="text-xl"
-            />
-
-            <h2 className="text-lg font-semibold tracking-wide text-white">
-              {multiple ? "Select Customer(s)" : "Select Customer"}
-            </h2>
+        <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#0a3d22] via-[#0f5130] to-[#14663c] px-5 py-3.5 text-white">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15">
+              <Icon icon="tabler:users" className="h-5 w-5 text-[#b8f5cf]" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[12px] font-semibold tracking-[0.14em] text-emerald-200/70">Customers</p>
+              <h2 className="truncate text-base font-bold text-white">{multiple ? "Select Customer(s)" : "Select Customer"}</h2>
+            </div>
           </div>
 
           <button
             onClick={onClose}
-            className="p-1 rounded-full text-slate-300 hover:text-white hover:bg-white/10 transition"
+            className="rounded-lg p-1.5 text-emerald-100 transition-colors hover:bg-white/10 hover:text-white"
           >
             <Icon
               icon="tabler:x"
@@ -236,7 +240,7 @@ export default function CustomerLookupModal({
         </div>
 
         {/* SEARCH BAR */}
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex flex-col sm:flex-row gap-3 items-center justify-between">
+        <div className="flex flex-col gap-3 border-b border-slate-200/90 px-5 py-2.5 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative w-full sm:max-w-md">
             <Icon
               icon="tabler:search"
@@ -248,7 +252,7 @@ export default function CustomerLookupModal({
               placeholder="Type to search code, name, email, city..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-[#103701] dark:focus:ring-slate-600"
+              className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
 
             {searchTerm && (
@@ -266,7 +270,7 @@ export default function CustomerLookupModal({
 
           <div className="flex items-center gap-3">
             {loading && (
-              <span className="flex items-center gap-1 text-xs text-[#103701] dark:text-slate-300">
+              <span className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
                 <Icon
                   icon="tabler:loader-2"
                   className="animate-spin text-base"
@@ -276,7 +280,7 @@ export default function CustomerLookupModal({
             )}
 
             {multiple && selectedRecords.length > 0 && (
-              <span className="text-xs px-2.5 py-1 rounded-full bg-[#103701]/10 text-[#103701] dark:bg-slate-800 dark:text-slate-200 font-medium border border-[#103701]/20 dark:border-slate-700">
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
                 {selectedRecords.length} Customer(s) selected
               </span>
             )}
@@ -284,10 +288,10 @@ export default function CustomerLookupModal({
         </div>
 
         {/* TABLE */}
-        <div className="overflow-auto flex-1 p-4">
+        <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700 sticky top-0">
+              <tr className="sticky top-0 z-10 bg-emerald-800 text-emerald-50 dark:bg-emerald-900">
                 {/* SELECT ALL CHECKBOX */}
                 {multiple && (
                   <th className="p-2.5 w-10 text-center font-semibold">
@@ -295,7 +299,7 @@ export default function CustomerLookupModal({
                       type="checkbox"
                       checked={isAllOnPageSelected}
                       onChange={handleSelectAllOnPage}
-                      className="rounded border-slate-300 dark:border-slate-700 text-[#103701] focus:ring-[#103701] h-3.5 w-3.5 cursor-pointer"
+                      className="rounded border-slate-300 dark:border-slate-700 text-emerald-700 accent-emerald-700 focus:ring-emerald-500 h-3.5 w-3.5 cursor-pointer"
                     />
                   </th>
                 )}
@@ -340,7 +344,7 @@ export default function CustomerLookupModal({
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
               {/* EMPTY STATE */}
               {!loading && customers.length === 0 && (
                 <tr>
@@ -384,7 +388,7 @@ export default function CustomerLookupModal({
                     } ${
                       isChecked
                         ? "bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100/60 dark:hover:bg-emerald-950/50"
-                        : "hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                        : "hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20"
                     }`}
                   >
                     {/* ROW CHECKBOX */}
@@ -397,7 +401,7 @@ export default function CustomerLookupModal({
                           type="checkbox"
                           checked={isChecked}
                           onChange={() => handleToggleRow(customer)}
-                          className="rounded border-slate-300 dark:border-slate-700 text-[#103701] focus:ring-[#103701] h-3.5 w-3.5 cursor-pointer"
+                          className="rounded border-slate-300 dark:border-slate-700 text-emerald-700 accent-emerald-700 focus:ring-emerald-500 h-3.5 w-3.5 cursor-pointer"
                         />
                       </td>
                     )}
@@ -449,7 +453,7 @@ export default function CustomerLookupModal({
 
                             onClose();
                           }}
-                          className="bg-[#103701] hover:bg-[#0c2b01] dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white h-7 px-3 text-xs rounded transition"
+                          className="bg-emerald-800 hover:bg-emerald-900 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white font-semibold h-7 px-3 text-xs rounded-lg transition"
                         >
                           Select
                         </Button>
@@ -463,7 +467,7 @@ export default function CustomerLookupModal({
         </div>
 
         {/* FOOTER */}
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400">
+        <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-200/90 bg-slate-50/70 px-5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400 sm:flex-row">
           {/* PAGINATION INFO */}
           <div>
             Showing{" "}
@@ -542,7 +546,7 @@ export default function CustomerLookupModal({
                 <Button
                   onClick={handleSubmitBatch}
                   disabled={selectedRecords.length === 0}
-                  className="bg-[#103701] hover:bg-[#0c2b01] dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white h-8 px-3 text-xs rounded transition disabled:opacity-40"
+                  className="bg-emerald-800 hover:bg-emerald-900 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white font-semibold h-8 px-3 text-xs rounded-lg transition disabled:opacity-40"
                 >
                   Add Selected ({selectedRecords.length})
                 </Button>

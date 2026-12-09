@@ -113,26 +113,34 @@ export const SalesOrderLookupModal: React.FC<Props> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 rounded-lg shadow-2xl w-full max-w-6xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white text-slate-800 shadow-2xl dark:border-slate-800 dark:bg-[#11161D] dark:text-slate-100">
         {/* HEADER */}
-        <div className="flex justify-between items-center px-6 py-4 bg-[#103701] dark:bg-[#262F3C] text-white">
-          <div className="flex items-center gap-2">
-            <Icon icon="tabler:file-invoice" className="text-xl" />
-            <h2 className="text-lg font-semibold tracking-wide text-white">
-              Select Sales Order
-            </h2>
+        <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#0a3d22] via-[#0f5130] to-[#14663c] px-5 py-3.5 text-white">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15">
+              <Icon icon="tabler:file-invoice" className="h-5 w-5 text-[#b8f5cf]" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[12px] font-semibold tracking-[0.14em] text-emerald-200/70">Sales</p>
+              <h2 className="truncate text-base font-bold text-white">Select Sales Order</h2>
+            </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-full text-slate-300 hover:text-white hover:bg-white/10 transition"
+            className="rounded-lg p-1.5 text-emerald-100 transition-colors hover:bg-white/10 hover:text-white"
           >
             <Icon icon="tabler:x" className="text-xl" />
           </button>
         </div>
 
         {/* SEARCH BAR */}
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex flex-col sm:flex-row gap-3 items-center justify-between">
+        <div className="flex flex-col gap-3 border-b border-slate-200/90 px-5 py-2.5 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative w-full sm:max-w-md">
             <Icon
               icon="tabler:search"
@@ -143,7 +151,7 @@ export const SalesOrderLookupModal: React.FC<Props> = ({
               placeholder="Type to search SO No., SI No.,..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-[#103701] dark:focus:ring-slate-600"
+              className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
             {searchTerm && (
               <button
@@ -157,7 +165,7 @@ export const SalesOrderLookupModal: React.FC<Props> = ({
 
           <div className="flex items-center gap-2 text-xs text-slate-500">
             {loading && (
-              <span className="flex items-center gap-1 text-[#103701] dark:text-slate-300">
+              <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
                 <Icon
                   icon="tabler:loader-2"
                   className="animate-spin text-base"
@@ -169,10 +177,10 @@ export const SalesOrderLookupModal: React.FC<Props> = ({
         </div>
 
         {/* TABLE DATA */}
-        <div className="overflow-auto flex-1 p-4">
+        <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full text-left text-xs table-fixed border-collapse">
             <thead>
-              <tr className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700 sticky top-0">
+              <tr className="sticky top-0 z-10 bg-emerald-800 text-emerald-50 dark:bg-emerald-900">
                 <th className="p-2.5 text-left font-semibold">Type</th>
                 <th className="p-2.5 text-left font-semibold">Posting Date</th>
                 <th className="p-2.5 text-left font-semibold">Order No.</th>
@@ -189,7 +197,7 @@ export const SalesOrderLookupModal: React.FC<Props> = ({
                 <tr
                   key={ord.id}
                   onClick={() => onSelectOrder(ord)}
-                  className="hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer border-b border-slate-200 dark:border-slate-800 transition"
+                  className="hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20 cursor-pointer border-b border-slate-100 dark:border-slate-800/70 transition"
                 >
                   <td className="p-2 border-r border-slate-200 dark:border-slate-800">
                     <span
@@ -272,7 +280,7 @@ export const SalesOrderLookupModal: React.FC<Props> = ({
         </div>
 
         {/* FOOTER & PAGINATION */}
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400">
+        <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-200/90 bg-slate-50/70 px-5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400 sm:flex-row">
           <div>
             Showing {orders.length > 0 ? (page - 1) * limit + 1 : 0} to{" "}
             {Math.min(page * limit, pagination.total)} of {pagination.total}{" "}

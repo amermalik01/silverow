@@ -3,6 +3,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Icon } from "@iconify/react";
 import { Search, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -123,42 +124,54 @@ export default function CRMLookupModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4">
-      <div className="bg-white text-slate-800 rounded-xl shadow-2xl w-full max-w-6xl flex flex-col max-h-[85vh] border border-slate-200 overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white text-slate-800 shadow-2xl dark:border-slate-800 dark:bg-[#11161D] dark:text-slate-100">
         {/* Header Block Row */}
-        <div className="flex justify-between items-center px-6 py-4 bg-slate-50 border-b border-slate-200">
-          <h2 className="text-base font-bold text-slate-900">
-            Select CRM Scope Target
-          </h2>
+        <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#0a3d22] via-[#0f5130] to-[#14663c] px-5 py-3.5 text-white">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15">
+              <Icon icon="tabler:target-arrow" className="h-5 w-5 text-[#b8f5cf]" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[12px] font-semibold tracking-[0.14em] text-emerald-200/70">CRM</p>
+              <h2 className="truncate text-base font-bold text-white">Select CRM Scope Target</h2>
+            </div>
+          </div>
           <button
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 transition text-xs"
+            className="rounded-lg p-1.5 text-emerald-100 transition-colors hover:bg-white/10 hover:text-white"
+            aria-label="Close"
           >
-            ✕
+            <Icon icon="tabler:x" className="h-5 w-5" />
           </button>
         </div>
 
         {/* Filter Input Board */}
-        <div className="p-4 bg-slate-50/50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-5 gap-2">
+        <div className="p-4 border-b border-slate-200/90 bg-emerald-50/40 dark:border-slate-800 dark:bg-emerald-950/10 grid grid-cols-1 sm:grid-cols-5 gap-2">
           <input
             placeholder="CRM Code"
             value={filters.crm_code}
             onChange={(e) =>
               setFilters({ ...filters, crm_code: e.target.value })
             }
-            className="border border-slate-200 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           />
           <input
             placeholder="CRM Name"
             value={filters.name}
             onChange={(e) => setFilters({ ...filters, name: e.target.value })}
-            className="border border-slate-200 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           />
           <input
             placeholder="City"
             value={filters.city}
             onChange={(e) => setFilters({ ...filters, city: e.target.value })}
-            className="border border-slate-200 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           />
           <input
             placeholder="Postcode"
@@ -166,21 +179,21 @@ export default function CRMLookupModal({
             onChange={(e) =>
               setFilters({ ...filters, postcode: e.target.value })
             }
-            className="border border-slate-200 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           />
           <input
             placeholder="Email"
             value={filters.email}
             onChange={(e) => setFilters({ ...filters, email: e.target.value })}
-            className="border border-slate-200 rounded px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           />
         </div>
 
         {/* Action Board */}
-        <div className="flex justify-end gap-2 px-4 py-2 bg-slate-100/60 border-b border-slate-200">
+        <div className="flex justify-end gap-2 border-b border-slate-200/90 px-5 py-2 dark:border-slate-800">
           <Button
             onClick={fetchCRMs}
-            className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs px-4 py-1.5 rounded flex items-center gap-1 shadow-sm transition"
+            className="bg-emerald-800 hover:bg-emerald-900 text-white font-semibold text-xs px-4 py-1.5 rounded-lg flex items-center gap-1 shadow-sm transition"
           >
             <Search className="h-3 w-3" /> Search
           </Button>
@@ -202,9 +215,9 @@ export default function CRMLookupModal({
         </div>
 
 
-        <div className="flex-1 overflow-auto px-2 pb-10">
+        <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full text-left border-collapse text-xs table-fixed">
-            <thead className="bg-slate-50 text-slate-600 font-bold sticky top-0 border-b border-slate-200 z-10">
+            <thead className="sticky top-0 z-10 bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-semibold">
               <tr>
                 {multiple && (
                   <th className="p-3 w-12 text-center">
@@ -258,7 +271,7 @@ export default function CRMLookupModal({
                     <tr
                       key={crm.id}
                       onClick={() => multiple && handleToggleRow(crm)}
-                      className={`hover:bg-slate-50 transition cursor-pointer ${isChecked ? "bg-emerald-50/50" : ""}`}
+                      className={`hover:bg-emerald-50/60 transition cursor-pointer ${isChecked ? "bg-emerald-50 dark:bg-emerald-950/30 shadow-[inset_3px_0_0_0_#059669]" : ""}`}
                     >
                       {multiple && (
                         <td
@@ -297,7 +310,7 @@ export default function CRMLookupModal({
                               onSelect(crm);
                               onClose();
                             }}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white rounded shadow-sm transition"
+                            className="bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg shadow-sm transition"
                           >
                             Select
                           </Button>
@@ -313,9 +326,9 @@ export default function CRMLookupModal({
 
     
         {multiple && (
-          <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+          <div className="flex items-center justify-between border-t border-slate-200/90 bg-slate-50/70 px-5 py-2.5 dark:border-slate-800 dark:bg-slate-900/50">
             <div className="text-[11px] font-sans font-medium text-slate-500">
-              <span className="font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded mr-1.5">
+              <span className="mr-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-bold text-emerald-800">
                 {selectedCRMs.length} selected
               </span>
               across target report payload array profiles
@@ -325,7 +338,7 @@ export default function CRMLookupModal({
                 onClick={handleSubmitBatch}
                 disabled={selectedCRMs.length === 0}
                 variant="save"
-                // className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs px-4 py-1.5 rounded shadow-sm disabled:opacity-40 disabled:cursor-not-allowed transition"
+                // className="bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs px-4 py-1.5 rounded-lg shadow-sm disabled:opacity-40 disabled:cursor-not-allowed transition"
               >
                 Add Selection
               </Button>
