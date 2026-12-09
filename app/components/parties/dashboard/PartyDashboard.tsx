@@ -6,6 +6,8 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@iconify/react";
 import QuickActionsCard from "@/app/components/shared/QuickActionsCard";
+import { KPI_TONE_ORDER } from "@/app/components/shared/kpiTones";
+import { KpiCard } from "@/app/components/dashboard/dashboardUi";
 
 export type PartyRoleFlag =
   | "is_crm_lead"
@@ -583,46 +585,23 @@ export default function PartyDashboard({ slug, basePath, roleFlag, period, onVie
 
       {/* KPI cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {kpiCards.map((card) => {
-          const body = (
-            <>
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-emerald-50 transition-colors group-hover:bg-emerald-100 dark:bg-emerald-950/40">
-                <Icon icon={card.icon} className="h-8 w-8 text-emerald-800 dark:text-emerald-400" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">{card.label}</p>
-                <p
-                  className={`truncate text-2xl font-bold text-slate-950 dark:text-white ${
-                    loading ? "animate-pulse opacity-60" : ""
-                  }`}
-                >
-                  {card.value}
-                  {card.sub && (
-                    <span className="ml-2 align-middle text-xs font-semibold text-slate-500 dark:text-slate-400">
-                      {card.sub}
-                    </span>
-                  )}
-                </p>
-                {kpis && <Change value={card.change} suffix={card.suffix} />}
-              </div>
-              <Icon
-                icon="tabler:arrow-up-right"
-                className="absolute right-3 top-3 h-4.5 w-4.5 text-emerald-700 opacity-0 transition-opacity group-hover:opacity-100"
-              />
-            </>
-          );
-          const cls = `${cardClass} group relative flex w-full items-center gap-4 p-5 text-left transition hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:hover:border-emerald-800`;
-
-          return card.href ? (
-            <Link key={card.label} href={card.href} title={card.hint} className={cls}>
-              {body}
-            </Link>
-          ) : (
-            <button key={card.label} type="button" onClick={card.onClick} title={card.hint} className={cls}>
-              {body}
-            </button>
-          );
-        })}
+        {kpiCards.map((card, index) => (
+          <KpiCard
+            key={card.label}
+            tone={KPI_TONE_ORDER[index % KPI_TONE_ORDER.length]}
+            icon={card.icon}
+            label={card.label}
+            value={card.value}
+            sub={card.sub}
+            change={kpis ? card.change : undefined}
+            changeLabel="vs. previous period"
+            href={card.href}
+            onClick={card.onClick}
+            title={card.hint}
+            loading={!kpis}
+            refreshing={Boolean(kpis) && loading}
+          />
+        ))}
       </div>
 
       {/* Charts */}

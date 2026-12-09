@@ -33,7 +33,7 @@ export default function QuickActionsCard({
 }: Props) {
   return (
     <section
-      className={`relative overflow-hidden rounded-2xl border border-emerald-950/40  text-white shadow-md ${className}`}
+      className={`relative overflow-hidden rounded-2xl border border-emerald-950/40  text-white  shadow-md ${className}`}
     >
       {/* decorative glows */}
       {/* <span
@@ -44,14 +44,16 @@ export default function QuickActionsCard({
         aria-hidden
         className="pointer-events-none absolute -bottom-16 -left-10 h-40 w-40 rounded-full bg-emerald-300/10 blur-2xl"
       /> */}
+      {/* bg-gradient-to-br from-[#0a3d22] via-[#0f5130] to-[#14663c]  */}
 
-      <div className="relative mb-4 flex items-center gap-3 bg-gradient-to-br from-[#0a3d22] via-[#0f5130] to-[#14663c] p-5">
+      <div className="relative mb-4 flex items-center gap-3 text-black border border-emerald-200/80 bg-gradient-to-br from-emerald-50 to-white p-5">
         <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-300 text-emerald-950 shadow-[0_0_16px_rgba(110,231,183,0.45)]">
           <Icon icon="tabler:bolt" className="h-5.5 w-5.5" />
         </span>
         <div className="leading-tight">
-          <h3 className="text-base font-bold tracking-tight text-white">{title}</h3>
-          <p className="text-[11px] text-emerald-100/70">{subtitle}</p>
+          <h3 className="text-base font-bold tracking-tight text-emerald">{title}</h3>
+          <p className="text-[11px] text-emerald">{subtitle}</p>
+          {/* -100/70 */}
         </div>
       </div>
 

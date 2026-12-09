@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { Icon } from "@iconify/react";
 
+import { KPI_TONES, type KpiTone } from "@/app/components/shared/kpiTones";
 import { cn } from "@/lib/utils";
 
 export const cardClass =
@@ -90,55 +91,121 @@ export function ChangePill({ value, goodWhenUp = true }: { value: number | null 
   );
 }
 
+/**
+ * Top KPI card used by every dashboard (company, parties, items, HR) so they
+ * share one hierarchy: coloured gradient card, icon circle, label, big value,
+ * and on the right either the change vs. the previous period or a small note.
+ */
 export function KpiCard({
   icon,
   label,
   value,
+  sub,
   change,
+  changeLabel = "vs. previous period",
   goodWhenUp,
+  aside,
   href,
+  onClick,
+  title,
   loading,
+  refreshing,
+  tone = "emerald",
 }: {
   icon: string;
   label: string;
   value: string;
+  /** Small text right after the value, e.g. an amount next to a count. */
+  sub?: string;
+  /** Percentage change; omit to hide, null shows "New". */
   change?: number | null;
+  changeLabel?: string;
   goodWhenUp?: boolean;
+  /** Right-hand note when there is no change figure (e.g. "12 out of stock"). */
+  aside?: { text: string; hint?: string; tone?: "neutral" | "warn" | "bad" | "good" };
   href?: string;
+  onClick?: () => void;
+  /** Tooltip, e.g. where the card leads. */
+  title?: string;
+  /** No figures yet: show a placeholder. */
   loading?: boolean;
+  /** Figures shown are being refreshed. */
+  refreshing?: boolean;
+  /** Card colour: green, blue, purple or rose gradient. */
+  tone?: KpiTone;
 }) {
+  const t = KPI_TONES[tone];
+  const asideTone = {
+    neutral: "bg-white/80 text-slate-600 ring-1 ring-slate-200 dark:bg-slate-900/60 dark:text-slate-300 dark:ring-slate-700",
+    warn: "bg-amber-50 text-amber-700 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900",
+    bad: "bg-rose-50 text-rose-600 ring-1 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900",
+    good: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-900",
+  }[aside?.tone ?? "neutral"];
+  const clickable = Boolean(href || onClick);
+
   const body = (
     <div className="flex items-center gap-3.5">
-      <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900">
+      <span className={cn("flex size-12 shrink-0 items-center justify-center rounded-full transition-transform", t.icon, clickable && "group-hover:scale-105")}>
         <Icon icon={icon} className="size-6" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-semibold text-slate-700 dark:text-slate-300">{label}</p>
+        <p className={cn("truncate text-[13px] font-semibold", t.label)}>{label}</p>
         {loading ? (
-          <div className="mt-1 h-7 w-28 animate-pulse rounded-md bg-slate-100 dark:bg-slate-800" />
+          <div className="mt-1 h-7 w-28 animate-pulse rounded-md bg-white/70 dark:bg-slate-800" />
         ) : (
-          <p className="truncate text-[22px] font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white">
+          <p
+            className={cn(
+              "truncate text-[22px] font-extrabold leading-tight tracking-tight text-slate-900 tabular-nums dark:text-white",
+              refreshing && "animate-pulse opacity-60",
+            )}
+          >
             {value}
+            {sub && <span className="ml-1.5 align-middle text-[11px] font-semibold text-slate-500 dark:text-slate-400">{sub}</span>}
           </p>
         )}
       </div>
-      {change !== undefined && !loading && (
+      {!loading && change !== undefined ? (
         <div className="flex shrink-0 flex-col items-end gap-1">
           <ChangePill value={change} goodWhenUp={goodWhenUp} />
-          <span className="text-[10px] text-slate-400">vs. previous period</span>
+          <span className="text-[10px] text-slate-500">{changeLabel}</span>
         </div>
-      )}
+      ) : !loading && aside ? (
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <span className={cn("inline-flex items-center rounded-lg px-2 py-0.5 text-[12px] font-bold", asideTone)}>{aside.text}</span>
+          {aside.hint && <span className="text-[10px] text-slate-500">{aside.hint}</span>}
+        </div>
+      ) : null}
     </div>
   );
 
-  const cls = cn(cardClass, "block p-4 transition", href && "hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-sm");
+  const cls = cn(
+    "group relative block w-full rounded-2xl border p-4 text-left shadow-2xs transition",
+    t.card,
+    clickable &&
+      cn(
+        "hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40",
+        t.hover,
+      ),
+  );
 
-  return href ? (
-    <Link href={href} className={cls}>
+  if (href) {
+    return (
+      <Link href={href} title={title} className={cls}>
+        {body}
+      </Link>
+    );
+  }
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} title={title} className={cls}>
+        {body}
+      </button>
+    );
+  }
+  return (
+    <div title={title} className={cls}>
       {body}
-    </Link>
-  ) : (
-    <div className={cls}>{body}</div>
+    </div>
   );
 }
 

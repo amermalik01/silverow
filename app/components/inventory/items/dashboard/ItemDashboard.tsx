@@ -6,9 +6,10 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@iconify/react";
 import QuickActionsCard from "@/app/components/shared/QuickActionsCard";
+import { KpiCard } from "@/app/components/dashboard/dashboardUi";
+import { KPI_TONE_ORDER } from "@/app/components/shared/kpiTones";
 
 import {
-  Change,
   Donut,
   periodRange,
   useMoney,
@@ -173,43 +174,40 @@ export default function ItemDashboard({ slug, period, onViewAll }: Props) {
   const kpis = data?.kpis;
   const itemHref = (id: string) => `/${slug}/inventory/items/${id}/edit`;
 
-  const kpiCards = [
+  const kpiCards: {
+    label: string;
+    value: string;
+    icon: string;
+    change?: number | null;
+    changeLabel?: string;
+    aside?: { text: string; hint?: string; tone?: "neutral" | "warn" | "bad" | "good" };
+  }[] = [
     {
       label: "Total Items",
       value: kpis ? kpis.total.toLocaleString("en-GB") : "—",
-      footer: kpis ? <Change value={kpis.totalChange} suffix=" vs. start" /> : null,
+      change: kpis?.totalChange ?? null,
+      changeLabel: "vs. start of period",
       icon: "tabler:packages",
     },
     {
       label: "Active Items",
       value: kpis ? kpis.active.toLocaleString("en-GB") : "—",
-      footer: kpis ? <Change value={kpis.activeChange} /> : null,
+      change: kpis?.activeChange ?? null,
       icon: "tabler:circle-check",
     },
     {
       label: "Stock Value",
       value: kpis ? money.full(kpis.stockValue) : "—",
-      footer: kpis ? (
-        <span className="text-sm font-medium text-slate-600 dark:text-slate-400">
-          {qty(kpis.stockQty)} units on hand
-        </span>
-      ) : null,
+      aside: kpis ? { text: qty(kpis.stockQty), hint: "units on hand" } : undefined,
       icon: "tabler:coins",
     },
     {
       label: "Low Stock",
       value: kpis ? kpis.lowStock.toLocaleString("en-GB") : "—",
-      footer: kpis ? (
-        <span
-          className={`text-sm font-semibold ${
-            kpis.outOfStock > 0 ? "text-red-600 dark:text-red-400" : "text-slate-600 dark:text-slate-400"
-          }`}
-        >
-          {kpis.outOfStock} out of stock
-        </span>
-      ) : null,
+      aside: kpis
+        ? { text: `${kpis.outOfStock} out of stock`, tone: kpis.outOfStock > 0 ? "bad" : kpis.lowStock > 0 ? "warn" : "good" }
+        : undefined,
       icon: "tabler:alert-triangle",
-      warn: Boolean(kpis && (kpis.lowStock > 0 || kpis.outOfStock > 0)),
     },
   ];
 
@@ -254,28 +252,19 @@ export default function ItemDashboard({ slug, period, onViewAll }: Props) {
 
       {/* KPI cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {kpiCards.map((card) => (
-          <div key={card.label} className={`${cardClass} flex items-center gap-4 p-5`}>
-            <div
-              className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full ${
-                card.warn ? "bg-amber-50 dark:bg-amber-950/40" : "bg-emerald-50 dark:bg-emerald-950/40"
-              }`}
-            >
-              <Icon
-                icon={card.icon}
-                className={`h-8 w-8 ${
-                  card.warn ? "text-amber-600 dark:text-amber-400" : "text-emerald-800 dark:text-emerald-400"
-                }`}
-              />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">{card.label}</p>
-              <p className={`truncate text-2xl font-bold text-slate-950 dark:text-white ${loading ? "animate-pulse opacity-60" : ""}`}>
-                {card.value}
-              </p>
-              {card.footer}
-            </div>
-          </div>
+        {kpiCards.map((card, index) => (
+          <KpiCard
+            key={card.label}
+            tone={KPI_TONE_ORDER[index % KPI_TONE_ORDER.length]}
+            icon={card.icon}
+            label={card.label}
+            value={card.value}
+            change={kpis ? card.change : undefined}
+            changeLabel={card.changeLabel}
+            aside={card.aside}
+            loading={!kpis}
+            refreshing={Boolean(kpis) && loading}
+          />
         ))}
       </div>
 

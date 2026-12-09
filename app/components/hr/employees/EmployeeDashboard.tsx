@@ -10,6 +10,8 @@ import Link from "next/link";
 import { Icon } from "@iconify/react";
 
 import QuickActionsCard from "@/app/components/shared/QuickActionsCard";
+import { KpiCard } from "@/app/components/dashboard/dashboardUi";
+import type { KpiTone } from "@/app/components/shared/kpiTones";
 import { AttendanceWidget, EmploymentTypeWidget, LeaveWidget } from "./HrDashboardWidgets";
 
 type DashboardData = {
@@ -105,11 +107,50 @@ export default function EmployeeDashboard({ slug, onShowList }: Props) {
   }, [reloadKey]);
 
   const totals = data?.totals;
-  const kpis = [
-    { label: "Total Employees", value: totals?.total, icon: "tabler:users", tone: "bg-emerald-600/15 text-emerald-800 dark:text-emerald-300" },
-    { label: "Active", value: totals?.active, icon: "tabler:user-check", tone: "bg-teal-600/15 text-teal-700 dark:text-teal-300" },
-    { label: "New This Month", value: totals?.newThisMonth, icon: "tabler:user-plus", tone: "bg-sky-600/15 text-sky-700 dark:text-sky-300" },
-    { label: "Inactive", value: totals?.inactive, icon: "tabler:user-off", tone: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
+  const pctOf = (n: number | undefined) =>
+    totals && totals.total > 0 && n !== undefined ? `${Math.round((n / totals.total) * 100)}%` : null;
+
+  const kpis: {
+    label: string;
+    value: number | undefined;
+    icon: string;
+    tone: KpiTone;
+    aside?: { text: string; hint?: string; tone?: "neutral" | "warn" | "bad" | "good" };
+    onClick?: () => void;
+    title?: string;
+  }[] = [
+    {
+      label: "Total Employees",
+      value: totals?.total,
+      icon: "tabler:users",
+      tone: "emerald",
+      aside: totals ? { text: `${totals.departments} depts`, hint: "departments" } : undefined,
+      onClick: onShowList,
+      title: "Open the employee list",
+    },
+    {
+      label: "Active",
+      value: totals?.active,
+      icon: "tabler:user-check",
+      tone: "sky",
+      aside: pctOf(totals?.active) ? { text: pctOf(totals?.active)!, hint: "of all employees", tone: "good" } : undefined,
+    },
+    {
+      label: "New This Month",
+      value: totals?.newThisMonth,
+      icon: "tabler:user-plus",
+      tone: "violet",
+      aside: totals ? { text: "Joined", hint: "this month" } : undefined,
+    },
+    {
+      label: "Inactive",
+      value: totals?.inactive,
+      icon: "tabler:user-off",
+      tone: "rose",
+      aside: pctOf(totals?.inactive)
+        ? { text: pctOf(totals?.inactive)!, hint: "of all employees", tone: (totals?.inactive ?? 0) > 0 ? "warn" : "neutral" }
+        : undefined,
+    },
   ];
 
   if (error) {
@@ -155,19 +196,19 @@ export default function EmployeeDashboard({ slug, onShowList }: Props) {
   return (
     <div className="space-y-5">
       {/* KPI cards */}
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {kpis.map((kpi) => (
-          <div key={kpi.label} className={`${cardClass} flex items-center gap-4 p-5`}>
-            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${kpi.tone}`}>
-              <Icon icon={kpi.icon} className="h-6 w-6" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm text-slate-600 dark:text-slate-400">{kpi.label}</p>
-              <p className="text-2xl font-bold tabular-nums text-slate-950 dark:text-white">
-                {loading || kpi.value === undefined ? "—" : kpi.value.toLocaleString("en-GB")}
-              </p>
-            </div>
-          </div>
+          <KpiCard
+            key={kpi.label}
+            tone={kpi.tone}
+            icon={kpi.icon}
+            label={kpi.label}
+            value={kpi.value === undefined ? "—" : kpi.value.toLocaleString("en-GB")}
+            aside={kpi.aside}
+            onClick={kpi.onClick}
+            title={kpi.title}
+            loading={loading && !totals}
+          />
         ))}
       </div>
 

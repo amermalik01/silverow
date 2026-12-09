@@ -768,9 +768,9 @@ export default function JournalForm({
               <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
                 {journalLabel}
               </h1>
-              <span className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-sm font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              {/* <span className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-sm font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                 #{metadata.entry_no || "DRAFT"}
-              </span>
+              </span> */}
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${
                   isPosted
@@ -790,6 +790,12 @@ export default function JournalForm({
                 </span>
               )}
             </div>
+
+            {metadata.entry_no && (
+              <span className="text-xs font-semibold text-slate-500">
+                {metadata.entry_no || "DRAFT"}
+              </span>
+            )}
           </div>
         </div>
 
@@ -803,7 +809,10 @@ export default function JournalForm({
                   onClick={() => setShowNavigateModal(true)}
                   className={btnOutline}
                 >
-                  <Icon icon="tabler:route" className="h-4.5 w-4.5 text-emerald-700" />
+                  <Icon
+                    icon="tabler:route"
+                    className="h-4.5 w-4.5 text-emerald-700"
+                  />
                   Navigate
                 </button>
               )}
@@ -873,7 +882,11 @@ export default function JournalForm({
             </>
           )}
           {readOnly && (
-            <button type="button" onClick={() => router.back()} className={btnOutline}>
+            <button
+              type="button"
+              onClick={() => router.back()}
+              className={btnOutline}
+            >
               <Icon icon="tabler:x" className="h-4.5 w-4.5" />
               Close
             </button>
@@ -884,7 +897,10 @@ export default function JournalForm({
       {/* Error banner */}
       {errorMsg && (
         <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-          <Icon icon="tabler:alert-triangle" className="mt-0.5 h-5 w-5 shrink-0" />
+          <Icon
+            icon="tabler:alert-triangle"
+            className="mt-0.5 h-5 w-5 shrink-0"
+          />
           <span className="flex-1 font-medium">{errorMsg}</span>
           <button
             type="button"
@@ -904,7 +920,9 @@ export default function JournalForm({
             <Icon icon="tabler:list-numbers" className="h-4 w-4" />
             Lines
           </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{lines.length}</p>
+          <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">
+            {lines.length}
+          </p>
         </div>
         <div className="rounded-2xl border border-sky-200/80 bg-gradient-to-br from-sky-50 to-white p-4 dark:border-sky-900/60 dark:from-sky-950/40 dark:to-[#11161D]">
           <div className="flex items-center gap-2 text-xs font-semibold  tracking-wider text-sky-700 dark:text-sky-400">
@@ -924,26 +942,32 @@ export default function JournalForm({
             {fmt(totalCreditConverted)}
           </p>
         </div>
-        <div
+        {/* <div
           className={`rounded-2xl border p-4 ${
             isBalanced
               ? "border-emerald-300 bg-gradient-to-br from-emerald-600 to-emerald-800 text-white dark:border-emerald-700"
               : "border-red-200 bg-gradient-to-br from-red-50 to-white dark:border-red-900/60 dark:from-red-950/40 dark:to-[#11161D]"
           }`}
-        >
-          <div
+        > */}
+        <div className="rounded-2xl border border-rose-200/80 bg-gradient-to-br from-rose-50 to-white p-4 dark:border-rose-900/60 dark:from-rose-950/40 dark:to-[#11161D]">
+          {/* <div
             className={`flex items-center gap-2 text-xs font-semibold tracking-wider ${
               isBalanced ? "text-emerald-100" : "text-red-700 dark:text-red-400"
             }`}
-          >
-            <Icon icon={isBalanced ? "tabler:scale" : "tabler:scale-off"} className="h-4 w-4" />
+          > */}
+          <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-rose-700 dark:text-rose-400">
+            <Icon
+              icon={isBalanced ? "tabler:scale" : "tabler:scale-off"}
+              className="h-4 w-4"
+            />
             {isBalanced ? "Balanced" : "Difference"}
           </div>
-          <p
+          {/* <p
             className={`mt-2 font-mono text-2xl font-bold ${
               isBalanced ? "text-white" : "text-red-600 dark:text-red-400"
             }`}
-          >
+          > */}
+          <p className="mt-2 font-mono text-2xl font-bold text-slate-900 dark:text-white">
             {fmt(difference)}
           </p>
         </div>
@@ -957,7 +981,9 @@ export default function JournalForm({
               <Icon icon="tabler:table" className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">Journal Lines</h2>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                Journal Lines
+              </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {formDisabled
                   ? "Click Edit to change the lines."
@@ -1013,7 +1039,9 @@ export default function JournalForm({
                   <tr
                     key={index}
                     className={`transition-colors hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20 ${
-                      index % 2 === 1 ? "bg-slate-50/60 dark:bg-slate-900/40" : ""
+                      index % 2 === 1
+                        ? "bg-slate-50/60 dark:bg-slate-900/40"
+                        : ""
                     }`}
                   >
                     <td className="py-1.5 pl-2 pr-1">
@@ -1143,7 +1171,10 @@ export default function JournalForm({
                           }
                           className={lookupButton}
                         >
-                          <Icon icon="tabler:external-link" className="h-4 w-4" />
+                          <Icon
+                            icon="tabler:external-link"
+                            className="h-4 w-4"
+                          />
                         </button>
                       </div>
                     </td>
@@ -1178,7 +1209,9 @@ export default function JournalForm({
                           handleLineChange(index, "debit", String(val))
                         }
                         className={`${cellInput} text-right font-mono ${
-                          Number(line.debit) > 0 ? "font-semibold text-sky-700 dark:text-sky-400" : ""
+                          Number(line.debit) > 0
+                            ? "font-semibold text-sky-700 dark:text-sky-400"
+                            : ""
                         }`}
                       />
                     </td>
@@ -1192,7 +1225,9 @@ export default function JournalForm({
                           handleLineChange(index, "credit", String(val))
                         }
                         className={`${cellInput} text-right font-mono ${
-                          Number(line.credit) > 0 ? "font-semibold text-violet-700 dark:text-violet-400" : ""
+                          Number(line.credit) > 0
+                            ? "font-semibold text-violet-700 dark:text-violet-400"
+                            : ""
                         }`}
                       />
                     </td>
@@ -1213,7 +1248,12 @@ export default function JournalForm({
                     </td>
 
                     <td className="px-1 py-1.5 text-right">
-                      <span title={convertedValue > 0 ? fmt(convertedValue) : "0.00"} className="block w-full truncate rounded-md bg-emerald-50 px-1.5 py-1.5 font-mono font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                      <span
+                        title={
+                          convertedValue > 0 ? fmt(convertedValue) : "0.00"
+                        }
+                        className="block w-full truncate rounded-md bg-emerald-50 px-1.5 py-1.5 font-mono font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                      >
                         {convertedValue > 0 ? fmt(convertedValue) : "0.00"}
                       </span>
                     </td>
@@ -1241,7 +1281,10 @@ export default function JournalForm({
                           }
                           className={lookupButton}
                         >
-                          <Icon icon="tabler:external-link" className="h-4 w-4" />
+                          <Icon
+                            icon="tabler:external-link"
+                            className="h-4 w-4"
+                          />
                         </button>
                       </div>
                     </td>
@@ -1286,8 +1329,12 @@ export default function JournalForm({
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-emerald-200 bg-emerald-50/70 font-semibold text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
-                <td colSpan={9} className="px-3 py-3 text-right text-xs tracking-wider">
-                  Converted totals ({baseCurrencyCode}) &middot; Dr {fmt(totalDebitConverted)} &middot; Cr{" "}
+                <td
+                  colSpan={9}
+                  className="px-3 py-3 text-right text-xs tracking-wider"
+                >
+                  Converted totals ({baseCurrencyCode}) &middot; Dr{" "}
+                  {fmt(totalDebitConverted)} &middot; Cr{" "}
                   {fmt(totalCreditConverted)}
                 </td>
                 <td colSpan={3} className="px-3 py-3">
@@ -1299,7 +1346,11 @@ export default function JournalForm({
                     }`}
                   >
                     <Icon
-                      icon={isBalanced ? "tabler:circle-check" : "tabler:alert-circle"}
+                      icon={
+                        isBalanced
+                          ? "tabler:circle-check"
+                          : "tabler:alert-circle"
+                      }
                       className="h-3.5 w-3.5"
                     />
                     {isBalanced ? "Balanced" : `Out by ${fmt(difference)}`}

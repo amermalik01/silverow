@@ -233,6 +233,7 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
         <KpiCard
           icon="tabler:trending-up"
           label="Total Income"
+          tone="emerald"
           value={money.whole(k?.income ?? 0)}
           change={k?.incomeChange}
           loading={loading}
@@ -241,6 +242,7 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
         <KpiCard
           icon="tabler:coins"
           label="Total Expenses"
+          tone="sky"
           value={money.whole(k?.expenses ?? 0)}
           change={k?.expensesChange}
           goodWhenUp={false}
@@ -250,6 +252,7 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
         <KpiCard
           icon="tabler:chart-bar"
           label="Net Profit"
+          tone="violet"
           value={money.whole(k?.profit ?? 0)}
           change={k?.profitChange}
           loading={loading}
@@ -258,6 +261,7 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
         <KpiCard
           icon="tabler:shopping-cart"
           label="Sales Orders"
+          tone="rose"
           value={(k?.salesOrders ?? 0).toLocaleString()}
           change={k?.salesOrdersChange}
           loading={loading}
@@ -497,8 +501,18 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
         </section>
 
         {/* Quick actions */}
-        <section className={cn(cardClass, "p-5 lg:col-span-2 xl:col-span-1")}>
-          <CardTitle icon="tabler:bolt" title="Quick Actions" />
+        <section className={cn(cardClass, "overflow-hidden lg:col-span-2 xl:col-span-1")}>
+          {/* Header: same as the Quick Actions card on the module dashboards */}
+          <div className="flex items-center gap-3 border-b border-emerald-200/80 bg-gradient-to-br from-emerald-50 to-white px-5 py-4 dark:border-emerald-900/60 dark:from-emerald-950/40 dark:to-[#11161D]">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-300 text-emerald-950 shadow-[0_0_16px_rgba(110,231,183,0.45)]">
+              <Icon icon="tabler:bolt" className="h-5.5 w-5.5" />
+            </span>
+            <div className="leading-tight">
+              <h3 className="text-base font-bold tracking-tight text-slate-900 dark:text-white">Quick Actions</h3>
+              <p className="text-[11px] text-slate-600 dark:text-emerald-100/70">Shortcuts to common tasks</p>
+            </div>
+          </div>
+          <div className="p-5">
           {quickActions.length ? (
             <div className="grid grid-cols-2 gap-3">
               {quickActions.map((a) => (
@@ -515,6 +529,7 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
           ) : (
             <p className="py-10 text-center text-sm text-slate-500">No quick actions for your roles.</p>
           )}
+          </div>
         </section>
       </div>
     </div>
