@@ -52,6 +52,7 @@ const ROUTE_RULES: Record<string, RouteRequirement> = {
   "/hr": "hr.view",
 
   "/setup/hr": "hr_roles.view",
+  "/setup/data-migration": "data_migration.view",
   "/setup": "admin",
 };
 

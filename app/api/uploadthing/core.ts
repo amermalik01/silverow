@@ -5,6 +5,9 @@ import { UploadThingError, UTApi } from "uploadthing/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { pool } from "@/lib/db";
+import { authorize } from "@/lib/auth/authorize";
+import { TEMPLATE_INFO } from "@/lib/email/defaults";
+import { EMAIL_SOURCES, EMAIL_TEMPLATE_KEYS } from "@/types/email";
 import { z } from "zod";
 
 const f = createUploadthing();
@@ -128,6 +131,41 @@ export const OurFileRouter = {
       }
 
       return { fileUrl, fileKey: file.key };
+    }),
+  /* Extra files added to a document email (price lists, terms, photos…).
+     Not saved as record attachments: the email just links them in when it is sent.
+     Needs the same permission as emailing that kind of document. */
+  emailAttachment: f({
+    pdf: { maxFileSize: "16MB", maxFileCount: 5 },
+    image: { maxFileSize: "16MB", maxFileCount: 5 },
+    text: { maxFileSize: "16MB", maxFileCount: 5 },
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { maxFileSize: "16MB", maxFileCount: 5 },
+    "application/vnd.ms-excel": { maxFileSize: "16MB", maxFileCount: 5 },
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { maxFileSize: "16MB", maxFileCount: 5 },
+    "application/msword": { maxFileSize: "16MB", maxFileCount: 5 },
+  })
+    .input(
+      z.object({
+        template_key: z.enum(EMAIL_TEMPLATE_KEYS),
+        source: z.enum(EMAIL_SOURCES).optional().default("document"),
+      }),
+    )
+    .middleware(async ({ input }) => {
+      const access = await authorize(
+        input.source === "prospect_offer" ? "prospect_offer.view" : TEMPLATE_INFO[input.template_key].permission,
+      );
+      if (!access.ok) {
+        throw new UploadThingError("You do not have permission to email this kind of document");
+      }
+      return { companyId: access.ctx.companyId, userId: access.ctx.userId };
+    })
+    .onUploadComplete(async ({ file }) => {
+      return {
+        name: file.name,
+        url: file.ufsUrl ?? file.url,
+        size: file.size,
+        type: file.type,
+      };
     }),
 } satisfies FileRouter;
 
