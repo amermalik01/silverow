@@ -10,13 +10,22 @@ import Link from "next/link";
 import useSWR from "swr";
 import { Icon } from "@iconify/react";
 
-import { PeriodSelect, periodRange, type PeriodKey } from "@/app/components/parties/dashboard/PartyDashboard";
+import {
+  periodRange,
+  type PeriodKey,
+} from "@/app/components/parties/dashboard/PartyDashboard";
 import { usePermissions } from "@/lib/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import type { PermissionCode } from "@/types/rbac";
 
 import IncomeExpenseChart, { type TrendMonth } from "./IncomeExpenseChart";
-import { CardTitle, KpiCard, StatTile, cardClass, makeMoney } from "./dashboardUi";
+import {
+  CardTitle,
+  KpiCard,
+  StatTile,
+  cardClass,
+  makeMoney,
+} from "./dashboardUi";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                                */
@@ -25,7 +34,13 @@ import { CardTitle, KpiCard, StatTile, cardClass, makeMoney } from "./dashboardU
 type RecentTransaction = {
   id: string;
   side: "customer" | "supplier";
-  kind: "sales_invoice" | "purchase_invoice" | "payment" | "credit" | "refund" | "other";
+  kind:
+    | "sales_invoice"
+    | "purchase_invoice"
+    | "payment"
+    | "credit"
+    | "refund"
+    | "other";
   documentType: string;
   documentNo: string | null;
   documentId: string | null;
@@ -47,7 +62,12 @@ type CompanyData = {
     salesOrders: number;
     salesOrdersChange: number | null;
   };
-  balances: { receivables: number; receivablesOverdue: number; payables: number; payablesOverdue: number };
+  balances: {
+    receivables: number;
+    receivablesOverdue: number;
+    payables: number;
+    payablesOverdue: number;
+  };
   recent: RecentTransaction[];
   operations: {
     openOrders: number | null;
@@ -58,13 +78,19 @@ type CompanyData = {
   };
 };
 
-type TrendData = { year: number; basis: "gl" | "ledger"; months: TrendMonth[]; totals: { income: number; expenses: number } };
+type TrendData = {
+  year: number;
+  basis: "gl" | "ledger";
+  months: TrendMonth[];
+  totals: { income: number; expenses: number };
+};
 type CashFlowData = { cashIn: number; cashOut: number; net: number };
 
 async function fetcher<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: "no-store" });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((json as { error?: string }).error || "Could not load");
+  if (!res.ok)
+    throw new Error((json as { error?: string }).error || "Could not load");
   return json as T;
 }
 
@@ -87,7 +113,8 @@ function cashRange(key: CashKey): { from: string; to: string } {
     const pad = (n: number) => String(n).padStart(2, "0");
     const first = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const last = new Date(now.getFullYear(), now.getMonth(), 0);
-    const f = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const f = (d: Date) =>
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     return { from: f(first), to: f(last) };
   }
   const { from, to } = periodRange(key as PeriodKey);
@@ -122,33 +149,58 @@ function MiniSelect<T extends string | number>({
           </option>
         ))}
       </select>
-      <Icon icon="tabler:chevron-down" className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
+      <Icon
+        icon="tabler:chevron-down"
+        className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-500"
+      />
     </div>
   );
 }
 
-const TX_META: Record<RecentTransaction["kind"], { icon: string; tone: string; label: (side: string) => string }> = {
-  sales_invoice: { icon: "tabler:file-invoice", tone: "bg-emerald-50 text-emerald-700", label: () => "Sales Invoice" },
-  purchase_invoice: { icon: "tabler:file-dollar", tone: "bg-rose-50 text-rose-600", label: () => "Supplier Bill" },
+const TX_META: Record<
+  RecentTransaction["kind"],
+  { icon: string; tone: string; label: (side: string) => string }
+> = {
+  sales_invoice: {
+    icon: "tabler:file-invoice",
+    tone: "bg-emerald-50 text-emerald-700",
+    label: () => "Sales Invoice",
+  },
+  purchase_invoice: {
+    icon: "tabler:file-dollar",
+    tone: "bg-rose-50 text-rose-600",
+    label: () => "Supplier Bill",
+  },
   payment: {
     icon: "tabler:building-bank",
     tone: "bg-emerald-50 text-emerald-800",
-    label: (side) => (side === "supplier" ? "Payment Made" : "Payment Received"),
+    label: (side) =>
+      side === "supplier" ? "Payment Made" : "Payment Received",
   },
   credit: {
     icon: "tabler:receipt-refund",
     tone: "bg-sky-50 text-sky-600",
     label: (side) => (side === "supplier" ? "Debit Note" : "Credit Note"),
   },
-  refund: { icon: "tabler:arrow-back-up", tone: "bg-amber-50 text-amber-600", label: () => "Refund" },
-  other: { icon: "tabler:file-text", tone: "bg-slate-100 text-slate-600", label: () => "Entry" },
+  refund: {
+    icon: "tabler:arrow-back-up",
+    tone: "bg-amber-50 text-amber-600",
+    label: () => "Refund",
+  },
+  other: {
+    icon: "tabler:file-text",
+    tone: "bg-slate-100 text-slate-600",
+    label: () => "Entry",
+  },
 };
 
 function shortDate(iso: string): string {
   const d = new Date(iso);
   const today = new Date();
   const sameDay = (a: Date, b: Date) =>
-    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
   if (sameDay(d, today)) return "Today";
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
@@ -160,43 +212,92 @@ function shortDate(iso: string): string {
 /* Dashboard                                                            */
 /* ------------------------------------------------------------------ */
 
-export default function CompanyDashboard({ slug }: { slug: string }) {
+export default function CompanyDashboard({
+  slug,
+  period,
+}: {
+  slug: string;
+  /** Chosen in the page header (DashboardHome), next to the view tabs. */
+  period: PeriodKey;
+}) {
   const { can, canOpen } = usePermissions();
   const thisYear = new Date().getFullYear();
 
-  const [period, setPeriod] = useState<PeriodKey>("this_month");
   const [year, setYear] = useState<number>(thisYear);
   const [cashKey, setCashKey] = useState<CashKey>("this_month");
 
   const range = periodRange(period);
   const cash = cashRange(cashKey);
 
-  const main = useSWR<CompanyData>(`/api/dashboard/company?from=${range.from}&to=${range.to}`, fetcher, {
-    keepPreviousData: true,
-  });
-  const trend = useSWR<TrendData>(`/api/dashboard/company/trend?year=${year}`, fetcher, { keepPreviousData: true });
-  const cashFlow = useSWR<CashFlowData>(`/api/dashboard/company/cash-flow?from=${cash.from}&to=${cash.to}`, fetcher, {
-    keepPreviousData: true,
-  });
+  const main = useSWR<CompanyData>(
+    `/api/dashboard/company?from=${range.from}&to=${range.to}`,
+    fetcher,
+    {
+      keepPreviousData: true,
+    },
+  );
+  const trend = useSWR<TrendData>(
+    `/api/dashboard/company/trend?year=${year}`,
+    fetcher,
+    { keepPreviousData: true },
+  );
+  const cashFlow = useSWR<CashFlowData>(
+    `/api/dashboard/company/cash-flow?from=${cash.from}&to=${cash.to}`,
+    fetcher,
+    {
+      keepPreviousData: true,
+    },
+  );
 
   const data = main.data;
-  const money = useMemo(() => makeMoney(data?.currencyCode || "GBP"), [data?.currencyCode]);
+  const money = useMemo(
+    () => makeMoney(data?.currencyCode || "GBP"),
+    [data?.currencyCode],
+  );
   const loading = !data && !main.error;
 
-  const link = (path: string) => (canOpen(`/${slug}${path}`, slug) ? `/${slug}${path}` : undefined);
+  const link = (path: string) =>
+    canOpen(`/${slug}${path}`, slug) ? `/${slug}${path}` : undefined;
 
   const quickActions = [
-    { label: "Create Sales Order", icon: "tabler:shopping-cart-plus", path: "/sales/orders/new", perm: "sales_order.create" },
-    { label: "Create Purchase Order", icon: "tabler:package", path: "/purchases/purchase-orders/create", perm: "purchase_order.create" },
-    { label: "Add New Customer", icon: "tabler:user-plus", path: "/sales/customer/new", perm: "customer.create" },
-    { label: "Add New Supplier", icon: "tabler:users-plus", path: "/purchases/supplier/new", perm: "supplier.create" },
+    {
+      label: "Create Sales Order",
+      icon: "tabler:shopping-cart-plus",
+      path: "/sales/orders/new",
+      perm: "sales_order.create",
+    },
+    {
+      label: "Create Purchase Order",
+      icon: "tabler:package",
+      path: "/purchases/purchase-orders/create",
+      perm: "purchase_order.create",
+    },
+    {
+      label: "Add New Customer",
+      icon: "tabler:user-plus",
+      path: "/sales/customer/new",
+      perm: "customer.create",
+    },
+    {
+      label: "Add New Supplier",
+      icon: "tabler:users-plus",
+      path: "/purchases/supplier/new",
+      perm: "supplier.create",
+    },
   ].filter((a) => can(a.perm as PermissionCode));
 
   if (main.error && !data) {
     return (
-      <div className={cn(cardClass, "flex flex-col items-center gap-2 px-6 py-14 text-center")}>
+      <div
+        className={cn(
+          cardClass,
+          "flex flex-col items-center gap-2 px-6 py-14 text-center",
+        )}
+      >
         <Icon icon="tabler:chart-bar-off" className="size-9 text-rose-500" />
-        <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">{main.error.message}</p>
+        <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+          {main.error.message}
+        </p>
         <button
           type="button"
           onClick={() => void main.mutate()}
@@ -214,20 +315,16 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
   const balances = data?.balances;
   const yearOptions = [thisYear, thisYear - 1, thisYear - 2].map((y) => ({
     key: y,
-    label: y === thisYear ? `This Year (${y})` : y === thisYear - 1 ? `Last Year (${y})` : String(y),
+    label:
+      y === thisYear
+        ? `This Year (${y})`
+        : y === thisYear - 1
+          ? `Last Year (${y})`
+          : String(y),
   }));
 
   return (
     <div className="space-y-4">
-      {/* Period */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[12px] text-slate-500">
-          Figures for <span className="font-semibold text-slate-700 dark:text-slate-200">{range.label}</span>
-          {main.isValidating && data && <Icon icon="tabler:loader-2" className="ml-2 inline size-3.5 animate-spin" />}
-        </p>
-        <PeriodSelect value={period} onChange={setPeriod} />
-      </div>
-
       {/* KPIs */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
@@ -292,14 +389,25 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
                     Expenses
                   </span>
                 </div>
-                <MiniSelect label="Year" value={year} options={yearOptions} onChange={setYear} />
+                <MiniSelect
+                  label="Year"
+                  value={year}
+                  options={yearOptions}
+                  onChange={setYear}
+                />
               </div>
             }
           />
           {trend.data ? (
-            <IncomeExpenseChart months={trend.data.months} format={money.compact} formatExact={money.whole} />
+            <IncomeExpenseChart
+              months={trend.data.months}
+              format={money.compact}
+              formatExact={money.whole}
+            />
           ) : trend.error ? (
-            <p className="py-24 text-center text-sm text-slate-500">{trend.error.message}</p>
+            <p className="py-24 text-center text-sm text-slate-500">
+              {trend.error.message}
+            </p>
           ) : (
             <div className="h-[260px] animate-pulse rounded-xl bg-slate-50 dark:bg-slate-900" />
           )}
@@ -319,7 +427,14 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
             <CardTitle
               icon="tabler:arrows-exchange"
               title="Cash Flow"
-              right={<MiniSelect label="Cash flow period" value={cashKey} options={CASH_OPTIONS} onChange={setCashKey} />}
+              right={
+                <MiniSelect
+                  label="Cash flow period"
+                  value={cashKey}
+                  options={CASH_OPTIONS}
+                  onChange={setCashKey}
+                />
+              }
             />
             <div className="space-y-2.5 text-sm">
               <div className="flex items-center justify-between">
@@ -349,7 +464,9 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
                 )}
               >
                 <span>Net Cash Flow</span>
-                <span>{cashFlow.data ? money.whole(cashFlow.data.net) : "…"}</span>
+                <span>
+                  {cashFlow.data ? money.whole(cashFlow.data.net) : "…"}
+                </span>
               </div>
             </div>
           </section>
@@ -379,18 +496,31 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
                 const inner = (
                   <>
                     <div className="min-w-0">
-                      <p className="text-[12px] font-semibold text-slate-700 dark:text-slate-300">{t.label}</p>
+                      <p className="text-[12px] font-semibold text-slate-700 dark:text-slate-300">
+                        {t.label}
+                      </p>
                       <p className="truncate text-lg font-extrabold text-slate-900 dark:text-white">
                         {loading ? "…" : money.whole(t.value)}
                       </p>
                       <p className="truncate text-[10px] text-slate-500">
-                        {t.overdue > 0 ? `${money.whole(t.overdue)} overdue` : "Nothing overdue"}
+                        {t.overdue > 0
+                          ? `${money.whole(t.overdue)} overdue`
+                          : "Nothing overdue"}
                       </p>
                     </div>
-                    <Icon icon="tabler:arrow-right" className={cn("size-5 shrink-0 transition group-hover:translate-x-0.5", t.arrow)} />
+                    <Icon
+                      icon="tabler:arrow-right"
+                      className={cn(
+                        "size-5 shrink-0 transition group-hover:translate-x-0.5",
+                        t.arrow,
+                      )}
+                    />
                   </>
                 );
-                const cls = cn("group flex items-center justify-between gap-2 rounded-xl p-3.5", t.cls);
+                const cls = cn(
+                  "group flex items-center justify-between gap-2 rounded-xl p-3.5",
+                  t.cls,
+                );
                 return t.href ? (
                   <Link key={t.label} href={t.href} className={cls}>
                     {inner}
@@ -427,7 +557,10 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
           {loading ? (
             <div className="space-y-2">
               {[0, 1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-8 animate-pulse rounded-lg bg-slate-50 dark:bg-slate-900" />
+                <div
+                  key={i}
+                  className="h-8 animate-pulse rounded-lg bg-slate-50 dark:bg-slate-900"
+                />
               ))}
             </div>
           ) : data?.recent.length ? (
@@ -442,26 +575,40 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
                       : undefined;
                 const row = (
                   <>
-                    <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg", meta.tone)}>
+                    <span
+                      className={cn(
+                        "flex size-7 shrink-0 items-center justify-center rounded-lg",
+                        meta.tone,
+                      )}
+                    >
                       <Icon icon={meta.icon} className="size-4" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-bold text-slate-900 dark:text-white">{tx.documentNo || "—"}</p>
+                      <p className="truncate text-[13px] font-bold text-slate-900 dark:text-white">
+                        {tx.documentNo || "—"}
+                      </p>
                       <p className="truncate text-[11px] text-slate-500">
                         {meta.label(tx.side)}
                         {tx.partyName ? ` – ${tx.partyName}` : ""}
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="text-[13px] font-bold text-slate-900 dark:text-white">{money.exact(tx.amount)}</p>
-                      <p className="text-[11px] text-slate-500">{shortDate(tx.date)}</p>
+                      <p className="text-[13px] font-bold text-slate-900 dark:text-white">
+                        {money.exact(tx.amount)}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {shortDate(tx.date)}
+                      </p>
                     </div>
                   </>
                 );
                 return (
                   <li key={`${tx.side}-${tx.id}`}>
                     {href ? (
-                      <Link href={href} className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-emerald-50/50">
+                      <Link
+                        href={href}
+                        className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-2 transition hover:bg-emerald-50/50"
+                      >
                         {row}
                       </Link>
                     ) : (
@@ -472,7 +619,9 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
               })}
             </ul>
           ) : (
-            <p className="py-10 text-center text-sm text-slate-500">No posted transactions yet.</p>
+            <p className="py-10 text-center text-sm text-slate-500">
+              No posted transactions yet.
+            </p>
           )}
         </section>
 
@@ -480,7 +629,12 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
         <section className={cn(cardClass, "p-5")}>
           <CardTitle icon="tabler:box" title="Operations Overview" />
           <div className="grid grid-cols-2 gap-3">
-            <StatTile icon="tabler:truck" label="Open Orders" value={ops?.openOrders ?? null} href={link("/sales/orders")} />
+            <StatTile
+              icon="tabler:truck"
+              label="Open Orders"
+              value={ops?.openOrders ?? null}
+              href={link("/sales/orders")}
+            />
             <StatTile
               icon="tabler:package"
               label="Low Stock Items"
@@ -496,39 +650,64 @@ export default function CompanyDashboard({ slug }: { slug: string }) {
               tone="rose"
               href={link("/sales/returns")}
             />
-            <StatTile icon="tabler:tool" label="Service Tickets" value={ops?.openTickets ?? null} href={link("/sales/support-ticket")} />
+            <StatTile
+              icon="tabler:tool"
+              label="Service Tickets"
+              value={ops?.openTickets ?? null}
+              href={link("/sales/support-ticket")}
+            />
           </div>
         </section>
 
         {/* Quick actions */}
-        <section className={cn(cardClass, "overflow-hidden lg:col-span-2 xl:col-span-1")}>
+        <section
+          className={cn(
+            cardClass,
+            "overflow-hidden lg:col-span-2 xl:col-span-1",
+          )}
+        >
           {/* Header: same as the Quick Actions card on the module dashboards */}
-          <div className="flex items-center gap-3 border-b border-emerald-200/80 bg-gradient-to-br from-emerald-50 to-white px-5 py-4 dark:border-emerald-900/60 dark:from-emerald-950/40 dark:to-[#11161D]">
+          <div className="flex items-center gap-3 border-b border-emerald-200/80 bg-gradient-to-br from-emerald-100 to-white px-5 py-4 dark:border-emerald-900/60 dark:from-emerald-950/40 dark:to-[#11161D]">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-300 text-emerald-950 shadow-[0_0_16px_rgba(110,231,183,0.45)]">
               <Icon icon="tabler:bolt" className="h-5.5 w-5.5" />
             </span>
             <div className="leading-tight">
-              <h3 className="text-base font-bold tracking-tight text-slate-900 dark:text-white">Quick Actions</h3>
-              <p className="text-[11px] text-slate-600 dark:text-emerald-100/70">Shortcuts to common tasks</p>
+              <h3 className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
+                Quick Actions
+              </h3>
+              <p className="text-[11px] text-slate-600 dark:text-emerald-100/70">
+                Shortcuts to common tasks
+              </p>
             </div>
           </div>
           <div className="p-5">
-          {quickActions.length ? (
-            <div className="grid grid-cols-2 gap-3">
-              {quickActions.map((a) => (
-                <Link
-                  key={a.label}
-                  href={`/${slug}${a.path}`}
-                  className="group flex flex-col items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-4 text-center transition hover:-translate-y-0.5 hover:border-emerald-400 hover:bg-emerald-50/50 hover:shadow-sm dark:border-slate-700 dark:hover:bg-emerald-950/20"
-                >
-                  <Icon icon={a.icon} className="size-6 text-emerald-700 transition group-hover:scale-110 dark:text-emerald-400" />
-                  <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-200">{a.label}</span>
-                </Link>
-              ))}
-            </div>
-          ) : (
-            <p className="py-10 text-center text-sm text-slate-500">No quick actions for your roles.</p>
-          )}
+            {quickActions.length ? (
+              <div className="grid grid-cols-2 gap-3">
+                {quickActions.map((a) => (
+                  <Link
+                    key={a.label}
+                    href={`/${slug}${a.path}`}
+                    className="group flex flex-col items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-4 text-center transition hover:-translate-y-0.5 hover:border-emerald-400 hover:bg-emerald-50/50 hover:shadow-sm dark:border-slate-700 dark:hover:bg-emerald-950/20"
+                  >
+                    <span
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors bg-emerald-600 text-white`}
+                    >
+                      <Icon
+                        icon={a.icon}
+                        className="h-4.5 w-4.5 text-white transition group-hover:scale-110 dark:text-emerald-400"
+                      />
+                    </span>
+                    <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-200">
+                      {a.label}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <p className="py-10 text-center text-sm text-slate-500">
+                No quick actions for your roles.
+              </p>
+            )}
           </div>
         </section>
       </div>

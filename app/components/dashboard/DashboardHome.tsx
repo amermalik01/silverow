@@ -9,6 +9,11 @@ import { Icon } from "@iconify/react";
 
 import { cn } from "@/lib/utils";
 
+import {
+  PeriodSelect,
+  type PeriodKey,
+} from "@/app/components/parties/dashboard/PartyDashboard";
+
 import CompanyDashboard from "./CompanyDashboard";
 import MyDashboard from "./MyDashboard";
 import { greeting } from "./dashboardUi";
@@ -25,6 +30,8 @@ export default function DashboardHome({
   canCompany: boolean;
 }) {
   const [view, setView] = useState<View>(canCompany ? "company" : "mine");
+  const [period, setPeriod] = useState<PeriodKey>("this_month");
+  const showCompany = view === "company" && canCompany;
   const today = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
   return (
@@ -39,33 +46,36 @@ export default function DashboardHome({
         </div>
 
         {canCompany && (
-          <div className="flex rounded-xl border border-[#d5e2d2] bg-[#eef3ec] p-1 dark:border-slate-700 dark:bg-slate-900">
-            {(
-              [
-                { id: "company", label: "Company overview", icon: "tabler:building" },
-                { id: "mine", label: "My dashboard", icon: "tabler:layout-dashboard" },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setView(t.id)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition",
-                  view === t.id
-                    ? "bg-[#d5e2d2] text-[#36543b] dark:bg-emerald-900/50 dark:text-emerald-200"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400",
-                )}
-              >
-                <Icon icon={t.icon} className="size-4" />
-                {t.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            {showCompany && <PeriodSelect value={period} onChange={setPeriod} />}
+            <div className="flex rounded-xl border border-[#d5e2d2] bg-[#eef3ec] p-1 dark:border-slate-700 dark:bg-slate-900">
+              {(
+                [
+                  { id: "company", label: "Company overview", icon: "tabler:building" },
+                  { id: "mine", label: "My dashboard", icon: "tabler:layout-dashboard" },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setView(t.id)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition",
+                    view === t.id
+                      ? "bg-[#d5e2d2] text-[#36543b] dark:bg-emerald-900/50 dark:text-emerald-200"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400",
+                  )}
+                >
+                  <Icon icon={t.icon} className="size-4" />
+                  {t.label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
 
-      {view === "company" && canCompany ? <CompanyDashboard slug={slug} /> : <MyDashboard slug={slug} />}
+      {showCompany ? <CompanyDashboard slug={slug} period={period} /> : <MyDashboard slug={slug} />}
     </div>
   );
 }

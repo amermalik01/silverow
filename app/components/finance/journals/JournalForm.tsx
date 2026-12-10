@@ -965,13 +965,13 @@ export default function JournalForm({
               : "border-red-200 bg-gradient-to-br from-red-50 to-white dark:border-red-900/60 dark:from-red-950/40 dark:to-[#11161D]"
           }`}
         > */}
-        <div className="rounded-2xl border border-rose-200/80 bg-gradient-to-br from-rose-50 to-white p-4 dark:border-rose-900/60 dark:from-rose-950/40 dark:to-[#11161D]">
+        <div className="rounded-2xl border border-orange-200/80 bg-gradient-to-br from-orange-50 to-white p-4 dark:border-orange-900/60 dark:from-orange-950/40 dark:to-[#11161D]">
           {/* <div
             className={`flex items-center gap-2 text-xs font-semibold tracking-wider ${
               isBalanced ? "text-emerald-100" : "text-red-700 dark:text-red-400"
             }`}
           > */}
-          <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-rose-700 dark:text-rose-400">
+          <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-orange-700 dark:text-orange-400">
             <Icon
               icon={isBalanced ? "tabler:scale" : "tabler:scale-off"}
               className="h-4 w-4"

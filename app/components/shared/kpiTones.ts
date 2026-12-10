@@ -32,10 +32,10 @@ export const KPI_TONES: Record<
     arrow: "text-violet-700 dark:text-violet-400",
   },
   rose: {
-    card: "border-rose-200/80 bg-gradient-to-br from-rose-50 to-white dark:border-rose-900/60 dark:from-rose-950/40 dark:to-[#11161D]",
-    hover: "hover:border-rose-300 dark:hover:border-rose-700",
-    icon: "bg-rose-100/80 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-900/40 dark:text-rose-300 dark:ring-rose-800",
-    label: "text-rose-800 dark:text-rose-300",
-    arrow: "text-rose-700 dark:text-rose-400",
+    card: "border-orange-200/80 bg-gradient-to-br from-orange-50 to-white dark:border-orange-900/60 dark:from-orange-950/40 dark:to-[#11161D]",
+    hover: "hover:border-orange-300 dark:hover:border-orange-700",
+    icon: "bg-orange-100/80 text-orange-700 ring-1 ring-orange-200 dark:bg-orange-900/40 dark:text-orange-300 dark:ring-orange-800",
+    label: "text-orange-800 dark:text-orange-300",
+    arrow: "text-orange-700 dark:text-orange-400",
   },
 };

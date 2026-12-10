@@ -138,7 +138,7 @@ export function KpiCard({
   const asideTone = {
     neutral: "bg-white/80 text-slate-600 ring-1 ring-slate-200 dark:bg-slate-900/60 dark:text-slate-300 dark:ring-slate-700",
     warn: "bg-amber-50 text-amber-700 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900",
-    bad: "bg-rose-50 text-rose-600 ring-1 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900",
+    bad: "bg-orange-50 text-orange-600 ring-1 ring-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:ring-orange-900",
     good: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-900",
   }[aside?.tone ?? "neutral"];
   const clickable = Boolean(href || onClick);
@@ -228,7 +228,7 @@ export function StatTile({
   const tones = {
     emerald: { box: "bg-white dark:bg-slate-900", icon: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300" },
     amber: { box: "bg-amber-50/70 dark:bg-amber-950/20", icon: "bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300" },
-    rose: { box: "bg-white dark:bg-slate-900", icon: "bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300" },
+    rose: { box: "bg-white dark:bg-slate-900", icon: "bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-300" },
     sky: { box: "bg-white dark:bg-slate-900", icon: "bg-sky-50 text-sky-600 dark:bg-sky-950/40 dark:text-sky-300" },
     violet: { box: "bg-white dark:bg-slate-900", icon: "bg-violet-50 text-violet-600 dark:bg-violet-950/40 dark:text-violet-300" },
   }[tone];
