@@ -503,7 +503,7 @@ export function LeaveWidget({ slug }: { slug: string }) {
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Approved days by type</p>
+              <p className="mb-2 text-xs font-semibold tracking-wider text-slate-500">Approved days by type</p>
               {loading || !data || data.byType.length === 0 ? (
                 <WidgetMessage loading={loading} empty="No approved leave in this period." />
               ) : (
@@ -520,7 +520,7 @@ export function LeaveWidget({ slug }: { slug: string }) {
             </div>
 
             <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Upcoming (next 30 days)</p>
+              <p className="mb-2 text-xs font-semibold  tracking-wider text-slate-500">Upcoming (next 30 days)</p>
               {loading ? (
                 <WidgetMessage loading />
               ) : !data || data.upcoming.length === 0 ? (

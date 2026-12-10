@@ -85,7 +85,7 @@ export default function UserList({
     <div className="overflow-x-auto">
       <table className="w-full min-w-[860px] text-sm">
         <thead>
-          <tr className="bg-emerald-800 text-left text-[11px] font-semibold uppercase tracking-wide text-white">
+          <tr className="bg-emerald-800 text-left text-[11px] font-semibold tracking-wide text-white">
             <th className="px-4 py-2.5">Person</th>
             <th className="px-4 py-2.5">Employee</th>
             <th className="px-4 py-2.5">Roles</th>

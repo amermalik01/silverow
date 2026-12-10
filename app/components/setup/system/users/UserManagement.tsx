@@ -64,7 +64,7 @@ function Kpi({
         <Icon icon={icon} width={20} />
       </span>
       <span className="min-w-0">
-        <span className="block text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</span>
+        <span className="block text-[11px] font-medium tracking-wide text-slate-500">{label}</span>
         <span className="block text-xl font-bold text-slate-900 dark:text-white">{value}</span>
       </span>
       <Icon

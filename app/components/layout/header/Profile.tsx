@@ -14,8 +14,14 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
 import { LogoutButton } from '@/components/ui/LogoutButton'
+import { useSession } from 'next-auth/react'
 
 const Profile = () => {
+  const { data: session } = useSession()
+  const slug = session?.user?.company_slug
+  /* Company pages live under /{slug}; "My Profile" goes to the signed-in person's own page there. */
+  const linkFor = (url: string) => (url === '/profile' && slug ? `/${slug}/profile` : url)
+
   return (
     <div className='relative group/menu ps-15 shrink-0'>
       <DropdownMenu>
@@ -39,7 +45,8 @@ const Profile = () => {
             {profileData.profileDD.map((item, index) => (
               <DropdownMenuItem key={index} asChild>
                 <Link
-                  href={item.url}
+                  // href={item.url}
+                  href={linkFor(item.url)}
                   className='px-4 py-2 flex justify-between items-center group/link w-full hover:bg-lightprimary hover:text-primary'>
                   <div className='flex items-center gap-3 w-full'>
                     <Icon

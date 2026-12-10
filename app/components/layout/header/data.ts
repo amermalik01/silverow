@@ -15,9 +15,9 @@ const profileDD: ProfileType[] = [
   {
     img: "/images/svgs/icon-account.svg",
     title: "My Profile",
-    subtitle: "Account settings",
+    subtitle: "My details, attendance and leave",
     icon: "tabler:user",
-    url: "/user-profile",
+    url: "/profile",
   },
   // {
   //   img: "/images/svgs/icon-inbox.svg",

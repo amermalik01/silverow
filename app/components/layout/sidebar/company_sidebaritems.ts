@@ -348,6 +348,13 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
             icon: "solar:users-group-two-rounded-linear",
             url: `/${slug}/setup/hr`,
           },
+
+          {
+            id: "Data Migration",
+            name: "Data Migration",
+            icon: "solar:transfer-vertical-linear",
+            url: `/${slug}/setup/data-migration`,
+          },
         ],
       },
     ],

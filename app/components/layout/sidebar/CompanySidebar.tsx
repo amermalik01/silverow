@@ -8,6 +8,7 @@ import { useSession } from "next-auth/react";
 import { useState } from "react";
 import { Icon } from "@iconify/react";
 import SimpleBar from "simplebar-react";
+import { useAllowedMenu } from "./useAllowedMenu";
 import { getCompanySidebarItems } from "./company_sidebaritems";
 import FullLogo from "../shared/logo/FullLogo";
 
@@ -94,8 +95,10 @@ const CompanySidebar = ({
 
   const slug = session?.user?.company_slug;
 
-  const allMenuItems: SidebarSection[] =
-    sections ?? (slug ? getCompanySidebarItems(slug) : []);
+  const allMenuItems = useAllowedMenu(slug);
+
+  // const allMenuItems: SidebarSection[] =
+  //   sections ?? (slug ? getCompanySidebarItems(slug) : []);
 
   const menuItems = allMenuItems.filter(
     (section) => section.heading !== "Management",
