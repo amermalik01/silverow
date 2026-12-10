@@ -296,6 +296,81 @@ export async function salesOrderKpi(companyId: string, range: Range) {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Bank balances                                                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Money held in the bank: debit − credit on the company's bank accounts in the
+ * chart of accounts, from posted G/L entries up to a date.
+ *
+ * A bank account is an asset account that is linked to a bank account record, or
+ * whose own name or a parent's name (heading, sub-category, category) mentions
+ * "bank", e.g. everything under "Bank Accounts". Asset only, so "Bank Charges"
+ * (an expense) is never counted.
+ */
+const BANK_ACCOUNTS_CTE = `
+  WITH RECURSIVE tree AS (
+    SELECT a.id, a.parent_id, a.name::text AS path, 1 AS depth
+    FROM chart_of_accounts a
+    WHERE a.company_id = $1
+    UNION ALL
+    SELECT t.id, p.parent_id, t.path || ' / ' || p.name, t.depth + 1
+    FROM tree t
+    JOIN chart_of_accounts p ON p.id = t.parent_id
+    WHERE t.depth < 10
+  ),
+  bank_coa AS (
+    SELECT DISTINCT a.id
+    FROM chart_of_accounts a
+    JOIN tree t ON t.id = a.id
+    WHERE a.company_id = $1
+      AND LOWER(COALESCE(a.account_type::text, '')) = 'asset'
+      AND (t.path ILIKE '%bank%' OR a.id::text IN (SELECT account_id::text FROM linked_banks))
+  )`;
+
+async function linkedBankSql(): Promise<string> {
+  // bank_accounts (bank records pointing at their G/L account) is optional.
+  const res = await pool.query<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'bank_accounts' AND column_name IN ('account_id', 'company_id')`,
+  );
+  const cols = new Set(res.rows.map((r) => r.column_name));
+  if (!cols.has("account_id")) return `linked_banks AS (SELECT NULL::text AS account_id WHERE FALSE)`;
+  return `linked_banks AS (SELECT account_id FROM bank_accounts WHERE account_id IS NOT NULL${
+    cols.has("company_id") ? " AND company_id = $1" : ""
+  })`;
+}
+
+export async function bankBalance(companyId: string, range: Range) {
+  const prev = previousRange(range);
+  return safe(
+    "bank_balance",
+    async () => {
+      const linked = await linkedBankSql();
+      const cte = BANK_ACCOUNTS_CTE.replace("WITH RECURSIVE tree AS (", `WITH RECURSIVE ${linked}, tree AS (`);
+      const res = await pool.query<{ current: string; previous: string; accounts: string }>(
+        `
+        ${cte}
+        SELECT
+          COALESCE(SUM(g.debit - g.credit) FILTER (WHERE g.posting_date::date <= $2::date), 0) AS current,
+          COALESCE(SUM(g.debit - g.credit) FILTER (WHERE g.posting_date::date <= $3::date), 0) AS previous,
+          (SELECT COUNT(*) FROM bank_coa b JOIN chart_of_accounts a ON a.id = b.id
+            WHERE COALESCE(a.is_active, TRUE) AND COALESCE(a.is_posting, TRUE)) AS accounts
+        FROM gl_ledger_entries g
+        WHERE g.company_id = $1
+          AND g.account_id IN (SELECT id FROM bank_coa)
+        `,
+        [companyId, range.to, prev.to],
+      );
+      const current = toNumber(res.rows[0]?.current);
+      const previous = toNumber(res.rows[0]?.previous);
+      return { balance: current, change: pctChange(current, previous), accounts: toNumber(res.rows[0]?.accounts) };
+    },
+    { balance: 0, change: null as number | null, accounts: 0 },
+  );
+}
+
 export async function cashFlow(companyId: string, range: Range) {
   return safe(
     "cash_flow",

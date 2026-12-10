@@ -5,12 +5,12 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { authorize } from "@/lib/auth/authorize";
 import {
+  bankBalance,
   currencyCode,
   financeKpis,
   operations,
   receivablesPayables,
   recentTransactions,
-  salesOrderKpi,
 } from "@/lib/services/dashboard/company-dashboard.service";
 import { COMPANY_DASHBOARD_PERMISSION, ensureDashboardSetup } from "@/lib/services/dashboard/dashboard-setup";
 
@@ -28,10 +28,10 @@ export async function GET(req: NextRequest) {
     const { companyId } = auth.ctx;
     const range = readRange(req.nextUrl.searchParams);
 
-    const [currency, finance, salesOrders, balances, recent, ops] = await Promise.all([
+    const [currency, finance, bank, balances, recent, ops] = await Promise.all([
       currencyCode(companyId),
       financeKpis(companyId, range),
-      salesOrderKpi(companyId, range),
+      bankBalance(companyId, range),
       receivablesPayables(companyId),
       recentTransactions(companyId, 6),
       operations(companyId),
@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
         period: range,
         currencyCode: currency,
         basis: finance.basis,
-        kpis: { ...finance, salesOrders: salesOrders.count, salesOrdersChange: salesOrders.change },
+        kpis: { ...finance, bankBalance: bank.balance, bankBalanceChange: bank.change, bankAccounts: bank.accounts },
         balances,
         recent,
         operations: ops,

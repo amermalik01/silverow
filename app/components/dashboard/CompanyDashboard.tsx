@@ -59,8 +59,10 @@ type CompanyData = {
     expensesChange: number | null;
     profit: number;
     profitChange: number | null;
-    salesOrders: number;
-    salesOrdersChange: number | null;
+    /** Debit − credit on the bank accounts in the chart of accounts, at the period end. */
+    bankBalance: number;
+    bankBalanceChange: number | null;
+    bankAccounts: number;
   };
   balances: {
     receivables: number;
@@ -356,13 +358,16 @@ export default function CompanyDashboard({
           href={link("/reports/fin_pl_stmt")}
         />
         <KpiCard
-          icon="tabler:shopping-cart"
-          label="Sales Orders"
+          icon="tabler:building-bank"
+          label="Bank Balance"
           tone="rose"
-          value={(k?.salesOrders ?? 0).toLocaleString()}
-          change={k?.salesOrdersChange}
+          value={money.whole(k?.bankBalance ?? 0)}
+          change={k?.bankBalanceChange}
+          sub={k ? `${k.bankAccounts} ${k.bankAccounts === 1 ? "account" : "accounts"}` : undefined}
+          changeLabel="vs. previous period end"
+          title={`Debit − credit on bank accounts in the chart of accounts, as at ${new Date(`${range.to}T00:00:00`).toLocaleDateString("en-GB")}`}
           loading={loading}
-          href={link("/sales/orders")}
+          href={link("/finance/chart-of-accounts")}
         />
       </div>
 
