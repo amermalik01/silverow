@@ -394,7 +394,7 @@ export default function StockAvailabilityReport() {
               <Icon icon="tabler:packages" className="h-8 w-8 text-white" />
             </span>
             <div>
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Stock Availability Report</h1>
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl  text-emerald-100">Stock Availability Report</h1>
               <p className="mt-0.5 text-sm text-emerald-100">
                 Stock on hand, allocated and available per warehouse as at a date.
               </p>

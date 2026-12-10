@@ -24,7 +24,9 @@ import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbCom
 
 type PurchaseEntry = {
   id: string;
+  posting_date?: string;
   invoice_no: string;
+  supplier_invoice_no?: string;
   supplier_no: string;
   supplier_name: string;
   uom: string;
@@ -310,7 +312,9 @@ export default function ItemPurchasesBySupplierReport() {
           rows.push({
             "Item No": group.item_no,
             "Item Description": group.description,
-            "Receipt / Invoice No.": e.invoice_no,
+            "Invoice No.": e.invoice_no,
+            "Invoice Date": formatDate(e.posting_date),
+            "Supplier Invoice No.": e.supplier_invoice_no || "",
             "Supplier No.": e.supplier_no,
             "Supplier Name": e.supplier_name,
             "U.O.M": e.uom,
@@ -401,9 +405,9 @@ export default function ItemPurchasesBySupplierReport() {
               <Icon icon="tabler:shopping-cart" className="h-8 w-8 text-white" />
             </span>
             <div>
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Item Purchases By Supplier(s)</h1>
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl  text-emerald-100">Item Purchases By Supplier(s)</h1>
               <p className="mt-0.5 text-sm text-emerald-100">
-                Items received from each supplier over a period.
+                Items invoiced by each supplier over a period (posted purchase invoices).
               </p>
             </div>
           </div>
@@ -634,7 +638,7 @@ export default function ItemPurchasesBySupplierReport() {
           </p>
           <p className="mt-1 text-xs text-slate-500">
             {generated
-              ? `Nothing received between ${periodText}. Try another period or fewer filters.`
+              ? `Nothing invoiced between ${periodText}. Try another period or fewer filters.`
               : "Results are grouped by item with the suppliers and totals for each one."}
           </p>
         </div>
@@ -692,7 +696,8 @@ export default function ItemPurchasesBySupplierReport() {
                       <table className="w-full border-collapse text-left text-xs">
                         <thead>
                           <tr className="bg-emerald-800 text-[11px] font-semibold text-emerald-50 dark:bg-emerald-900">
-                            <th className={`${thClass} pl-5`}>Receipt / Invoice No.</th>
+                            <th className={`${thClass} pl-5`}>Invoice No.</th>
+                            <th className={thClass}>Invoice Date</th>
                             <th className={thClass}>Supplier No.</th>
                             <th className={thClass}>Supplier Name</th>
                             <th className={thClass}>U.O.M</th>
@@ -707,9 +712,15 @@ export default function ItemPurchasesBySupplierReport() {
                               key={e.id || eIdx}
                               className="even:bg-emerald-50/30 hover:bg-emerald-50/70 dark:even:bg-emerald-950/10 dark:hover:bg-emerald-950/30"
                             >
-                              <td className="whitespace-nowrap px-3 py-2 pl-5 font-mono font-semibold text-emerald-800 dark:text-emerald-400">
-                                {e.invoice_no || "—"}
+                              <td className="whitespace-nowrap px-3 py-2 pl-5">
+                                <span className="block font-mono font-semibold text-emerald-800 dark:text-emerald-400">
+                                  {e.invoice_no || "—"}
+                                </span>
+                                {e.supplier_invoice_no && (
+                                  <span className="block text-[10px] text-slate-400">Supp. inv. {e.supplier_invoice_no}</span>
+                                )}
                               </td>
+                              <td className="whitespace-nowrap px-3 py-2">{formatDate(e.posting_date)}</td>
                               <td className="whitespace-nowrap px-3 py-2 font-mono">{e.supplier_no}</td>
                               <td className="min-w-[180px] px-3 py-2 text-slate-900 dark:text-slate-100">{e.supplier_name}</td>
                               <td className="px-3 py-2">{e.uom}</td>
@@ -725,7 +736,7 @@ export default function ItemPurchasesBySupplierReport() {
                         </tbody>
                         <tfoot>
                           <tr className="border-t-2 border-emerald-300 bg-emerald-50 text-xs font-bold text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
-                            <td colSpan={4} className="px-3 py-2.5 pl-5 text-right">
+                            <td colSpan={5} className="px-3 py-2.5 pl-5 text-right">
                               Item Total
                             </td>
                             <td className="px-3 py-2.5 text-right tabular-nums">{formatNumber(group.total_qty, 0)}</td>

@@ -2,33 +2,45 @@
 
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import {
-  Search,
-  RotateCcw,
-  FileText,
-  Download,
-  FileSpreadsheet,
-} from "lucide-react";
-
-import { Icon } from "@iconify/react";
+import { format, startOfDay } from "date-fns";
+import * as XLSX from "xlsx";
 
 import SupplierLookupModal, {
   SupplierLookupItem,
 } from "@/app/components/shared/modals/SupplierLookupModal";
-
 import { DatePicker } from "@/components/ui/date-picker";
-import { format, startOfDay } from "date-fns";
-import { Button } from "@/components/ui/button";
-import * as XLSX from "xlsx";
-import { useLoader } from "@/app/context/LoaderContext";
-import {
-  ReportHero,
-  ReportFilterTitle,
-  reportFilterCardClass,
-} from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
+import {
+  ErrorBanner,
+  Field,
+  FilterCard,
+  GrandTotalPanel,
+  GroupCard,
+  KpiTiles,
+  LookupField,
+  ReportEmpty,
+  ReportHeroBar,
+  ReportLoading,
+  Segmented,
+  docLabel,
+  fmtDate,
+  fmtMoney,
+  rkBody,
+  rkCard,
+  rkFootRow,
+  rkHeadRow,
+  rkHeadStrong,
+  rkInput,
+  rkRow,
+  rkTh,
+  useCompanyName,
+} from "@/app/components/reports/ReportKit";
+
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
 
 type SummaryRow = {
   vendor_id: string;
@@ -67,95 +79,87 @@ type DetailedGroup = {
   entries: DetailedEntry[];
 };
 
+type Buckets = { total: number; b0_30: number; b31_60: number; b61_90: number; b91_120: number; b_over_120: number };
+
 type SummaryTotals = {
-  lcy?: {
-    total: number;
-    b0_30: number;
-    b31_60: number;
-    b61_90: number;
-    b91_120: number;
-    b_over_120: number;
-  };
+  lcy?: Buckets;
   total_lcy?: number;
-  currencies: Array<{
-    currency_code: string;
-    total: number;
-    b0_30?: number;
-    b31_60?: number;
-    b61_90?: number;
-    b91_120?: number;
-    b_over_120?: number;
-  }>;
+  currencies: Array<{ currency_code: string; total: number } & Partial<Omit<Buckets, "total">>>;
 };
 
-type DetailedExportRow = {
-  Supplier: string;
-  "Posting Date": string;
-  "Document Type": string;
-  "Document No": string;
-  Currency: string;
-  "Outstanding Amount": number;
-  "Outstanding Amount (LCY)": number;
-  "Due Date": string;
-  Balance: number;
-};
+type ReportMode = "Summary" | "Detailed";
+
+type Generated = { mode: ReportMode; asOf: Date };
+
+const BUCKETS: { key: keyof Omit<Buckets, "total">; fcy: keyof SummaryRow; label: string; bar: string; text: string }[] = [
+  { key: "b0_30", fcy: "fcy_b0_30", label: "0 – 30 days", bar: "bg-emerald-500", text: "text-emerald-700 dark:text-emerald-400" },
+  { key: "b31_60", fcy: "fcy_b31_60", label: "31 – 60 days", bar: "bg-lime-500", text: "text-lime-700 dark:text-lime-400" },
+  { key: "b61_90", fcy: "fcy_b61_90", label: "61 – 90 days", bar: "bg-amber-400", text: "text-amber-700 dark:text-amber-400" },
+  { key: "b91_120", fcy: "fcy_b91_120", label: "91 – 120 days", bar: "bg-orange-500", text: "text-orange-700 dark:text-orange-400" },
+  { key: "b_over_120", fcy: "fcy_b_over_120", label: "Over 120 days", bar: "bg-rose-500", text: "text-rose-700 dark:text-rose-400" },
+];
+
+/* Stacked bar of the ageing buckets */
+function AgeBar({ values, className = "h-2" }: { values: number[]; className?: string }) {
+  const total = values.reduce((s, v) => s + Math.max(0, v), 0);
+  return (
+    <div className={`flex w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800 ${className}`}>
+      {total > 0 &&
+        values.map((v, i) =>
+          v > 0 ? (
+            <div key={BUCKETS[i].key} className={BUCKETS[i].bar} style={{ width: `${(v / total) * 100}%` }} title={BUCKETS[i].label} />
+          ) : null,
+        )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
 export default function SupplierAgeingReport() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
+  const companyName = useCompanyName();
 
   const [loading, setLoading] = useState(false);
-  const { show, hide } = useLoader();
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Filter State Hooks
-  const [asOfDate, setAsOfDate] = useState<Date | undefined>(
-    startOfDay(new Date()),
-  );
-  const [viewMode, setViewMode] = useState<"Summary" | "Detailed">("Summary");
+  // Filters
+  const [asOfDate, setAsOfDate] = useState<Date | undefined>(startOfDay(new Date()));
+  const [viewMode, setViewMode] = useState<ReportMode>("Summary");
+  const [selectedSuppliers, setSelectedSuppliers] = useState<SupplierLookupItem[]>([]);
+  const [supplierModalOpen, setSupplierModalOpen] = useState(false);
 
-  // Report Data States
+  // Results
   const [summaryData, setSummaryData] = useState<SummaryRow[]>([]);
   const [detailedData, setDetailedData] = useState<DetailedGroup[]>([]);
-  const [summaryTotals, setSummaryTotals] = useState<SummaryTotals | null>(
-    null,
-  );
-
-  // Selection Arrays for Lookup Modal
-  const [selectedSupplierIds, setSelectedSupplierIds] = useState<string[]>([]);
-  const [selectedSuppliers, setSelectedSuppliers] = useState<
-    SupplierLookupItem[]
-  >([]);
-
-  // Modals / Export Menu
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [supplierModalOpen, setSupplierModalOpen] = useState(false);
+  const [summaryTotals, setSummaryTotals] = useState<SummaryTotals | null>(null);
+  const [generated, setGenerated] = useState<Generated | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const handleGenerateReport = async () => {
     if (!asOfDate) {
-      setValidationError("'Date as at' parameter is mandatory.");
+      setValidationError("Please choose the 'As at' date.");
       return;
     }
     setValidationError(null);
+    setLoadError(null);
 
     try {
       setLoading(true);
-      const params = new URLSearchParams();
-      params.append("asOfDate", format(asOfDate, "yyyy-MM-dd"));
-      params.append("viewMode", viewMode);
+      const query = new URLSearchParams();
+      query.append("asOfDate", format(asOfDate, "yyyy-MM-dd"));
+      query.append("viewMode", viewMode);
+      if (selectedSuppliers.length > 0) query.append("supplierIds", selectedSuppliers.map((s) => s.id).join(","));
 
-      if (selectedSupplierIds.length > 0) {
-        params.append("supplierIds", selectedSupplierIds.join(","));
-      }
+      const res = await fetch(`/api/reports/supplier-ageing?${query.toString()}`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Failed to generate the supplier ageing report.");
 
-      const res = await fetch(
-        `/api/reports/supplier-ageing?${params.toString()}`,
-      );
-      if (!res.ok) throw new Error("Failed fetching ageing data");
-
-      const json = await res.json();
       setSummaryTotals(json.summaryTotals || null);
-
       if (viewMode === "Summary") {
         setSummaryData(json.data || []);
         setDetailedData([]);
@@ -163,8 +167,11 @@ export default function SupplierAgeingReport() {
         setDetailedData(json.data || []);
         setSummaryData([]);
       }
+      setGenerated({ mode: viewMode, asOf: asOfDate });
+      setCollapsed({});
     } catch (err) {
       console.error(err);
+      setLoadError(err instanceof Error ? err.message : "Failed to generate the report.");
     } finally {
       setLoading(false);
     }
@@ -173,37 +180,43 @@ export default function SupplierAgeingReport() {
   const handleClearFilters = () => {
     setAsOfDate(startOfDay(new Date()));
     setViewMode("Summary");
-    setSelectedSupplierIds([]);
     setSelectedSuppliers([]);
     setSummaryData([]);
     setDetailedData([]);
     setSummaryTotals(null);
+    setGenerated(null);
     setValidationError(null);
+    setLoadError(null);
   };
 
-  const formatCurrency = (val: number | string) => {
-    const num = Number(val || 0);
-    if (num === 0) return "-";
-    const formatted = Math.abs(num).toLocaleString("en-GB", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-    return num < 0 ? `(${formatted})` : formatted;
-  };
+  const mode = generated?.mode ?? viewMode;
+  const hasData = mode === "Summary" ? summaryData.length > 0 : detailedData.length > 0;
+  const asOfText = fmtDate(generated?.asOf);
 
-  const formatDate = (date: Date | string | null | undefined) => {
-    if (!date) return "";
-    try {
-      return format(new Date(date), "dd/MM/yyyy");
-    } catch {
-      return "";
-    }
-  };
+  /* LCY ageing profile (summary), or totals worked out from the documents (detailed) */
+  const profile = useMemo(() => {
+    if (summaryTotals?.lcy) return summaryTotals.lcy;
+    return null;
+  }, [summaryTotals]);
+
+  const detailStats = useMemo(() => {
+    const asOf = generated?.asOf ?? new Date();
+    let overdue = 0;
+    let docs = 0;
+    detailedData.forEach((g) =>
+      g.entries.forEach((e) => {
+        docs += 1;
+        if (e.due_date && new Date(e.due_date) < asOf) overdue += Number(e.outstanding_lcy || 0);
+      }),
+    );
+    return { docs, overdue };
+  }, [detailedData, generated]);
+
+  const totalLcy = profile?.total ?? summaryTotals?.total_lcy ?? detailedData.reduce((s, g) => s + Number(g.total_lcy || 0), 0);
 
   const exportToExcel = () => {
     const workbook = XLSX.utils.book_new();
-
-    if (viewMode === "Summary") {
+    if (mode === "Summary") {
       const rows = summaryData.map((r) => ({
         "Supplier No": r.vendor_no,
         Name: r.vendor_name,
@@ -215,35 +228,58 @@ export default function SupplierAgeingReport() {
         "91 - 120 Days": r.fcy_b91_120,
         "Over 120 Days": r.fcy_b_over_120,
       }));
-      const ws = XLSX.utils.json_to_sheet(rows);
-      XLSX.utils.book_append_sheet(workbook, ws, "Ageing Summary");
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Ageing Summary");
     } else {
-      const rows: DetailedExportRow[] = [];
-      detailedData.forEach((group) => {
-        group.entries.forEach((e) => {
+      const rows: Record<string, string | number>[] = [];
+      detailedData.forEach((group) =>
+        group.entries.forEach((e) =>
           rows.push({
             Supplier: `${group.vendor_name} (${group.vendor_no})`,
-            "Posting Date": formatDate(e.posting_date),
-            "Document Type": e.document_type,
+            "Posting Date": fmtDate(e.posting_date),
+            "Document Type": docLabel(e.document_type),
             "Document No": e.document_no,
             Currency: e.currency_code,
             "Outstanding Amount": e.outstanding_fcy,
             "Outstanding Amount (LCY)": e.outstanding_lcy,
-            "Due Date": formatDate(e.due_date),
+            "Due Date": fmtDate(e.due_date),
             Balance: e.running_balance_fcy,
-          });
-        });
-      });
-      const ws = XLSX.utils.json_to_sheet(rows);
-      XLSX.utils.book_append_sheet(workbook, ws, "Ageing Detailed");
+          }),
+        ),
+      );
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Ageing Detailed");
     }
-
-    XLSX.writeFile(
-      workbook,
-      `Supplier_Ageing_${viewMode}_${format(new Date(), "yyyyMMdd")}.xlsx`,
-    );
-    setExportMenuOpen(false);
+    XLSX.writeFile(workbook, `Supplier_Ageing_${mode}_${format(new Date(), "yyyyMMdd")}.xlsx`);
   };
+
+  const kpis =
+    mode === "Summary" && profile
+      ? [
+          { label: "Total Outstanding (LCY)", value: fmtMoney(profile.total), icon: "tabler:coins", tone: "emerald" as const },
+          { label: "Current (0 – 30 days)", value: fmtMoney(profile.b0_30), icon: "tabler:clock-check", tone: "teal" as const },
+          {
+            label: "31 – 90 days",
+            value: fmtMoney(Number(profile.b31_60 || 0) + Number(profile.b61_90 || 0)),
+            icon: "tabler:clock-exclamation",
+            tone: "amber" as const,
+          },
+          {
+            label: "Over 90 days",
+            value: fmtMoney(Number(profile.b91_120 || 0) + Number(profile.b_over_120 || 0)),
+            icon: "tabler:alert-triangle",
+            tone: "rose" as const,
+          },
+        ]
+      : [
+          { label: "Total Outstanding (LCY)", value: fmtMoney(totalLcy), icon: "tabler:coins", tone: "emerald" as const },
+          {
+            label: "Suppliers",
+            value: (mode === "Summary" ? new Set(summaryData.map((r) => r.vendor_id)).size : detailedData.length).toLocaleString("en-GB"),
+            icon: "tabler:building-store",
+            tone: "teal" as const,
+          },
+          { label: "Open Documents", value: detailStats.docs.toLocaleString("en-GB"), icon: "tabler:file-invoice", tone: "amber" as const },
+          { label: "Overdue (LCY)", value: fmtMoney(detailStats.overdue), icon: "tabler:alert-triangle", tone: "rose" as const },
+        ];
 
   return (
     <div className="w-full space-y-5">
@@ -254,437 +290,329 @@ export default function SupplierAgeingReport() {
         ]}
       />
 
-      <ReportHero
+      <ReportHeroBar
+        slug={slug}
+        icon="tabler:hourglass"
         title="Supplier Ageing Report"
         subtitle="Outstanding supplier balances grouped by age."
-        icon="tabler:hourglass"
+        canExport={hasData}
+        onExcel={exportToExcel}
       />
-      {/* Search Filter Board */}
-      <div className={reportFilterCardClass}>
-        <ReportFilterTitle />
 
-        {validationError && (
-          <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-400 px-3 py-1.5 rounded text-xs font-medium">
-            ⚠️ {validationError}
-          </div>
-        )}
+      <FilterCard
+        showMore={false}
+        onToggleMore={() => {}}
+        validationError={validationError}
+        loading={loading}
+        onClear={handleClearFilters}
+        onGenerate={() => void handleGenerateReport()}
+      >
+        <Field label="As at Date" required>
+          <DatePicker
+            value={asOfDate}
+            onChange={(d) => {
+              setAsOfDate(d);
+              if (d) setValidationError(null);
+            }}
+            className={rkInput}
+          />
+        </Field>
+        <Field label="Supplier(s)" wide>
+          <LookupField
+            value={selectedSuppliers.map((s) => [s.supplier_code, s.name].filter(Boolean).join(" - ")).join("; ")}
+            placeholder="All suppliers"
+            count={selectedSuppliers.length}
+            onOpen={() => setSupplierModalOpen(true)}
+            onClear={() => setSelectedSuppliers([])}
+          />
+        </Field>
+        <Field label="Report Type">
+          <Segmented
+            value={viewMode}
+            onChange={setViewMode}
+            options={[
+              { value: "Summary", label: "Summary" },
+              { value: "Detailed", label: "Detailed" },
+            ]}
+          />
+        </Field>
+      </FilterCard>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs items-center">
-          {/* Mandatory Date Filter */}
-          <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
-              Date as at <span className="text-red-500">*</span>
-            </label>
-            <DatePicker
-              value={asOfDate}
-              onChange={(d) => {
-                setAsOfDate(d);
-                if (d) setValidationError(null);
-              }}
-              className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
-            />
-            {/* <DatePicker
-              value={asOfDate}
-              onChange={(d) => {
-                setAsOfDate(d);
-                if (d) setValidationError(null);
-              }}
-              maxDate={new Date()}
-              className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
-            /> */}
-          </div>
+      <ErrorBanner message={loadError} />
 
-          {/* Supplier Multi-select */}
-          <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
-              Select Supplier(s)
-            </label>
-            <div
-              className="relative cursor-pointer"
-              onClick={() => setSupplierModalOpen(true)}
-            >
-              <input
-                readOnly
-                placeholder="All Suppliers Selected"
-                value={
-                  selectedSupplierIds.length
-                    ? `${selectedSupplierIds.length} Supplier(s) selected`
-                    : ""
-                }
-                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer border border-slate-300 dark:border-slate-700"
-              />
-              <Icon
-                icon="tabler:external-link"
-                className="absolute right-2.5 top-1.5 w-4 h-4 text-slate-400 pointer-events-none"
-              />
-              {/* <span className="absolute right-2.5 top-1.5 text-slate-400 pointer-events-none">
-                ❐
-              </span> */}
-            </div>
-          </div>
-
-          {/* Radio View Mode Selector */}
-          <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-700 dark:text-slate-300">Report Type</label>
-            <div className="flex items-center gap-4 pt-1 text-slate-700 dark:text-slate-300 font-medium">
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="radio"
-                  name="viewMode"
-                  checked={viewMode === "Summary"}
-                  onChange={() => setViewMode("Summary")}
-                  className="accent-emerald-500"
-                />
-                Summary
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="radio"
-                  name="viewMode"
-                  checked={viewMode === "Detailed"}
-                  onChange={() => setViewMode("Detailed")}
-                  className="accent-emerald-500"
-                />
-                Detailed
-              </label>
-            </div>
-          </div>
-
-          {/* Actions */}
-          <div className="flex gap-2 justify-end pt-4">
-            <Button
-              onClick={handleGenerateReport}
-              disabled={loading}
-              variant="save"
-            >
-              <Search className="h-3.5 w-3.5" />{" "}
-              {loading ? "Generating..." : "Generate Report"}
-            </Button>
-            <Button onClick={handleClearFilters} variant="cancel">
-              <RotateCcw className="h-3.5 w-3.5" /> Clear Filter
-            </Button>
-          </div>
-          {/* <div className="flex gap-2 justify-end pt-4">
-            <Button
-              onClick={handleGenerateReport}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-1.5 rounded flex items-center gap-1.5 transition text-xs shadow"
-            >
-              <Search className="h-3.5 w-3.5" /> Generate Report
-            </Button>
-            <Button
-              onClick={handleClearFilters}
-              className="bg-emerald-800 hover:bg-emerald-900 text-white font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition text-xs shadow"
-            >
-              <RotateCcw className="h-3.5 w-3.5" /> Clear Filter
-            </Button>
-          </div> */}
+      {hasData && generated && (
+        <div className="hidden print:block">
+          <h1 className="text-xl font-bold">Supplier Ageing Report – {mode}</h1>
+          <p className="text-sm">
+            {companyName} · As at {asOfText}
+          </p>
         </div>
-      </div>
+      )}
 
-      {/* Presentation Container */}
-      <div className="bg-white rounded-lg shadow border border-slate-200 overflow-hidden flex flex-col">
-        {/* Header Metadata */}
-        <div className="p-6 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h1 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              <FileText className="text-emerald-700 h-5 w-5" /> Supplier Ageing
-              Report ({viewMode})
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              As at{" "}
-              <span className="font-semibold">{formatDate(asOfDate)}</span>
-            </p>
-          </div>
+      {hasData && <KpiTiles items={kpis} />}
 
-          {/* Export Menu */}
-          <div className="relative">
-            <Button
-              disabled={summaryData.length === 0 && detailedData.length === 0}
-              onClick={() => setExportMenuOpen(!exportMenuOpen)}
-              className="border border-slate-200 text-slate-700 font-semibold px-3 py-1.5 rounded text-xs bg-white hover:bg-slate-50 flex items-center gap-1.5 transition shadow-sm disabled:opacity-50"
-            >
-              <Download className="h-3.5 w-3.5" /> Export As ▾
-            </Button>
-
-            {exportMenuOpen && (
-              <div className="absolute right-0 mt-1 w-40 bg-white border border-slate-200 rounded-md shadow-lg z-20 py-1 text-xs">
-                <button
-                  onClick={exportToExcel}
-                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700"
-                >
-                  <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> Excel
-                  (.xlsx)
-                </button>
+      {loading ? (
+        <ReportLoading text="Calculating aged balances..." />
+      ) : !hasData ? (
+        <ReportEmpty
+          title={generated ? "No outstanding supplier balances for these filters." : "Set your filters and generate the report."}
+          hint={
+            generated
+              ? `Nothing outstanding as at ${asOfText}. Try another date or fewer suppliers.`
+              : "Balances are split into 0–30, 31–60, 61–90, 91–120 and over 120 days."
+          }
+        />
+      ) : mode === "Summary" ? (
+        <div className="space-y-4">
+          {/* Ageing profile */}
+          {profile && Number(profile.total) !== 0 && (
+            <section className={`${rkCard} p-5`}>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-950 dark:text-white">Ageing profile (LCY)</h3>
+                <span className="text-xs text-slate-500">As at {asOfText}</span>
               </div>
-            )}
-          </div>
-        </div>
+              <AgeBar values={BUCKETS.map((b) => Number(profile[b.key] || 0))} className="h-4" />
+              <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                {BUCKETS.map((b) => {
+                  const v = Number(profile[b.key] || 0);
+                  const pct = profile.total ? (v / Number(profile.total)) * 100 : 0;
+                  return (
+                    <div key={b.key} className="rounded-xl border border-slate-200/80 px-3 py-2 dark:border-slate-800">
+                      <p className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                        <span className={`h-2.5 w-2.5 rounded-sm ${b.bar}`} />
+                        {b.label}
+                      </p>
+                      <p className={`text-sm font-bold tabular-nums ${b.text}`}>{fmtMoney(v)}</p>
+                      <p className="text-[10px] text-slate-400">{pct.toFixed(1)}%</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
-        {/* Data Display Tables */}
-        <div className="overflow-x-auto w-full">
-          {viewMode === "Summary" ? (
-            /* SUMMARY TABLE PRESENTATION */
-            <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold sticky top-0 z-10">
-                <tr>
-                  <th className="p-3">Supplier No.</th>
-                  <th className="p-3">Name</th>
-                  <th className="p-3 text-center">Currency</th>
-                  <th className="p-3 text-right">Total</th>
-                  <th className="p-3 text-right">0 - 30 Days</th>
-                  <th className="p-3 text-right">31 - 60 Days</th>
-                  <th className="p-3 text-right">61 - 90 Days</th>
-                  <th className="p-3 text-right">91 - 120 Days</th>
-                  <th className="p-3 text-right">Over 120 Days</th>
+          <GroupCard
+            icon="tabler:building-store"
+            title="Balances by supplier"
+            subtitle={`As at ${asOfText} · ${summaryData.length} ${summaryData.length === 1 ? "line" : "lines"}${companyName ? ` · ${companyName}` : ""}`}
+          >
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className={rkHeadRow}>
+                  <th className={`${rkTh} pl-5`}>Supplier No.</th>
+                  <th className={rkTh}>Name</th>
+                  <th className={`${rkTh} text-center`}>Cur.</th>
+                  <th className={`${rkTh} w-[120px]`}>Profile</th>
+                  <th className={`${rkTh} ${rkHeadStrong} text-right`}>Total</th>
+                  {BUCKETS.map((b, i) => (
+                    <th key={b.key} className={`${rkTh} text-right ${i === BUCKETS.length - 1 ? "pr-5" : ""}`}>
+                      {b.label}
+                    </th>
+                  ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-[11px] text-slate-700 font-mono">
-                {loading ? (
-                  <tr>
-                    <td
-                      colSpan={9}
-                      className="p-12 text-center font-sans text-xs text-slate-400 italic"
-                    >
-                      Calculating aged buckets...
+              <tbody className={rkBody}>
+                {summaryData.map((row) => (
+                  <tr key={`${row.vendor_id}-${row.currency_code}`} className={rkRow}>
+                    <td className="whitespace-nowrap px-3 py-2 pl-5 font-mono font-semibold text-emerald-800 dark:text-emerald-400">
+                      {row.vendor_no}
                     </td>
-                  </tr>
-                ) : summaryData.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={9}
-                      className="p-12 text-center font-sans text-xs text-slate-400 italic"
-                    >
-                      No supplier ageing balances found as at{" "}
-                      {formatDate(asOfDate)}.
+                    <td className="min-w-[170px] px-3 py-2 text-slate-900 dark:text-slate-100">{row.vendor_name}</td>
+                    <td className="px-3 py-2 text-center">
+                      <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        {row.currency_code}
+                      </span>
                     </td>
-                  </tr>
-                ) : (
-                  <>
-                    {summaryData.map((row) => (
-                      <tr
-                        key={row.vendor_id}
-                        className="hover:bg-slate-50 transition-colors"
+                    <td className="px-3 py-2">
+                      <AgeBar values={BUCKETS.map((b) => Number(row[b.fcy] || 0))} />
+                    </td>
+                    <td className="bg-emerald-100/40 px-3 py-2 text-right font-bold tabular-nums text-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-400">
+                      {fmtMoney(row.total_fcy, { dash: true })}
+                    </td>
+                    {BUCKETS.map((b, i) => (
+                      <td
+                        key={b.key}
+                        className={`px-3 py-2 text-right tabular-nums ${Number(row[b.fcy]) ? b.text : "text-slate-400"} ${
+                          i === BUCKETS.length - 1 ? "pr-5" : ""
+                        }`}
                       >
-                        <td className="p-3 whitespace-nowrap font-sans font-semibold text-emerald-800">
-                          {row.vendor_no}
-                        </td>
-                        <td className="p-3 font-sans font-medium text-slate-900">
-                          {row.vendor_name}
-                        </td>
-                        <td className="p-3 text-center font-bold text-slate-600">
-                          {row.currency_code}
-                        </td>
-                        <td className="p-3 text-right font-bold tabular-nums text-slate-900">
-                          {formatCurrency(row.total_fcy)}
-                        </td>
-                        <td className="p-3 text-right tabular-nums">
-                          {formatCurrency(row.fcy_b0_30)}
-                        </td>
-                        <td className="p-3 text-right tabular-nums">
-                          {formatCurrency(row.fcy_b31_60)}
-                        </td>
-                        <td className="p-3 text-right tabular-nums">
-                          {formatCurrency(row.fcy_b61_90)}
-                        </td>
-                        <td className="p-3 text-right tabular-nums">
-                          {formatCurrency(row.fcy_b91_120)}
-                        </td>
-                        <td className="p-3 text-right tabular-nums">
-                          {formatCurrency(row.fcy_b_over_120)}
-                        </td>
-                      </tr>
+                        {fmtMoney(row[b.fcy] as number, { dash: true })}
+                      </td>
                     ))}
-
-                    {/* Summary Footer Section with Multi-Currencies */}
-                    {summaryTotals && summaryTotals.lcy && (
-                      <>
-                        <tr className="bg-slate-100/80 font-bold border-t-2 border-slate-300">
-                          <td colSpan={2} className="p-3"></td>
-                          <td className="p-3 text-center font-sans">
-                            Total (LCY)
-                          </td>
-                          <td className="p-3 text-right tabular-nums">
-                            {formatCurrency(summaryTotals.lcy.total)}
-                          </td>
-                          <td className="p-3 text-right tabular-nums">
-                            {formatCurrency(summaryTotals.lcy.b0_30)}
-                          </td>
-                          <td className="p-3 text-right tabular-nums">
-                            {formatCurrency(summaryTotals.lcy.b31_60)}
-                          </td>
-                          <td className="p-3 text-right tabular-nums">
-                            {formatCurrency(summaryTotals.lcy.b61_90)}
-                          </td>
-                          <td className="p-3 text-right tabular-nums">
-                            {formatCurrency(summaryTotals.lcy.b91_120)}
-                          </td>
-                          <td className="p-3 text-right tabular-nums">
-                            {formatCurrency(summaryTotals.lcy.b_over_120)}
-                          </td>
-                        </tr>
-
-                        {summaryTotals.currencies.map((curr) => (
-                          <tr
-                            key={curr.currency_code}
-                            className="bg-slate-50 font-bold border-t border-slate-200"
-                          >
-                            <td colSpan={2} className="p-3"></td>
-                            <td className="p-3 text-center font-sans">
-                              Total ({curr.currency_code})
-                            </td>
-                            <td className="p-3 text-right tabular-nums">
-                              {formatCurrency(curr.total)}
-                            </td>
-                            <td className="p-3 text-right tabular-nums">
-                              {formatCurrency(curr.b0_30 ?? 0)}
-                            </td>
-                            <td className="p-3 text-right tabular-nums">
-                              {formatCurrency(curr.b31_60 ?? 0)}
-                            </td>
-                            <td className="p-3 text-right tabular-nums">
-                              {formatCurrency(curr.b61_90 ?? 0)}
-                            </td>
-                            <td className="p-3 text-right tabular-nums">
-                              {formatCurrency(curr.b91_120 ?? 0)}
-                            </td>
-                            <td className="p-3 text-right tabular-nums">
-                              {formatCurrency(curr.b_over_120 ?? 0)}
-                            </td>
-                          </tr>
-                        ))}
-                      </>
-                    )}
-                  </>
-                )}
+                  </tr>
+                ))}
               </tbody>
-            </table>
-          ) : (
-            /* DETAILED TABLE PRESENTATION */
-            <div className="p-4 space-y-6">
-              {loading ? (
-                <div className="p-12 text-center font-sans text-xs text-slate-400 italic">
-                  Compiling detailed unapplied transactions...
-                </div>
-              ) : detailedData.length === 0 ? (
-                <div className="p-12 text-center font-sans text-xs text-slate-400 italic">
-                  No detailed ageing entries found.
-                </div>
-              ) : (
-                <>
-                  {detailedData.map((group) => (
-                    <div key={group.vendor_id} className="space-y-2">
-                      <h3 className="text-xs font-bold text-slate-800 font-sans">
-                        {group.vendor_name} ({group.vendor_no})
-                      </h3>
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold">
-                          <tr>
-                            <th className="p-2.5">Posting Date</th>
-                            <th className="p-2.5">Document Type</th>
-                            <th className="p-2.5">Document No</th>
-                            <th className="p-2.5 text-center">Currency</th>
-                            <th className="p-2.5 text-right">
-                              Outstanding Amount
-                            </th>
-                            <th className="p-2.5 text-right">
-                              Outstanding Amount (LCY)
-                            </th>
-                            <th className="p-2.5">Due Date</th>
-                            <th className="p-2.5 text-right">Balance</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 text-[11px] font-mono text-slate-700">
-                          {group.entries.map((entry) => (
-                            <tr key={entry.id} className="hover:bg-slate-50">
-                              <td className="p-2.5">
-                                {formatDate(entry.posting_date)}
-                              </td>
-                              <td className="p-2.5 font-sans">
-                                {entry.document_type.replace(/_/g, " ")
-                                .toLowerCase()
-                                .replace(/\b\w/g, (s) => s.toUpperCase())}
-                              </td>
-                              <td className="p-2.5 font-semibold text-emerald-800">
-                                {entry.document_no || "—"}
-                              </td>
-                              <td className="p-2.5 text-center font-bold text-slate-600">
-                                {entry.currency_code}
-                              </td>
-                              <td className="p-2.5 text-right tabular-nums">
-                                {formatCurrency(entry.outstanding_fcy)}
-                              </td>
-                              <td className="p-2.5 text-right tabular-nums">
-                                {formatCurrency(entry.outstanding_lcy)}
-                              </td>
-                              <td className="p-2.5">
-                                {formatDate(entry.due_date) || "—"}
-                              </td>
-                              <td className="p-2.5 text-right font-bold tabular-nums">
-                                {formatCurrency(entry.running_balance_fcy)}
-                              </td>
-                            </tr>
-                          ))}
-                          <tr className="bg-slate-50 font-bold border-t border-slate-300">
-                            <td
-                              colSpan={4}
-                              className="p-2.5 text-right font-sans"
-                            >
-                              Total
-                            </td>
-                            <td className="p-2.5 text-right tabular-nums">
-                              {formatCurrency(group.total_fcy)}
-                            </td>
-                            <td className="p-2.5 text-right tabular-nums">
-                              {formatCurrency(group.total_lcy)}
-                            </td>
-                            <td colSpan={2}></td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  ))}
-                  {/* Detailed Multi-Currency Summary Footer Section */}
-                  {summaryTotals && (
-                    <div className="pt-4 border-t border-slate-200 text-xs font-bold font-mono w-full max-w-sm space-y-1.5 justify-end">
-                      {summaryTotals.total_lcy !== undefined && (
-                        <div className="flex justify-between items-center px-2 py-1 bg-slate-100 rounded">
-                          <span className="font-sans text-slate-800">
-                            Total (LCY)
-                          </span>
-                          <span>{formatCurrency(summaryTotals.total_lcy)}</span>
-                        </div>
-                      )}
-                      {summaryTotals.currencies.map((curr) => (
-                        <div
-                          key={curr.currency_code}
-                          className="flex justify-between items-center px-2 py-1 bg-slate-50 rounded"
-                        >
-                          <span className="font-sans text-slate-800">
-                            Total ({curr.currency_code})
-                          </span>
-                          <span>{formatCurrency(curr.total)}</span>
-                        </div>
+              {summaryTotals && (summaryTotals.lcy || summaryTotals.currencies.length > 0) && (
+                <tfoot>
+                  {summaryTotals.lcy && (
+                    <tr className={rkFootRow}>
+                      <td colSpan={4} className="px-3 py-2.5 pl-5 text-right">
+                        Total (LCY)
+                      </td>
+                      <td className="bg-emerald-700 px-3 py-2.5 text-right tabular-nums text-white">
+                        {fmtMoney(summaryTotals.lcy.total)}
+                      </td>
+                      {BUCKETS.map((b, i) => (
+                        <td key={b.key} className={`px-3 py-2.5 text-right tabular-nums ${i === BUCKETS.length - 1 ? "pr-5" : ""}`}>
+                          {fmtMoney(summaryTotals.lcy?.[b.key], { dash: true })}
+                        </td>
                       ))}
-                    </div>
+                    </tr>
                   )}
-                </>
+                  {summaryTotals.currencies.map((curr) => (
+                    <tr
+                      key={curr.currency_code}
+                      className="border-t border-emerald-100 bg-emerald-50/50 text-xs font-semibold text-slate-700 dark:border-emerald-900/40 dark:bg-emerald-950/20 dark:text-slate-300"
+                    >
+                      <td colSpan={4} className="px-3 py-2 pl-5 text-right">
+                        Total ({curr.currency_code})
+                      </td>
+                      <td className="px-3 py-2 text-right font-bold tabular-nums">{fmtMoney(curr.total)}</td>
+                      {BUCKETS.map((b, i) => (
+                        <td key={b.key} className={`px-3 py-2 text-right tabular-nums ${i === BUCKETS.length - 1 ? "pr-5" : ""}`}>
+                          {fmtMoney(curr[b.key] ?? 0, { dash: true })}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tfoot>
               )}
-            </div>
-          )}
-        </div>
-      </div>
+            </table>
+          </GroupCard>
 
-      <SupplierLookupModal
-        open={supplierModalOpen}
-        onClose={() => setSupplierModalOpen(false)}
-        multiple={true}
-        // onSelect={() => {}}
-        onSelect={(supplier) => setSelectedSuppliers([supplier])}
-        onSelectMultiple={(suppliers) => {
-          setSelectedSuppliers(suppliers);
-          setSelectedSupplierIds(suppliers.map((s) => s.id));
-        }}
-      />
+          <GrandTotalPanel
+            title={`Total outstanding as at ${asOfText}`}
+            items={[
+              ...(summaryTotals?.lcy ? [{ label: "All suppliers (LCY)", value: fmtMoney(summaryTotals.lcy.total) }] : []),
+              ...(summaryTotals?.currencies ?? []).map((c) => ({
+                label: `In ${c.currency_code}`,
+                value: fmtMoney(c.total),
+                tone: "text-emerald-100",
+              })),
+            ]}
+          />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {detailedData.map((group) => {
+            const key = `${group.vendor_id}-${group.currency_code}`;
+            const isCollapsed = Boolean(collapsed[key]);
+            return (
+              <GroupCard
+                key={key}
+                icon="tabler:building-store"
+                title={
+                  <>
+                    <span className="font-mono text-emerald-800 dark:text-emerald-400">{group.vendor_no}</span>
+                    <span className="mx-1.5 text-slate-300">·</span>
+                    {group.vendor_name}
+                  </>
+                }
+                subtitle={`As at ${asOfText} · ${group.entries.length} open ${group.entries.length === 1 ? "document" : "documents"}`}
+                chips={[
+                  { text: group.currency_code, tone: "teal" },
+                  { text: `LCY ${fmtMoney(group.total_lcy)}`, tone: "amber" },
+                  { text: `Balance ${fmtMoney(group.total_fcy)}`, tone: "solid" },
+                ]}
+                collapsed={isCollapsed}
+                onToggle={() => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }))}
+              >
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className={rkHeadRow}>
+                      <th className={`${rkTh} pl-5`}>Posting Date</th>
+                      <th className={rkTh}>Document Type</th>
+                      <th className={rkTh}>Document No.</th>
+                      <th className={rkTh}>Due Date</th>
+                      <th className={`${rkTh} text-center`}>Cur.</th>
+                      <th className={`${rkTh} text-right`}>Outstanding</th>
+                      <th className={`${rkTh} ${rkHeadStrong} text-right`}>Outstanding (LCY)</th>
+                      <th className={`${rkTh} pr-5 text-right`}>Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className={rkBody}>
+                    {group.entries.map((e) => {
+                      const daysOver =
+                        e.due_date && generated
+                          ? Math.floor((generated.asOf.getTime() - new Date(e.due_date).getTime()) / 86_400_000)
+                          : 0;
+                      return (
+                        <tr key={e.id} className={rkRow}>
+                          <td className="whitespace-nowrap px-3 py-2 pl-5">{fmtDate(e.posting_date)}</td>
+                          <td className="whitespace-nowrap px-3 py-2">
+                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              {docLabel(e.document_type)}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 font-mono font-semibold text-emerald-800 dark:text-emerald-400">
+                            {e.document_no || "—"}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2">
+                            {fmtDate(e.due_date)}
+                            {daysOver > 0 && (
+                              <span
+                                className={`ml-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                  daysOver > 90
+                                    ? "bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+                                    : "bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                                }`}
+                              >
+                                {daysOver}d over
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-center">
+                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              {e.currency_code}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(e.outstanding_fcy)}</td>
+                          <td className="bg-emerald-100/40 px-3 py-2 text-right font-bold tabular-nums text-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-400">
+                            {fmtMoney(e.outstanding_lcy)}
+                          </td>
+                          <td className="px-3 py-2 pr-5 text-right font-semibold tabular-nums">{fmtMoney(e.running_balance_fcy)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr className={rkFootRow}>
+                      <td colSpan={5} className="px-3 py-2.5 pl-5 text-right">
+                        Supplier Total
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{fmtMoney(group.total_fcy)}</td>
+                      <td className="bg-emerald-700 px-3 py-2.5 text-right tabular-nums text-white">{fmtMoney(group.total_lcy)}</td>
+                      <td className="px-3 py-2.5 pr-5" />
+                    </tr>
+                  </tfoot>
+                </table>
+              </GroupCard>
+            );
+          })}
+
+          <GrandTotalPanel
+            title={`Total outstanding as at ${asOfText}`}
+            items={[
+              { label: "All suppliers (LCY)", value: fmtMoney(totalLcy) },
+              { label: "Overdue (LCY)", value: fmtMoney(detailStats.overdue), tone: "text-amber-200" },
+              ...(summaryTotals?.currencies ?? []).map((c) => ({
+                label: `In ${c.currency_code}`,
+                value: fmtMoney(c.total),
+                tone: "text-emerald-100",
+              })),
+            ]}
+          />
+        </div>
+      )}
+
+      {supplierModalOpen && (
+        <SupplierLookupModal
+          open={supplierModalOpen}
+          multiple={true}
+          onClose={() => setSupplierModalOpen(false)}
+          onSelectMultiple={(suppliers: SupplierLookupItem[]) => setSelectedSuppliers(suppliers)}
+        />
+      )}
     </div>
   );
 }

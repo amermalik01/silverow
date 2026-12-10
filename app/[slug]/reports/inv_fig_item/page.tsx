@@ -375,7 +375,7 @@ export default function SalesFiguresByItemReport() {
               <Icon icon="tabler:chart-bar" className="h-8 w-8 text-white" />
             </span>
             <div>
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Sales Figures By Item(s)</h1>
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl text-emerald-100">Sales Figures By Item(s)</h1>
               <p className="mt-0.5 text-sm text-emerald-100">
                 Quantities and sales value per item over a period.
               </p>
