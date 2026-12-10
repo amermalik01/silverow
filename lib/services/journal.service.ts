@@ -135,7 +135,7 @@ export class JournalService {
   static async get(companyId: string, id: string) {
     const journalResult = await pool.query(
       `
-    SELECT *
+    SELECT *, to_char(entry_date, 'YYYY-MM-DD') AS entry_date
     FROM journal_entries
     WHERE id = $1 AND company_id = $2
     `,
@@ -148,6 +148,7 @@ export class JournalService {
       `
       SELECT 
         l.*,
+        to_char(l.posting_date, 'YYYY-MM-DD') AS posting_date,
         l.party_type::text AS raw_party_type,
         a.code AS account_code,
         a.name AS account_name, 
@@ -924,7 +925,7 @@ export class JournalService {
       // 1. Fetch draft header & lock row
       const journalResult = await client.query(
         `
-        SELECT id, entry_no, entry_date, source, reference, description, is_posted
+        SELECT id, entry_no, to_char(entry_date, 'YYYY-MM-DD') AS entry_date, source, reference, description, is_posted
         FROM journal_entries
         WHERE id = $1 AND company_id = $2
         FOR UPDATE
@@ -944,26 +945,18 @@ export class JournalService {
         );
       }
 
-      // 🛡️ VALIDATION 1: Enforce Posting Date Restrictions (Accounting Period Gatekeeper)
-      const formattedDate =
-        journal.entry_date instanceof Date
-          ? journal.entry_date.toISOString().split("T")[0]
-          : String(journal.entry_date);
-
-      const gateCheck = await validateLedgerPostingDate(
-        companyId,
-        formattedDate,
-      );
-      if (!gateCheck.allowed) {
-        throw new Error(gateCheck.reason);
-      }
+      // Header date: only a fallback. Each line carries the posting date the user chose,
+      // and that is the date its ledger entries are posted with.
+      // (Dates are read as text so no time zone shift can move them by a day.)
+      const headerDate = String(journal.entry_date);
 
       // 2. Fetch draft lines
       const linesResult = await client.query(
         `
-        SELECT id AS journal_line_id, account_id, party_type, party_id, document_type, document_no, description, debit, credit, currency_id, exchange_rate, reference_id
+        SELECT id AS journal_line_id, to_char(posting_date, 'YYYY-MM-DD') AS posting_date, account_id, party_type, party_id, document_type, document_no, description, debit, credit, currency_id, exchange_rate, reference_id
         FROM journal_entry_lines
         WHERE journal_id = $1 AND company_id = $2
+        ORDER BY line_no
         `,
         [id, companyId],
       );
@@ -972,9 +965,25 @@ export class JournalService {
         throw new Error("Cannot post a journal entry with zero lines.");
       }
 
+      for (const line of linesResult.rows) {
+        line.posting_date = line.posting_date || headerDate;
+      }
+
+      // 🛡️ VALIDATION 1: Enforce Posting Date Restrictions (Accounting Period Gatekeeper) for every line date
+      const postingDates = [
+        ...new Set<string>(linesResult.rows.map((l) => l.posting_date as string)),
+      ].sort();
+      for (const date of postingDates) {
+        const gateCheck = await validateLedgerPostingDate(companyId, date);
+        if (!gateCheck.allowed) {
+          throw new Error(gateCheck.reason);
+        }
+      }
+
       // 3. Expand single UI lines into balanced pairs
       const expandedLegs: Array<{
         journal_line_id: string;
+        posting_date: string;
         account_id: string;
         party_type: string | null;
         party_id: string | null;
@@ -1084,6 +1093,7 @@ export class JournalService {
         // Add Primary Leg
         expandedLegs.push({
           journal_line_id: line.journal_line_id,
+          posting_date: line.posting_date,
           account_id: mainAccountId,
           party_type: line.party_type || null,
           party_id: line.party_id || null,
@@ -1105,6 +1115,7 @@ export class JournalService {
 
           expandedLegs.push({
             journal_line_id: line.journal_line_id,
+            posting_date: line.posting_date,
             account_id: line.reference_id,
             party_type: null,
             party_id: null,
@@ -1198,7 +1209,7 @@ export class JournalService {
             vatSettlementId,
             journal.id,
             journal.entry_no,
-            formattedDate,
+            leg.posting_date,
             journal.source,
             journal.reference || null,
             leg.description,
@@ -1310,7 +1321,7 @@ export class JournalService {
               docType,
               journal.id,
               leg.document_no || journal.entry_no,
-              formattedDate,
+              leg.posting_date,
               leg.description,
               leg.currency_id,
               leg.exchange_rate,
@@ -1458,11 +1469,13 @@ export class JournalService {
         UPDATE journal_entries
         SET
           is_posted = true,
+          entry_date = $3::date,
           posted_at = now(),
           updated_at = now()
         WHERE id = $1 AND company_id = $2
         `,
-        [id, companyId],
+        // The journal's own date follows its (first) posting date, so listings show the same date as the ledgers.
+        [id, companyId, postingDates[0]],
       );
 
       await client.query("COMMIT");
