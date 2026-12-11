@@ -2,32 +2,44 @@
 
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import {
-  Search,
-  RotateCcw,
-  FileText,
-  Download,
-  FileSpreadsheet,
-  FileCode,
-} from "lucide-react";
-import { Icon } from "@iconify/react";
+import { format, startOfDay, startOfMonth } from "date-fns";
+import * as XLSX from "xlsx";
 
 import CustomerLookupModal, {
   CustomerLookupItem,
 } from "@/app/components/shared/modals/CustomerLookupModal";
-
 import { DatePicker } from "@/components/ui/date-picker";
-import { format, startOfDay } from "date-fns";
-import { Button } from "@/components/ui/button";
-import * as XLSX from "xlsx";
-import {
-  ReportHero,
-  ReportFilterTitle,
-  reportFilterCardClass,
-} from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
+import {
+  ErrorBanner,
+  Field,
+  FilterCard,
+  GrandTotalPanel,
+  GroupCard,
+  KpiTiles,
+  LookupField,
+  ReportEmpty,
+  ReportHeroBar,
+  ReportLoading,
+  Segmented,
+  docLabel,
+  fmtDate,
+  fmtMoney,
+  rkBody,
+  rkFootRow,
+  rkHeadRow,
+  rkHeadStrong,
+  rkInput,
+  rkRow,
+  rkTh,
+  useCompanyName,
+} from "@/app/components/reports/ReportKit";
+
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
 
 type ReportLineItem = {
   id: string;
@@ -49,184 +61,171 @@ type ReportLineItem = {
   on_hold_reason: string;
 };
 
+type DateBasis = "By Posting Date" | "By Due Date" | "By Created Date";
+type StatusFilter = "all" | "open" | "closed";
+type Generated = { from: Date; to: Date; basis: DateBasis; documentType: string };
+
+const LCY = "GBP";
+
+const isOpenRow = (row: ReportLineItem) => row.document_type !== "FX_VARIANCE" && row.is_open;
+
+function StatusBadge({ row }: { row: ReportLineItem }) {
+  if (row.on_hold) {
+    return (
+      <span
+        title={row.on_hold_reason || "On hold"}
+        className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+      >
+        On hold
+      </span>
+    );
+  }
+  return isOpenRow(row) ? (
+    <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+      Open
+    </span>
+  ) : (
+    <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+      Closed
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
+
 export default function CustomerActivityReport() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
+  const companyName = useCompanyName();
+
   const [loading, setLoading] = useState(false);
-  const [reportData, setReportData] = useState<ReportLineItem[]>([]);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [fromDate, setFromDate] = useState<Date | undefined>();
-  const [toDate, setToDate] = useState<Date | undefined>(
-    startOfDay(new Date()),
-  );
-  const [reportType, setReportType] = useState("By Posting Date");
+  // Filters
+  const [fromDate, setFromDate] = useState<Date | undefined>(startOfMonth(new Date()));
+  const [toDate, setToDate] = useState<Date | undefined>(startOfDay(new Date()));
+  const [reportType, setReportType] = useState<DateBasis>("By Posting Date");
   const [documentType, setDocumentType] = useState("All");
-
-  const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([]);
-  const [, setSelectedCustomers] = useState<CustomerLookupItem[]>([]);
-
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [selectedCustomers, setSelectedCustomers] = useState<CustomerLookupItem[]>([]);
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
+  const [showMore, setShowMore] = useState(true);
+
+  // Results
+  const [reportData, setReportData] = useState<ReportLineItem[]>([]);
+  const [generated, setGenerated] = useState<Generated | null>(null);
+  const [status, setStatus] = useState<StatusFilter>("all");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const handleGenerateReport = async () => {
     if (!fromDate || !toDate) {
-      setValidationError(
-        "Both 'From Date' and 'To Date' are mandatory parameters.",
-      );
+      setValidationError("Please choose both the From and To dates.");
+      return;
+    }
+    if (fromDate > toDate) {
+      setValidationError("The From date must be on or before the To date.");
       return;
     }
     setValidationError(null);
+    setLoadError(null);
 
     try {
       setLoading(true);
-      const queryParams = new URLSearchParams();
+      const query = new URLSearchParams();
+      query.append("fromDate", format(fromDate, "yyyy-MM-dd"));
+      query.append("toDate", format(toDate, "yyyy-MM-dd"));
+      query.append("reportType", reportType);
+      query.append("documentType", documentType);
+      if (selectedCustomers.length) query.append("customerIds", selectedCustomers.map((s) => s.id).join(","));
 
-      queryParams.append("fromDate", format(fromDate, "yyyy-MM-dd"));
-      queryParams.append("toDate", format(toDate, "yyyy-MM-dd"));
-      queryParams.append("reportType", reportType);
-      queryParams.append("documentType", documentType);
+      const res = await fetch(`/api/reports/customer-activity?${query.toString()}`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Failed to generate the customer activity report.");
 
-      if (selectedCustomerIds.length > 0) {
-        queryParams.append("customerIds", selectedCustomerIds.join(","));
-      }
-
-      const res = await fetch(
-        `/api/reports/customer-activity?${queryParams.toString()}`,
-      );
-      if (!res.ok) throw new Error("Failed generating activity report");
-
-      const json = await res.json();
       setReportData(json.data || []);
+      setGenerated({ from: fromDate, to: toDate, basis: reportType, documentType });
+      setCollapsed({});
+      setStatus("all");
     } catch (err) {
       console.error(err);
+      setLoadError(err instanceof Error ? err.message : "Failed to generate the report.");
     } finally {
       setLoading(false);
     }
   };
 
   const handleClearFilters = () => {
-    setFromDate(undefined);
+    setFromDate(startOfMonth(new Date()));
     setToDate(startOfDay(new Date()));
     setReportType("By Posting Date");
     setDocumentType("All");
-    setSelectedCustomerIds([]);
     setSelectedCustomers([]);
     setReportData([]);
+    setGenerated(null);
+    setStatus("all");
     setValidationError(null);
+    setLoadError(null);
   };
 
-  const formatCurrency = (val: number | string) => {
-    const num = Number(val || 0);
-    return num.toLocaleString("en-GB", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+  /* Status filter (applied to the generated rows) */
+  const rows = useMemo(
+    () =>
+      reportData.filter((r) => (status === "open" ? isOpenRow(r) : status === "closed" ? !isOpenRow(r) : true)),
+    [reportData, status],
+  );
+
+  /* Grouped by customer */
+  const groups = useMemo(() => {
+    const map = new Map<string, { key: string; vendor_no: string; vendor_name: string; rows: ReportLineItem[] }>();
+    rows.forEach((r) => {
+      const key = r.vendor_no || r.vendor_name;
+      const g = map.get(key) ?? { key, vendor_no: r.vendor_no, vendor_name: r.vendor_name, rows: [] };
+      g.rows.push(r);
+      map.set(key, g);
     });
-  };
+    return [...map.values()];
+  }, [rows]);
 
-  // const formatFCY = (val: number, currCode?: string) => {
-  //   const code =
-  //     currCode && currCode.trim().length === 3
-  //       ? currCode.trim().toUpperCase()
-  //       : "GBP";
-  //   return new Intl.NumberFormat("en-US", {
-  //     style: "currency",
-  //     currency: code,
-  //     currencyDisplay: "narrowSymbol",
-  //     minimumFractionDigits: 2,
-  //   }).format(val || 0);
-  // };
+  const totals = useMemo(
+    () =>
+      rows.reduce(
+        (acc, r) => ({
+          amount: acc.amount + Number(r.amount_lcy || 0),
+          remaining: acc.remaining + Number(r.remaining_amount_lcy || 0),
+          open: acc.open + (isOpenRow(r) ? 1 : 0),
+          onHold: acc.onHold + (r.on_hold ? 1 : 0),
+        }),
+        { amount: 0, remaining: 0, open: 0, onHold: 0 },
+      ),
+    [rows],
+  );
 
-  const formatDate = (date: Date | string | null | undefined) => {
-    if (!date) return "";
-    try {
-      return format(new Date(date), "dd/MM/yyyy");
-    } catch {
-      return "";
-    }
-  };
+  const hasData = reportData.length > 0;
+  const periodText = generated ? `${fmtDate(generated.from)} – ${fmtDate(generated.to)}` : "";
+  const basisText = generated?.basis.replace("By ", "").toLowerCase() ?? "";
 
-  const exportToCSV = () => {
-    if (reportData.length === 0) return;
-
-    const headers = [
-      "Posting Date",
-      "Doc Type",
-      "Doc No",
-      "Customer No",
-      "Customer Name",
-      // "Description",
-      "Due Date",
-      "CCY",
-      "Amount (FCY)",
-      "Remaining (FCY)",
-      "Amount (LCY)",
-      "Remaining (LCY)",
-      "Status",
-    ];
-
-    const rows = reportData.map((row) => [
-      formatDate(row.posting_date),
-      `"${row.document_type || ""}"`,
-      `"${row.document_no || ""}"`,
-      `"${row.vendor_no || ""}"`,
-      `"${(row.vendor_name || "").replace(/"/g, '""')}"`,
-      // `"${(row.description || "").replace(/"/g, '""')}"`,
-      formatDate(row.due_date),
-      row.currency_code,
-      row.currency_code !== "GBP" ? row.original_amount_fcy : "",
-      row.currency_code !== "GBP" ? row.remaining_amount_fcy : "",
-      row.amount_lcy,
-      row.remaining_amount_lcy,
-      row.is_open ? "Open" : "Closed",
-    ]);
-
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `Customer_Activity_Report_${format(new Date(), "yyyyMMdd")}.csv`,
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setExportMenuOpen(false);
-  };
-
-  const exportToExcel = () => {
-    if (reportData.length === 0) return;
-
-    const formattedData = reportData.map((row) => ({
-      "Posting Date": formatDate(row.posting_date),
-      "Doc Type": row.document_type,
+  const exportRows = () =>
+    rows.map((row) => ({
+      "Posting Date": fmtDate(row.posting_date),
+      "Doc Type": docLabel(row.document_type),
       "Doc No": row.document_no,
       "Customer No": row.vendor_no,
       "Customer Name": row.vendor_name,
-      // Description: row.description,
-      "Due Date": formatDate(row.due_date),
+      "Due Date": fmtDate(row.due_date),
       CCY: row.currency_code,
-      "Amount (FCY)":
-        row.currency_code !== "GBP" ? row.original_amount_fcy : "-",
-      "Remaining (FCY)":
-        row.currency_code !== "GBP" ? row.remaining_amount_fcy : "-",
+      "Amount (FCY)": row.currency_code !== LCY ? row.original_amount_fcy : "",
+      "Remaining (FCY)": row.currency_code !== LCY ? row.remaining_amount_fcy : "",
       "Amount (LCY)": row.amount_lcy,
       "Remaining (LCY)": row.remaining_amount_lcy,
-      Status: row.is_open ? "Open" : "Closed",
+      Status: row.on_hold ? "On hold" : isOpenRow(row) ? "Open" : "Closed",
     }));
 
-    const worksheet = XLSX.utils.json_to_sheet(formattedData);
+  const exportTo = (bookType: "xlsx" | "csv") => {
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Customer Activity");
-    XLSX.writeFile(
-      workbook,
-      `Customer_Activity_Report_${format(new Date(), "yyyyMMdd")}.xlsx`,
-    );
-    setExportMenuOpen(false);
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(exportRows()), "Customer Activity");
+    XLSX.writeFile(workbook, `Customer_Activity_Report_${format(new Date(), "yyyyMMdd")}.${bookType}`, { bookType });
   };
 
   return (
@@ -238,396 +237,273 @@ export default function CustomerActivityReport() {
         ]}
       />
 
-      <ReportHero
-        title="Customer Activity Report"
-        subtitle="Ledger activity and running balances per customer over a period."
+      <ReportHeroBar
+        slug={slug}
         icon="tabler:activity"
+        title="Customer Activity Report"
+        subtitle="Ledger activity and open amounts per customer over a period."
+        canExport={rows.length > 0}
+        onExcel={() => exportTo("xlsx")}
+        onCsv={() => exportTo("csv")}
       />
 
-      <div className={reportFilterCardClass}>
-        <ReportFilterTitle />
+      <FilterCard
+        showMore={showMore}
+        onToggleMore={() => setShowMore((v) => !v)}
+        validationError={validationError}
+        loading={loading}
+        onClear={handleClearFilters}
+        onGenerate={() => void handleGenerateReport()}
+        more={
+          <Field label="Customer(s)" wide>
+            <LookupField
+              value={selectedCustomers.map((s) => [s.customer_code, s.name].filter(Boolean).join(" - ")).join("; ")}
+              placeholder="All customers"
+              count={selectedCustomers.length}
+              onOpen={() => setCustomerModalOpen(true)}
+              onClear={() => setSelectedCustomers([])}
+            />
+          </Field>
+        }
+      >
+        <Field label="From Date" required>
+          <DatePicker
+            value={fromDate}
+            onChange={(d) => {
+              setFromDate(d);
+              if (d) setValidationError(null);
+            }}
+            className={rkInput}
+          />
+        </Field>
+        <Field label="To Date" required>
+          <DatePicker
+            value={toDate}
+            onChange={(d) => {
+              setToDate(d);
+              if (d) setValidationError(null);
+            }}
+            className={rkInput}
+          />
+        </Field>
+        <Field label="Dates By">
+          <Segmented
+            value={reportType}
+            onChange={setReportType}
+            options={[
+              { value: "By Posting Date", label: "Posting" },
+              { value: "By Due Date", label: "Due" },
+              { value: "By Created Date", label: "Created" },
+            ]}
+          />
+        </Field>
+        <Field label="Documents">
+          <select value={documentType} onChange={(e) => setDocumentType(e.target.value)} className={rkInput}>
+            <option value="All">All documents</option>
+            <option value="Sales Invoices">Sales invoices</option>
+            <option value="Credit Notes">Credit notes</option>
+            <option value="Payments">Payments &amp; refunds</option>
+            <option value="Journals">Journals &amp; FX adjustments</option>
+          </select>
+        </Field>
+      </FilterCard>
 
-        {validationError && (
-          <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-400 px-3 py-1.5 rounded text-xs font-medium">
-            ⚠️ {validationError}
-          </div>
-        )}
+      <ErrorBanner message={loadError} />
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs items-center">
-          <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
-              Date Range <span className="text-red-500">*</span>
-            </label>
-            <div className="flex gap-2">
-              <DatePicker
-                value={fromDate}
-                onChange={(d) => {
-                  setFromDate(d);
-                  if (d && toDate) setValidationError(null);
-                }}
-                maxDate={toDate || new Date()}
-                className={`w-full bg-white text-slate-900 border px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500 ${
-                  !fromDate && validationError
-                    ? "border-red-500 ring-1 ring-red-500"
-                    : "border-emerald-800"
-                }`}
-              />
-              <span className="self-center">to</span>
-              <DatePicker
-                value={toDate}
-                onChange={(d) => {
-                  setToDate(d);
-                  if (fromDate && d) setValidationError(null);
-                }}
-                minDate={fromDate}
-                maxDate={new Date()}
-                className={`w-full bg-white text-slate-900 border px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:ring-2 focus:ring-emerald-500 ${
-                  !toDate && validationError
-                    ? "border-red-500 ring-1 ring-red-500"
-                    : "border-emerald-800"
-                }`}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
-              Document Type
-            </label>
-            <select
-              value={documentType}
-              onChange={(e) => setDocumentType(e.target.value)}
-              className="h-6 rounded border-0 bg-white dark:bg-slate-950 px-2 text-xs text-slate-900 dark:text-slate-100 outline-none ring-1 ring-slate-300 dark:ring-slate-700 transition focus:bg-white focus:text-slate-900 cursor-pointer"
-            >
-              <option value="All">All Documents</option>
-              <option value="Purchase Invoices">Purchase Invoices</option>
-              <option value="Debit Notes">Debit Notes</option>
-              <option value="Journals">Journals & FX Adjustments</option>
-            </select>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
-              Report Type
-            </label>
-            <select
-              value={reportType}
-              onChange={(e) => setReportType(e.target.value)}
-              className="h-6 rounded border-0 bg-white dark:bg-slate-950 px-2 text-xs text-slate-900 dark:text-slate-100 outline-none ring-1 ring-slate-300 dark:ring-slate-700 transition focus:bg-white focus:text-slate-900 cursor-pointer"
-            >
-              <option value="By Posting Date">By Posting Date</option>
-              <option value="By Due Date">By Due Date</option>
-              <option value="By Created Date">By Created Date</option>
-            </select>
-          </div>
-
-          <div className="flex gap-2 justify-end pt-4">
-            <Button
-              onClick={handleGenerateReport}
-              disabled={loading}
-              variant="save"
-            >
-              <Search className="h-3.5 w-3.5" />
-              {loading ? "Generating..." : "Generate Report"}
-            </Button>
-            <Button onClick={handleClearFilters} variant="cancel">
-              <RotateCcw className="h-3.5 w-3.5" /> Clear Filter
-            </Button>
-          </div>
+      {hasData && generated && (
+        <div className="hidden print:block">
+          <h1 className="text-xl font-bold">Customer Activity Report</h1>
+          <p className="text-sm">
+            {companyName} · {periodText} (by {basisText})
+          </p>
         </div>
+      )}
 
-        <hr className="border-emerald-100" />
+      {hasData && (
+        <KpiTiles
+          items={[
+            {
+              label: "Entries / Customers",
+              value: `${rows.length.toLocaleString("en-GB")} / ${groups.length.toLocaleString("en-GB")}`,
+              icon: "tabler:list-details",
+              tone: "emerald",
+            },
+            { label: "Amount (LCY)", value: fmtMoney(totals.amount), icon: "tabler:coins", tone: "lime" },
+            { label: "Remaining (LCY)", value: fmtMoney(totals.remaining), icon: "tabler:hourglass", tone: "amber" },
+            {
+              label: totals.onHold ? "Open / On hold" : "Open entries",
+              value: totals.onHold ? `${totals.open} / ${totals.onHold}` : totals.open.toLocaleString("en-GB"),
+              icon: totals.onHold ? "tabler:hand-stop" : "tabler:folder-open",
+              tone: totals.onHold ? "rose" : "teal",
+            },
+          ]}
+        />
+      )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-          <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
-              Select Customer(s)
-            </label>
-            <div
-              className="relative cursor-pointer"
-              onClick={() => setCustomerModalOpen(true)}
-            >
-              <input
-                readOnly
-                placeholder="All Customers Selected"
-                value={
-                  selectedCustomerIds.length
-                    ? `${selectedCustomerIds.length} Customer(s) selected`
-                    : ""
-                }
-                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer select-none border border-slate-300 dark:border-slate-700"
-              />
-              <Icon
-                icon="tabler:external-link"
-                className="absolute right-2.5 top-1.5 w-4 h-4 text-slate-400 pointer-events-none"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-lg shadow border border-slate-200 overflow-hidden flex flex-col">
-        <div className="p-6 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h1 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              <FileText className="text-emerald-700 h-5 w-5" /> Customer
-              Activity Report
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Statement :{" "}
-              <span className="font-semibold">
-                {formatDate(fromDate) || "Required"}
-              </span>{" "}
-              to{" "}
-              <span className="font-semibold">
-                {formatDate(toDate) || "Required"}
-              </span>
+      {loading ? (
+        <ReportLoading text="Generating customer activity..." />
+      ) : !hasData ? (
+        <ReportEmpty
+          title={generated ? "No customer activity for these filters." : "Set your filters and generate the report."}
+          hint={
+            generated
+              ? `Nothing found between ${periodText}. Try another period or fewer filters.`
+              : "Entries are grouped by customer with amount and remaining totals for each one."
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          {/* Status quick filter */}
+          <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <p className="text-xs text-slate-500">
+              {periodText} · by {basisText}
+              {generated && generated.documentType !== "All" ? ` · ${generated.documentType}` : ""}
             </p>
+            <div className="w-64">
+              <Segmented
+                value={status}
+                onChange={setStatus}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "open", label: "Open" },
+                  { value: "closed", label: "Closed" },
+                ]}
+              />
+            </div>
           </div>
 
-          <div className="relative">
-            <Button
-              disabled={reportData.length === 0}
-              onClick={() => setExportMenuOpen(!exportMenuOpen)}
-              className="border border-slate-200 text-slate-700 font-semibold px-3 py-1.5 rounded text-xs bg-white hover:bg-slate-50 flex items-center gap-1.5 transition shadow-sm disabled:opacity-50"
-            >
-              <Download className="h-3.5 w-3.5" /> Export As ▾
-            </Button>
-
-            {exportMenuOpen && reportData.length > 0 && (
-              <div className="absolute right-0 mt-1 w-40 bg-white border border-slate-200 rounded-md shadow-lg z-20 py-1 text-xs">
-                <button
-                  onClick={exportToExcel}
-                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700"
+          {groups.length === 0 ? (
+            <ReportEmpty title="No entries with this status." hint="Pick another status above." />
+          ) : (
+            groups.map((g) => {
+              const isCollapsed = Boolean(collapsed[g.key]);
+              const amount = g.rows.reduce((s, r) => s + Number(r.amount_lcy || 0), 0);
+              const remaining = g.rows.reduce((s, r) => s + Number(r.remaining_amount_lcy || 0), 0);
+              const openCount = g.rows.filter(isOpenRow).length;
+              return (
+                <GroupCard
+                  key={g.key}
+                  icon="tabler:user"
+                  title={
+                    <>
+                      <span className="font-mono text-emerald-800 dark:text-emerald-400">{g.vendor_no}</span>
+                      <span className="mx-1.5 text-slate-300">·</span>
+                      {g.vendor_name}
+                    </>
+                  }
+                  subtitle={`${g.rows.length} ${g.rows.length === 1 ? "entry" : "entries"} · ${openCount} open${
+                    companyName ? ` · ${companyName}` : ""
+                  }`}
+                  chips={[
+                    { text: `Amount ${fmtMoney(amount)}`, tone: "teal" },
+                    { text: `Remaining ${fmtMoney(remaining)}`, tone: remaining !== 0 ? "solid" : "plain" },
+                  ]}
+                  collapsed={isCollapsed}
+                  onToggle={() => setCollapsed((prev) => ({ ...prev, [g.key]: !prev[g.key] }))}
                 >
-                  <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> Excel
-                  (.xlsx)
-                </button>
-                <button
-                  onClick={exportToCSV}
-                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700"
-                >
-                  <FileCode className="h-4 w-4 text-slate-600" /> CSV (.csv)
-                </button>
-              </div>
-            )}
-          </div>
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className={rkHeadRow}>
+                        <th className={`${rkTh} pl-5`}>Posting Date</th>
+                        <th className={rkTh}>Doc Type</th>
+                        <th className={rkTh}>Doc No.</th>
+                        <th className={rkTh}>Due Date</th>
+                        <th className={`${rkTh} text-center`}>Cur.</th>
+                        <th className={`${rkTh} text-right`}>Amount (FCY)</th>
+                        <th className={`${rkTh} text-right`}>Remaining (FCY)</th>
+                        <th className={`${rkTh} text-right`}>Amount (LCY)</th>
+                        <th className={`${rkTh} ${rkHeadStrong} text-right`}>Remaining (LCY)</th>
+                        <th className={`${rkTh} pr-5 text-center`}>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className={rkBody}>
+                      {g.rows.map((row) => {
+                        const fcy = row.currency_code !== LCY;
+                        return (
+                          <tr key={row.id} className={rkRow}>
+                            <td className="whitespace-nowrap px-3 py-2 pl-5">{fmtDate(row.posting_date)}</td>
+                            <td className="whitespace-nowrap px-3 py-2">
+                              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                {docLabel(row.document_type)}
+                              </span>
+                            </td>
+                            <td
+                              className="whitespace-nowrap px-3 py-2 font-mono font-semibold text-emerald-800 dark:text-emerald-400"
+                              title={row.description || undefined}
+                            >
+                              {row.document_no || "—"}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-2">{fmtDate(row.due_date)}</td>
+                            <td className="px-3 py-2 text-center">
+                              <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                {row.currency_code}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums text-slate-500">
+                              {fcy ? fmtMoney(row.original_amount_fcy) : "—"}
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums text-slate-500">
+                              {fcy ? fmtMoney(row.remaining_amount_fcy) : "—"}
+                            </td>
+                            <td
+                              className={`px-3 py-2 text-right tabular-nums ${
+                                Number(row.amount_lcy) < 0 ? "text-rose-600 dark:text-rose-400" : ""
+                              }`}
+                            >
+                              {fmtMoney(row.amount_lcy)}
+                            </td>
+                            <td
+                              className={`bg-emerald-100/40 px-3 py-2 text-right font-bold tabular-nums dark:bg-emerald-950/20 ${
+                                Number(row.remaining_amount_lcy) < 0
+                                  ? "text-rose-600 dark:text-rose-400"
+                                  : "text-emerald-800 dark:text-emerald-400"
+                              }`}
+                            >
+                              {fmtMoney(row.remaining_amount_lcy, { dash: true })}
+                            </td>
+                            <td className="px-3 py-2 pr-5 text-center">
+                              <StatusBadge row={row} />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className={rkFootRow}>
+                        <td colSpan={7} className="px-3 py-2.5 pl-5 text-right">
+                          Customer Total
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{fmtMoney(amount)}</td>
+                        <td className="bg-emerald-700 px-3 py-2.5 text-right tabular-nums text-white">{fmtMoney(remaining)}</td>
+                        <td className="px-3 py-2.5 pr-5" />
+                      </tr>
+                    </tfoot>
+                  </table>
+                </GroupCard>
+              );
+            })
+          )}
+
+          <GrandTotalPanel
+            title={`Grand Total · ${periodText}`}
+            items={[
+              { label: "Entries", value: rows.length.toLocaleString("en-GB") },
+              { label: "Open entries", value: totals.open.toLocaleString("en-GB"), tone: "text-amber-200" },
+              { label: "Amount (LCY)", value: fmtMoney(totals.amount), tone: "text-emerald-100" },
+              { label: "Remaining (LCY)", value: fmtMoney(totals.remaining) },
+            ]}
+          />
         </div>
+      )}
 
-        <div className="overflow-x-auto w-full">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold sticky top-0 z-10">
-              <tr>
-                <th className="p-3">Posting Date</th>
-                <th className="p-3">Doc Type</th>
-                <th className="p-3">Doc No</th>
-                <th className="p-3">Customer No</th>
-                <th className="p-3 min-w-[150px]">Customer Name</th>
-                {/* <th className="p-3">Description</th> */}
-                <th className="p-3">Due Date</th>
-                <th className="p-3 text-center">CCY</th>
-                <th className="p-3 text-right">Amount (FCY)</th>
-                <th className="p-3 text-right">Remaining (FCY)</th>
-                <th className="p-3 text-right">Amount (LCY)</th>
-                <th className="p-3 text-right">Remaining (LCY)</th>
-                <th className="p-3 text-center">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-[11px] text-slate-700 font-mono">
-              {loading ? (
-                <tr>
-                  <td
-                    colSpan={13}
-                    className="p-12 text-center font-sans text-xs text-slate-400 italic"
-                  >
-                    Recalculating ledger activity data rows...
-                  </td>
-                </tr>
-              ) : reportData.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={13}
-                    className="p-12 text-center font-sans text-xs text-slate-400 italic"
-                  >
-                    No customer activity entries found within specified
-                    constraint bounds.
-                  </td>
-                </tr>
-              ) : (
-                reportData.map((row) => (
-                  <tr
-                    key={row.id}
-                    className="hover:bg-slate-50/80 transition-colors"
-                  >
-                    <td className="p-3 whitespace-nowrap">
-                      {formatDate(row.posting_date)}
-                    </td>
-                    <td className="p-3 whitespace-nowrap font-sans font-medium text-slate-800 capitalize">
-                      {row.document_type === "VENDOR_PAYMENT" ? (
-                        <span>Payment</span>
-                      ) : row.document_type === "FX_VARIANCE" ? (
-                        <span>Foreign Exchange</span>
-                      ) : (
-                        <span>
-                          {row.document_type
-                            ? row.document_type
-                                .replace(/_/g, " ")
-                                .toLowerCase()
-                                .replace(/\b\w/g, (s) => s.toUpperCase())
-                            : ""}
-                        </span>
-                      )}
-                      {/* {row.document_type === "FX_VARIANCE" ? (
-                        <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
-                          FX Variance
-                        </span>
-                      ) : (
-                        row.document_type
-                      )} */}
-                    </td>
-                    <td className="p-3 font-semibold text-emerald-800 whitespace-nowrap">
-                      {row.document_no || "—"}
-                    </td>
-                    <td className="p-3 whitespace-nowrap">
-                      {row.vendor_no || "—"}
-                    </td>
-                    <td className="p-3 font-sans font-medium text-slate-900 max-w-[200px] truncate">
-                      {row.vendor_name}
-                    </td>
-                    {/* <td className="p-3 font-sans text-slate-600 max-w-[220px] truncate">
-                      {row.description || "—"}
-                    </td> */}
-                    <td className="p-3 whitespace-nowrap">
-                      {formatDate(row.due_date) || "—"}
-                    </td>
-                    <td className="p-3 text-center font-bold text-slate-600">
-                      {row.currency_code}
-                    </td>
-
-                    {/* FCY Column Displays */}
-                    <td
-                      className={`p-3 text-right font-bold tabular-nums  ${row.original_amount_fcy < 0 ? "text-red-600" : "text-slate-800"}`}
-                    >
-                      {row.currency_code !== "GBP"
-                        ? formatCurrency(row.original_amount_fcy)
-                        : "—"}
-                    </td>
-                    <td
-                      className={`p-3 text-right font-bold tabular-nums  ${row.remaining_amount_fcy < 0 ? "text-red-600" : "text-slate-600"}`}
-                    >
-                      {row.currency_code !== "GBP"
-                        ? formatCurrency(row.remaining_amount_fcy)
-                        : "—"}
-                    </td>
-
-                    {/* LCY Column Displays */}
-                    <td
-                      className={`p-3 text-right font-bold tabular-nums ${row.amount_lcy < 0 ? "text-red-600" : "text-slate-900"}`}
-                    >
-                      {formatCurrency(row.amount_lcy)}
-                    </td>
-                    <td
-                      className={`p-3 text-right font-bold tabular-nums ${row.remaining_amount_lcy < 0 ? "text-red-600" : "text-emerald-800"}`}
-                    >
-                      {formatCurrency(row.remaining_amount_lcy)}
-                    </td>
-
-                    <td className="p-3 text-center whitespace-nowrap">
-                      {/* <span className="inline-block px-2 py-0.5 rounded font-sans font-semibold text-[10px] bg-slate-100 text-slate-600 border border-slate-200">
-                          N/A
-                        </span> */}
-                      {row.document_type === "FX_VARIANCE" ? (
-                        <span className="inline-block px-2.5 py-0.5 rounded font-sans font-semibold text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200">
-                          Closed
-                        </span>
-                      ) : row.is_open ? (
-                        <span className="inline-block px-2.5 py-0.5 rounded font-sans font-semibold text-[10px] bg-amber-50 text-amber-800 border border-amber-200">
-                          Open
-                        </span>
-                      ) : (
-                        <span className="inline-block px-2.5 py-0.5 rounded font-sans font-semibold text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200">
-                          Closed
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {reportData.length > 0 && (
-          <div className="bg-slate-50 p-4 border-t border-slate-200 flex flex-col sm:flex-row gap-4 justify-between items-end sm:items-center font-sans text-xs font-semibold text-slate-600">
-            <div>
-              Total Ledger Activity Records:{" "}
-              <span className="text-slate-900 font-bold">
-                {reportData.length} entries
-              </span>
-            </div>
-            <div className="flex flex-col sm:flex-row gap-4 sm:gap-8 bg-white border border-slate-200 px-4 py-2.5 rounded shadow-sm text-right">
-              <div>
-                Total Amount (LCY):{" "}
-                <span className="text-slate-900 font-bold font-mono ml-1">
-                  {formatCurrency(
-                    reportData.reduce(
-                      (acc, curr) => acc + Number(curr.amount_lcy),
-                      0,
-                    ),
-                  )}
-                </span>
-              </div>
-              <div className="border-t sm:border-t-0 sm:border-l border-slate-200 pt-2 sm:pt-0 sm:pl-8">
-                Total Remaining (LCY):{" "}
-                <span className="text-emerald-800 font-bold font-mono ml-1">
-                  {formatCurrency(
-                    reportData.reduce(
-                      (acc, curr) => acc + Number(curr.remaining_amount_lcy),
-                      0,
-                    ),
-                  )}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-4 sm:gap-8 bg-white border border-slate-200 px-4 py-2.5 rounded shadow-sm text-right">
-              <div>
-                Total Amount (FCY):{" "}
-                <span className="text-slate-900 font-bold font-mono ml-1">
-                  {formatCurrency(
-                    reportData.reduce(
-                      (acc, curr) => acc + Number(curr.original_amount_fcy),
-                      0,
-                    ),
-                  )}
-                </span>
-              </div>
-              <div className="border-t sm:border-t-0 sm:border-l border-slate-200 pt-2 sm:pt-0 sm:pl-8">
-                Total Remaining (FCY):{" "}
-                <span className="text-emerald-800 font-bold font-mono ml-1">
-                  {formatCurrency(
-                    reportData.reduce(
-                      (acc, curr) => acc + Number(curr.remaining_amount_fcy),
-                      0,
-                    ),
-                  )}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <CustomerLookupModal
-        open={customerModalOpen}
-        onClose={() => setCustomerModalOpen(false)}
-        multiple={true}
-        onSelect={(customer) => setSelectedCustomers([customer])}
-        onSelectMultiple={(customers) => {
-          setSelectedCustomers(customers);
-          setSelectedCustomerIds(customers.map((s) => s.id));
-        }}
-      />
+      {customerModalOpen && (
+        <CustomerLookupModal
+          open={customerModalOpen}
+          multiple={true}
+          onClose={() => setCustomerModalOpen(false)}
+          onSelectMultiple={(customers: CustomerLookupItem[]) => setSelectedCustomers(customers)}
+        />
+      )}
     </div>
   );
 }

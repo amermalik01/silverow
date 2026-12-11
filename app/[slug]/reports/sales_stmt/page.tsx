@@ -2,32 +2,44 @@
 
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-
+import { format, startOfDay } from "date-fns";
+import * as XLSX from "xlsx";
 import { Icon } from "@iconify/react";
-import {
-  Search,
-  RotateCcw,
-  FileText,
-  Download,
-  FileSpreadsheet,
-} from "lucide-react";
+
 import CustomerLookupModal, {
   CustomerLookupItem,
 } from "@/app/components/shared/modals/CustomerLookupModal";
-
 import { DatePicker } from "@/components/ui/date-picker";
-import { format, startOfDay } from "date-fns";
-import { Button } from "@/components/ui/button";
-import * as XLSX from "xlsx";
-import { useLoader } from "@/app/context/LoaderContext";
-import {
-  ReportHero,
-  ReportFilterTitle,
-  reportFilterCardClass,
-} from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
+import {
+  ErrorBanner,
+  Field,
+  FilterCard,
+  GrandTotalPanel,
+  GroupCard,
+  KpiTiles,
+  LookupField,
+  ReportEmpty,
+  ReportHeroBar,
+  ReportLoading,
+  docLabel,
+  fmtDate,
+  fmtMoney,
+  rkBody,
+  rkFootRow,
+  rkHeadRow,
+  rkHeadStrong,
+  rkInput,
+  rkRow,
+  rkTh,
+  useCompanyName,
+} from "@/app/components/reports/ReportKit";
+
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
 
 type StatementEntry = {
   id: string;
@@ -72,66 +84,71 @@ type CustomerStatementGroup = {
   ageing_summary: AgeingSummary[];
 };
 
-type StatementExportRow = {
-  Customer: string;
-  "Posting Date": string;
-  "Document Type": string;
-  "Document No": string;
-  "Customer Ref. No.": string;
-  Currency: string;
-  "Original Amount": number;
-  "Settled Amount": number;
-  "Outstanding Amount": number;
-  "Due Date": string;
-  Balance: number;
-};
+const BUCKETS: { key: keyof Omit<AgeingSummary, "currency_code" | "total">; label: string; bar: string; text: string }[] = [
+  { key: "b0_30", label: "0 – 30 days", bar: "bg-emerald-500", text: "text-emerald-700 dark:text-emerald-400" },
+  { key: "b31_60", label: "31 – 60 days", bar: "bg-lime-500", text: "text-lime-700 dark:text-lime-400" },
+  { key: "b61_90", label: "61 – 90 days", bar: "bg-amber-400", text: "text-amber-700 dark:text-amber-400" },
+  { key: "b91_120", label: "91 – 120 days", bar: "bg-orange-500", text: "text-orange-700 dark:text-orange-400" },
+  { key: "b_over_120", label: "Over 120 days", bar: "bg-rose-500", text: "text-rose-700 dark:text-rose-400" },
+];
+
+function AgeBar({ values }: { values: number[] }) {
+  const total = values.reduce((s, v) => s + Math.max(0, v), 0);
+  return (
+    <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+      {total > 0 &&
+        values.map((v, i) =>
+          v > 0 ? <div key={BUCKETS[i].key} className={BUCKETS[i].bar} style={{ width: `${(v / total) * 100}%` }} /> : null,
+        )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
 export default function CustomerStatementReport() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
+  const companyName = useCompanyName();
+
   const [loading, setLoading] = useState(false);
-  const { show, hide } = useLoader();
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Filter State Hooks
-  const [asOfDate, setAsOfDate] = useState<Date | undefined>(
-    startOfDay(new Date()),
-  );
-  const [statements, setStatements] = useState<CustomerStatementGroup[]>([]);
-
-  // Selection Arrays for Lookup Modal
-  const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([]);
-  const [, setSelectedCustomers] = useState<CustomerLookupItem[]>([]);
-
-  // Modals & Menu State
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [asOfDate, setAsOfDate] = useState<Date | undefined>(startOfDay(new Date()));
+  const [selectedCustomers, setSelectedCustomers] = useState<CustomerLookupItem[]>([]);
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
+
+  const [statements, setStatements] = useState<CustomerStatementGroup[]>([]);
+  const [generatedAsOf, setGeneratedAsOf] = useState<Date | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const handleGenerateReport = async () => {
     if (!asOfDate) {
-      setValidationError("'Date as at' parameter is mandatory.");
+      setValidationError("Please choose the 'As at' date.");
       return;
     }
     setValidationError(null);
+    setLoadError(null);
 
     try {
       setLoading(true);
-      const params = new URLSearchParams();
-      params.append("asOfDate", format(asOfDate, "yyyy-MM-dd"));
+      const query = new URLSearchParams();
+      query.append("asOfDate", format(asOfDate, "yyyy-MM-dd"));
+      if (selectedCustomers.length) query.append("customerIds", selectedCustomers.map((s) => s.id).join(","));
 
-      if (selectedCustomerIds.length > 0) {
-        params.append("customerIds", selectedCustomerIds.join(","));
-      }
+      const res = await fetch(`/api/reports/customer-statement?${query.toString()}`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Failed to generate the customer statements.");
 
-      const res = await fetch(
-        `/api/reports/customer-statement?${params.toString()}`,
-      );
-      if (!res.ok) throw new Error("Failed fetching customer statements");
-
-      const json = await res.json();
       setStatements(json.data || []);
+      setGeneratedAsOf(asOfDate);
+      setCollapsed({});
     } catch (err) {
       console.error(err);
+      setLoadError(err instanceof Error ? err.message : "Failed to generate the report.");
     } finally {
       setLoading(false);
     }
@@ -139,396 +156,309 @@ export default function CustomerStatementReport() {
 
   const handleClearFilters = () => {
     setAsOfDate(startOfDay(new Date()));
-    setSelectedCustomerIds([]);
     setSelectedCustomers([]);
     setStatements([]);
+    setGeneratedAsOf(null);
     setValidationError(null);
+    setLoadError(null);
   };
 
-  const formatCurrency = (val: number | string) => {
-    const num = Number(val || 0);
-    if (num === 0) return "-";
-    const formatted = Math.abs(num).toLocaleString("en-GB", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+  const hasData = statements.length > 0;
+  const asOfText = fmtDate(generatedAsOf);
+
+  /* Outstanding per currency, open documents and overdue documents */
+  const summary = useMemo(() => {
+    const byCurrency = new Map<string, number>();
+    let docs = 0;
+    let overdue = 0;
+    const asOf = generatedAsOf ?? new Date();
+    statements.forEach((s) => {
+      byCurrency.set(s.currency_code, (byCurrency.get(s.currency_code) ?? 0) + Number(s.total_outstanding || 0));
+      s.entries.forEach((e) => {
+        docs += 1;
+        if (e.due_date && new Date(e.due_date) < asOf && Number(e.outstanding_amount) !== 0) overdue += 1;
+      });
     });
-    return num < 0 ? `(${formatted})` : formatted;
-  };
-
-  const formatDate = (date: Date | string | null | undefined) => {
-    if (!date) return "";
-    try {
-      return format(new Date(date), "dd/MM/yyyy");
-    } catch {
-      return "";
-    }
-  };
+    return { byCurrency: [...byCurrency.entries()], docs, overdue };
+  }, [statements, generatedAsOf]);
 
   const exportToExcel = () => {
     const workbook = XLSX.utils.book_new();
-    const rows: StatementExportRow[] = [];
-
-    statements.forEach((stmt) => {
-      stmt.entries.forEach((e) => {
+    const rows: Record<string, string | number>[] = [];
+    statements.forEach((stmt) =>
+      stmt.entries.forEach((e) =>
         rows.push({
           Customer: `${stmt.vendor_name} (${stmt.vendor_no})`,
-          "Posting Date": formatDate(e.posting_date),
-          "Document Type": e.document_type,
+          "Posting Date": fmtDate(e.posting_date),
+          "Document Type": docLabel(e.document_type),
           "Document No": e.document_no,
           "Customer Ref. No.": e.external_doc_no,
           Currency: e.currency_code,
           "Original Amount": e.original_amount,
           "Settled Amount": e.settled_amount,
           "Outstanding Amount": e.outstanding_amount,
-          "Due Date": formatDate(e.due_date),
+          "Due Date": fmtDate(e.due_date),
           Balance: e.running_balance,
-        });
-      });
-    });
-
-    const ws = XLSX.utils.json_to_sheet(rows);
-    XLSX.utils.book_append_sheet(workbook, ws, "Customer Statements");
-    XLSX.writeFile(
-      workbook,
-      `Customer_Statement_${format(new Date(), "yyyyMMdd")}.xlsx`,
+        }),
+      ),
     );
-    setExportMenuOpen(false);
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Customer Statements");
+    XLSX.writeFile(workbook, `Customer_Statement_${format(new Date(), "yyyyMMdd")}.xlsx`);
   };
+
+  const singleCurrency = summary.byCurrency.length === 1 ? summary.byCurrency[0] : null;
 
   return (
     <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
-          // { label: "Reports", href: `/${slug}/reports` },
           { label: "All Reports", href: `/${slug}/reports` },
           { label: "Customer Statement" },
         ]}
       />
 
-      <ReportHero
-        title="Customer Statement"
-        subtitle="Statement of account for the selected customers."
+      <ReportHeroBar
+        slug={slug}
         icon="tabler:file-text"
+        title="Customer Statement"
+        subtitle="Statement of account for the selected customers, with ageing."
+        canExport={hasData}
+        onExcel={exportToExcel}
       />
-      {/* Search Filter Board */}
-      <div className={reportFilterCardClass}>
-        <ReportFilterTitle />
 
-        {validationError && (
-          <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-400 px-3 py-1.5 rounded text-xs font-medium">
-            ⚠️ {validationError}
-          </div>
-        )}
+      <FilterCard
+        showMore={false}
+        onToggleMore={() => {}}
+        validationError={validationError}
+        loading={loading}
+        onClear={handleClearFilters}
+        onGenerate={() => void handleGenerateReport()}
+      >
+        <Field label="As at Date" required>
+          <DatePicker
+            value={asOfDate}
+            onChange={(d) => {
+              setAsOfDate(d);
+              if (d) setValidationError(null);
+            }}
+            className={rkInput}
+          />
+        </Field>
+        <Field label="Customer(s)" wide>
+          <LookupField
+            value={selectedCustomers.map((s) => [s.customer_code, s.name].filter(Boolean).join(" - ")).join("; ")}
+            placeholder="All customers with an open balance"
+            count={selectedCustomers.length}
+            onOpen={() => setCustomerModalOpen(true)}
+            onClear={() => setSelectedCustomers([])}
+          />
+        </Field>
+      </FilterCard>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-center">
-          {/* Mandatory Date Filter */}
-          <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
-              Date as at <span className="text-red-500">*</span>
-            </label>
+      <ErrorBanner message={loadError} />
 
-            <DatePicker
-              value={asOfDate}
-              onChange={(d) => {
-                setAsOfDate(d);
-                if (d) setValidationError(null);
-              }}
-              className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
-            />
-            {/* <DatePicker
-              value={asOfDate}
-              onChange={(d) => {
-                setAsOfDate(d);
-                if (d) setValidationError(null);
-              }}
-              maxDate={new Date()}
-              className="w-full bg-white text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
-            /> */}
-          </div>
+      {hasData && (
+        <KpiTiles
+          items={[
+            { label: "Customers", value: statements.length.toLocaleString("en-GB"), icon: "tabler:user", tone: "emerald" },
+            { label: "Open Documents", value: summary.docs.toLocaleString("en-GB"), icon: "tabler:file-invoice", tone: "teal" },
+            {
+              label: singleCurrency ? `Outstanding (${singleCurrency[0]})` : "Currencies",
+              value: singleCurrency ? fmtMoney(singleCurrency[1]) : summary.byCurrency.length.toLocaleString("en-GB"),
+              icon: "tabler:coins",
+              tone: "lime",
+            },
+            { label: "Overdue Documents", value: summary.overdue.toLocaleString("en-GB"), icon: "tabler:alert-triangle", tone: summary.overdue ? "rose" : "amber" },
+          ]}
+        />
+      )}
 
-          {/* Customer Multi-select */}
-          <div className="flex flex-col gap-1">
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
-              Select Customer(s)
-            </label>
-            <div
-              className="relative cursor-pointer"
-              onClick={() => setCustomerModalOpen(true)}
-            >
-              <input
-                readOnly
-                placeholder="All Customers Selected"
-                value={
-                  selectedCustomerIds.length
-                    ? `${selectedCustomerIds.length} Customer(s) selected`
-                    : ""
-                }
-                className="w-full bg-white text-slate-800 rounded px-2 py-1.5 pr-8 focus:outline-none cursor-pointer border border-slate-300 dark:border-slate-700"
-              />
-              {/* <span className="absolute right-2.5 top-1.5 text-slate-400 pointer-events-none">❐</span> */}
-              <Icon
-                icon="tabler:external-link"
-                className="absolute right-2.5 top-1.5 w-4 h-4 text-slate-400 pointer-events-none"
-              />
-            </div>
-          </div>
-
-          {/* Action Buttons */}
-
-          <div className="flex gap-2 justify-end pt-4">
-            <Button
-              onClick={handleGenerateReport}
-              disabled={loading}
-              variant="save"
-            >
-              <Search className="h-3.5 w-3.5" />{" "}
-              {loading ? "Generating..." : "Generate Report"}
-            </Button>
-            <Button onClick={handleClearFilters} variant="cancel">
-              <RotateCcw className="h-3.5 w-3.5" /> Clear Filter
-            </Button>
-          </div>
-          {/* <div className="flex gap-2 justify-end pt-4">
-            <Button
-              onClick={handleGenerateReport}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-1.5 rounded flex items-center gap-1.5 transition text-xs shadow"
-            >
-              <Search className="h-3.5 w-3.5" /> Generate Report
-            </Button>
-            <Button
-              onClick={handleClearFilters}
-              className="bg-emerald-800 hover:bg-emerald-900 text-white font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition text-xs shadow"
-            >
-              <RotateCcw className="h-3.5 w-3.5" /> Clear Filter
-            </Button>
-          </div> */}
-        </div>
-      </div>
-
-      {/* Presentation Shell */}
-      <div className="bg-white rounded-lg shadow border border-slate-200 overflow-hidden flex flex-col">
-        {/* Top Control Bar */}
-        <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
-          <div className="flex items-center gap-2">
-            <FileText className="text-emerald-700 h-5 w-5" />
-            <h1 className="text-base font-bold text-slate-900">
-              Customer Statement
-            </h1>
-          </div>
-
-          <div className="relative">
-            <Button
-              disabled={statements.length === 0}
-              onClick={() => setExportMenuOpen(!exportMenuOpen)}
-              className="border border-slate-200 text-slate-700 font-semibold px-3 py-1.5 rounded text-xs bg-white hover:bg-slate-50 flex items-center gap-1.5 transition shadow-sm disabled:opacity-50"
-            >
-              <Download className="h-3.5 w-3.5" /> Export As ▾
-            </Button>
-
-            {exportMenuOpen && (
-              <div className="absolute right-0 mt-1 w-40 bg-white border border-slate-200 rounded-md shadow-lg z-20 py-1 text-xs">
-                <button
-                  onClick={exportToExcel}
-                  className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700"
-                >
-                  <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> Excel
-                  (.xlsx)
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Statements Display View */}
-        <div className="p-6 space-y-12">
-          {loading ? (
-            <div className="p-12 text-center font-sans text-xs text-slate-400 italic">
-              Generating customer statement matrix...
-            </div>
-          ) : statements.length === 0 ? (
-            <div className="p-12 text-center font-sans text-xs text-slate-400 italic">
-              No open customer statements available as at {formatDate(asOfDate)}
-              .
-            </div>
-          ) : (
-            statements.map((stmt) => (
-              <div
+      {loading ? (
+        <ReportLoading text="Generating customer statements..." />
+      ) : !hasData ? (
+        <ReportEmpty
+          title={generatedAsOf ? "No open customer balances for these filters." : "Set your filters and generate the statements."}
+          hint={
+            generatedAsOf
+              ? `Nothing outstanding as at ${asOfText}.`
+              : "One statement per customer, with your bank details, the open documents and an ageing summary."
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          {statements.map((stmt) => {
+            const isCollapsed = Boolean(collapsed[stmt.vendor_id]);
+            const bank = stmt.company_bank_info;
+            return (
+              <GroupCard
                 key={stmt.vendor_id}
-                className="border border-slate-200 rounded-lg p-6 space-y-6 bg-white shadow-sm"
+                icon="tabler:file-text"
+                title={
+                  <>
+                    <span className="font-mono text-emerald-800 dark:text-emerald-400">{stmt.vendor_no}</span>
+                    <span className="mx-1.5 text-slate-300">·</span>
+                    {stmt.vendor_name}
+                  </>
+                }
+                subtitle={`As at ${asOfText}${stmt.country ? ` · ${stmt.country}` : ""} · ${stmt.entries.length} ${
+                  stmt.entries.length === 1 ? "document" : "documents"
+                }`}
+                chips={[
+                  { text: stmt.currency_code, tone: "teal" },
+                  { text: `Outstanding ${fmtMoney(stmt.total_outstanding)}`, tone: "solid" },
+                ]}
+                collapsed={isCollapsed}
+                onToggle={() => setCollapsed((prev) => ({ ...prev, [stmt.vendor_id]: !prev[stmt.vendor_id] }))}
               >
-                {/* Statement Header */}
-                <div className="flex justify-between items-start text-xs border-b border-slate-100 pb-4">
-                  <div className="space-y-1">
-                    <h2 className="text-sm font-bold text-slate-900">
-                      {stmt.vendor_name} ({stmt.vendor_no})
-                    </h2>
-                    <p className="text-slate-500">{stmt.country}</p>
-                    <p className="text-slate-700 font-semibold pt-2">
-                      As at{" "}
-                      <span className="font-bold">{formatDate(asOfDate)}</span>
+                {/* Statement header: customer / our details */}
+                <div className="grid gap-3 border-b border-emerald-100 px-5 py-4 text-xs sm:grid-cols-2 dark:border-emerald-900/40">
+                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-900/40">
+                    <p className="mb-1 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                      <Icon icon="tabler:user" className="h-3.5 w-3.5" />
+                      Customer
                     </p>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white">{stmt.vendor_name}</p>
+                    <p className="text-slate-500">
+                      {stmt.vendor_no}
+                      {stmt.country ? ` · ${stmt.country}` : ""}
+                    </p>
+                    {bank?.payment_terms && <p className="mt-1 text-slate-600 dark:text-slate-300">Payment terms: {bank.payment_terms}</p>}
                   </div>
-
-                  {/* Company Banking Box */}
-                  <div className="text-right space-y-0.5 text-slate-600">
-                    <p className="font-bold text-emerald-900 text-sm">
-                      {stmt.company_bank_info.account_name}
+                  <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+                    <p className="mb-1 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                      <Icon icon="tabler:building-bank" className="h-3.5 w-3.5" />
+                      {companyName || "Our details"}
                     </p>
-                    <p>
-                      <span className="font-semibold text-slate-700">
-                        Bank:
-                      </span>{" "}
-                      {stmt.company_bank_info.bank_name}
+                    {bank?.account_name && <p className="text-sm font-bold text-emerald-900 dark:text-emerald-200">{bank.account_name}</p>}
+                    <p className="text-slate-600 dark:text-slate-300">
+                      {[
+                        bank?.bank_name && `Bank: ${bank.bank_name}`,
+                        bank?.sort_code && `Sort code: ${bank.sort_code}`,
+                        bank?.account_no && `Account: ${bank.account_no}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
                     </p>
-                    <p>
-                      <span className="font-semibold text-slate-700">
-                        Sort Code:
-                      </span>{" "}
-                      {stmt.company_bank_info.sort_code}
-                    </p>
-                    <p>
-                      <span className="font-semibold text-slate-700">
-                        Account No:
-                      </span>{" "}
-                      {stmt.company_bank_info.account_no}
-                    </p>
-                    {stmt.company_bank_info.vat_reg_no && (
-                      <p>
-                        <span className="font-semibold text-slate-700">
-                          VAT Reg No:
-                        </span>{" "}
-                        {stmt.company_bank_info.vat_reg_no}
-                      </p>
-                    )}
+                    {bank?.vat_reg_no && <p className="text-slate-600 dark:text-slate-300">VAT reg. no: {bank.vat_reg_no}</p>}
                   </div>
                 </div>
 
-                {/* Main Statement Table */}
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold">
-                      <tr>
-                        <th className="p-2.5">Posting Date</th>
-                        <th className="p-2.5">Document Type</th>
-                        <th className="p-2.5">Document No</th>
-                        <th className="p-2.5">Customer Ref. No.</th>
-                        <th className="p-2.5 text-center">Currency</th>
-                        <th className="p-2.5 text-right">Original Amount</th>
-                        <th className="p-2.5 text-right">Settled Amount</th>
-                        <th className="p-2.5 text-right">Outstanding Amount</th>
-                        <th className="p-2.5">Due Date</th>
-                        <th className="p-2.5 text-right">Balance</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 text-[11px] font-mono text-slate-700">
-                      {stmt.entries.map((e) => (
-                        <tr key={e.id} className="hover:bg-slate-50">
-                          <td className="p-2.5">
-                            {formatDate(e.posting_date)}
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className={rkHeadRow}>
+                      <th className={`${rkTh} pl-5`}>Posting Date</th>
+                      <th className={rkTh}>Document Type</th>
+                      <th className={rkTh}>Document No.</th>
+                      <th className={rkTh}>Customer Ref.</th>
+                      <th className={rkTh}>Due Date</th>
+                      <th className={`${rkTh} text-center`}>Cur.</th>
+                      <th className={`${rkTh} text-right`}>Original</th>
+                      <th className={`${rkTh} text-right`}>Settled</th>
+                      <th className={`${rkTh} ${rkHeadStrong} text-right`}>Outstanding</th>
+                      <th className={`${rkTh} pr-5 text-right`}>Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className={rkBody}>
+                    {stmt.entries.map((e) => {
+                      const overdue =
+                        e.due_date && generatedAsOf && new Date(e.due_date) < generatedAsOf && Number(e.outstanding_amount) !== 0;
+                      return (
+                        <tr key={e.id} className={rkRow}>
+                          <td className="whitespace-nowrap px-3 py-2 pl-5">{fmtDate(e.posting_date)}</td>
+                          <td className="whitespace-nowrap px-3 py-2">
+                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              {docLabel(e.document_type)}
+                            </span>
                           </td>
-                          <td className="p-2.5 font-sans">
-                            {e.document_type
-                              .replace(/_/g, " ")
-                              .toLowerCase()
-                              .replace(/\b\w/g, (s) => s.toUpperCase())}
-                          </td>
-                          <td className="p-2.5 font-semibold text-emerald-800">
+                          <td className="whitespace-nowrap px-3 py-2 font-mono font-semibold text-emerald-800 dark:text-emerald-400">
                             {e.document_no || "—"}
                           </td>
-                          <td className="p-2.5 font-sans text-slate-600">
-                            {e.external_doc_no}
+                          <td className="whitespace-nowrap px-3 py-2 text-slate-500">{e.external_doc_no || "—"}</td>
+                          <td className="whitespace-nowrap px-3 py-2">
+                            {fmtDate(e.due_date)}
+                            {overdue && (
+                              <span className="ml-1.5 rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+                                Overdue
+                              </span>
+                            )}
                           </td>
-                          <td className="p-2.5 text-center font-bold text-slate-600">
-                            {e.currency_code}
+                          <td className="px-3 py-2 text-center">
+                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              {e.currency_code}
+                            </span>
                           </td>
-                          <td className="p-2.5 text-right tabular-nums">
-                            {formatCurrency(e.original_amount)}
+                          <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(e.original_amount, { dash: true })}</td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-500">{fmtMoney(e.settled_amount, { dash: true })}</td>
+                          <td className="bg-emerald-100/40 px-3 py-2 text-right font-bold tabular-nums text-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-400">
+                            {fmtMoney(e.outstanding_amount, { dash: true })}
                           </td>
-                          <td className="p-2.5 text-right tabular-nums">
-                            {formatCurrency(e.settled_amount)}
-                          </td>
-                          <td className="p-2.5 text-right tabular-nums">
-                            {formatCurrency(e.outstanding_amount)}
-                          </td>
-                          <td className="p-2.5">
-                            {formatDate(e.due_date) || "—"}
-                          </td>
-                          <td className="p-2.5 text-right font-bold tabular-nums">
-                            {formatCurrency(e.running_balance)}
-                          </td>
+                          <td className="px-3 py-2 pr-5 text-right font-semibold tabular-nums">{fmtMoney(e.running_balance)}</td>
                         </tr>
-                      ))}
-                      <tr className="bg-slate-50 font-bold border-t border-slate-300">
-                        <td colSpan={9} className="p-2.5 text-right font-sans">
-                          Total
-                        </td>
-                        <td className="p-2.5 text-right tabular-nums">
-                          {formatCurrency(stmt.total_outstanding)}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr className={rkFootRow}>
+                      <td colSpan={8} className="px-3 py-2.5 pl-5 text-right">
+                        Total Outstanding
+                      </td>
+                      <td className="bg-emerald-700 px-3 py-2.5 text-right tabular-nums text-white">{fmtMoney(stmt.total_outstanding)}</td>
+                      <td className="px-3 py-2.5 pr-5" />
+                    </tr>
+                  </tfoot>
+                </table>
 
-                {/* Ageing Summary Footer Section */}
-                <div className="space-y-2 pt-2">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold">
-                      <tr>
-                        <th className="p-2">Ageing Summary</th>
-                        <th className="p-2 text-right">0- 30 Days</th>
-                        <th className="p-2 text-right">31- 60 Days</th>
-                        <th className="p-2 text-right">61- 90 Days</th>
-                        <th className="p-2 text-right">91- 120 Days</th>
-                        <th className="p-2 text-right">Over 120 Days</th>
-                        <th className="p-2 text-right">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 text-[11px] font-mono text-slate-700">
-                      {stmt.ageing_summary.map((age, i) => (
-                        <tr key={i} className="hover:bg-slate-50">
-                          <td className="p-2 font-bold font-sans text-slate-800">
-                            {age.currency_code}
-                          </td>
-                          <td className="p-2 text-right tabular-nums">
-                            {formatCurrency(age.b0_30)}
-                          </td>
-                          <td className="p-2 text-right tabular-nums">
-                            {formatCurrency(age.b31_60)}
-                          </td>
-                          <td className="p-2 text-right tabular-nums">
-                            {formatCurrency(age.b61_90)}
-                          </td>
-                          <td className="p-2 text-right tabular-nums">
-                            {formatCurrency(age.b91_120)}
-                          </td>
-                          <td className="p-2 text-right tabular-nums">
-                            {formatCurrency(age.b_over_120)}
-                          </td>
-                          <td className="p-2 text-right font-bold tabular-nums">
-                            {formatCurrency(age.total)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ))
-          )}
+                {/* Ageing summary */}
+                {stmt.ageing_summary?.length > 0 && (
+                  <div className="space-y-3 border-t border-emerald-100 px-5 py-4 dark:border-emerald-900/40">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Ageing summary</p>
+                    {stmt.ageing_summary.map((a) => (
+                      <div key={a.currency_code} className="space-y-2">
+                        <div className="flex items-center gap-3">
+                          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {a.currency_code}
+                          </span>
+                          <div className="flex-1">
+                            <AgeBar values={BUCKETS.map((b) => Number(a[b.key] || 0))} />
+                          </div>
+                          <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">{fmtMoney(a.total)}</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                          {BUCKETS.map((b) => (
+                            <div key={b.key} className="rounded-lg border border-slate-200/80 px-2.5 py-1.5 dark:border-slate-800">
+                              <p className="flex items-center gap-1.5 text-[10px] font-medium text-slate-500">
+                                <span className={`h-2 w-2 rounded-sm ${b.bar}`} />
+                                {b.label}
+                              </p>
+                              <p className={`text-xs font-bold tabular-nums ${Number(a[b.key]) ? b.text : "text-slate-400"}`}>
+                                {fmtMoney(a[b.key], { dash: true })}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </GroupCard>
+            );
+          })}
+
+          <GrandTotalPanel
+            title={`Total outstanding as at ${asOfText}`}
+            items={summary.byCurrency.map(([code, total]) => ({ label: `In ${code}`, value: fmtMoney(total) }))}
+          />
         </div>
-      </div>
+      )}
 
-      <CustomerLookupModal
-        open={customerModalOpen}
-        onClose={() => setCustomerModalOpen(false)}
-        multiple={true}
-        onSelect={(customer) => setSelectedCustomers([customer])}
-        onSelectMultiple={(customers) => {
-          setSelectedCustomers(customers);
-          setSelectedCustomerIds(customers.map((s) => s.id));
-        }}
-      />
+      {customerModalOpen && (
+        <CustomerLookupModal
+          open={customerModalOpen}
+          multiple={true}
+          onClose={() => setCustomerModalOpen(false)}
+          onSelectMultiple={(customers: CustomerLookupItem[]) => setSelectedCustomers(customers)}
+        />
+      )}
     </div>
   );
 }

@@ -73,6 +73,16 @@ export async function GET(req: NextRequest) {
       let targetTypes: string[] = [];
 
       switch (documentType) {
+        case "Sales Invoices":
+          targetTypes = ["SALES_INVOICE", "INVOICE"];
+          break;
+        case "Credit Notes":
+          targetTypes = ["CREDIT_NOTE", "SALES_CREDIT_NOTE", "CREDIT_MEMO"];
+          break;
+        case "Payments":
+          targetTypes = ["PAYMENT", "CUSTOMER_PAYMENT", "REFUND"];
+          break;
+        // Older links still send the supplier wording.
         case "Purchase Invoices":
           targetTypes = ["PURCHASE_INVOICE", "INVOICE"];
           break;
@@ -84,6 +94,7 @@ export async function GET(req: NextRequest) {
             "JOURNAL",
             "GENERAL_JOURNAL",
             "VENDOR_JOURNAL",
+            "CUSTOMER_JOURNAL",
             "FX_VARIANCE",
           ];
           break;
