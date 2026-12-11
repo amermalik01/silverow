@@ -2,298 +2,520 @@
 
 "use client";
 
-import React, { useState } from "react";
-import { ReportHeader } from "@/app/components/reports/ReportHeader";
-import { ReportFilters } from "@/app/components/reports/ReportFilters";
-import { Loader2 } from "lucide-react";
-import { useLoader } from "@/app/context/LoaderContext";
-import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
+import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
+import { format, startOfDay, subYears } from "date-fns";
+import * as XLSX from "xlsx";
+import { Icon } from "@iconify/react";
+
+import { DatePicker } from "@/components/ui/date-picker";
+import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
+import {
+  ErrorBanner,
+  Field,
+  FilterCard,
+  GrandTotalPanel,
+  GroupCard,
+  KpiTiles,
+  ReportEmpty,
+  ReportHeroBar,
+  ReportLoading,
+  Segmented,
+  fmtDate,
+  fmtMoney,
+  rkBody,
+  rkFootRow,
+  rkHeadRow,
+  rkHeadStrong,
+  rkInput,
+  rkRow,
+  rkTh,
+  useCompanyName,
+} from "@/app/components/reports/ReportKit";
+
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
+
+type Section = "asset" | "liability" | "equity" | "total_liabilities_equity";
 
 interface BSReportRow {
   accountCode: string | null;
   accountName: string;
-  rowType: "data" | "section_total" | "grand_total" | "calculated_group";
-  section: "asset" | "liability" | "equity" | "total_liabilities_equity";
+  rowType: "data" | "group_header" | "group_total" | "section_total" | "grand_total" | "calculated_group";
+  section: Section;
+  group: string | null;
   level: number;
   amount: number;
-  priorAmount: number; // Added to hold comparison values
+  priorAmount: number | null;
 }
+
+type Totals = { assets: number; liabilities: number; equity: number; unclosedProfit: number; difference: number };
+type PriorTotals = Totals & { asOfDate: string };
+type CompareMode = "none" | "last_year" | "custom";
+type Generated = { asOf: Date; compare: boolean };
+
+const EMPTY: Totals = { assets: 0, liabilities: 0, equity: 0, unclosedProfit: 0, difference: 0 };
+
+const SECTIONS: { key: "asset" | "liability" | "equity"; title: string; icon: string; empty: string }[] = [
+  { key: "asset", title: "Assets", icon: "tabler:building-bank", empty: "No asset balances at this date." },
+  { key: "liability", title: "Liabilities", icon: "tabler:receipt", empty: "No liability balances at this date." },
+  { key: "equity", title: "Equity", icon: "tabler:chart-pie", empty: "No equity balances at this date." },
+];
+
+function ChangeCell({ current, prior }: { current: number; prior: number | null }) {
+  if (prior === null) return <span className="text-slate-400">—</span>;
+  const diff = current - prior;
+  if (Math.abs(diff) < 0.005) return <span className="text-slate-400">—</span>;
+  return (
+    <span className={`font-semibold ${diff > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+      {diff > 0 ? "+" : ""}
+      {fmtMoney(diff)}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
 export default function BalanceSheetReport() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
+  const companyName = useCompanyName();
 
-  const [fromDate, setFromDate] = useState(""); // Unused but passed to satisfy component skeleton signature
-  const [toDate, setToDate] = useState(new Date().toISOString().split("T")[0]);
-  const [comparePrior, setComparePrior] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [isProcessing, setIsProcessing] = useState<"pdf" | "xlsx" | null>(null);
-  const [tableData, setTableData] = useState<BSReportRow[]>([]);
-  const [isLoadingTable, setIsLoadingTable] = useState(false);
-  const [hasGenerated, setHasGenerated] = useState(false);
-  const { show, hide } = useLoader();
+  // Filters
+  const [asOfDate, setAsOfDate] = useState<Date | undefined>(startOfDay(new Date()));
+  const [compareMode, setCompareMode] = useState<CompareMode>("last_year");
+  const [compareDate, setCompareDate] = useState<Date | undefined>(subYears(startOfDay(new Date()), 1));
+  const [showMore, setShowMore] = useState(true);
 
-  const getPriorPeriodDateString = (currentDateStr: string) => {
-    if (!currentDateStr) return "";
-    const date = new Date(currentDateStr);
-    date.setFullYear(date.getFullYear() - 1);
-    return date.toISOString().split("T")[0];
-  };
+  // Results
+  const [rows, setRows] = useState<BSReportRow[]>([]);
+  const [totals, setTotals] = useState<Totals>(EMPTY);
+  const [prior, setPrior] = useState<PriorTotals | null>(null);
+  const [generated, setGenerated] = useState<Generated | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const handleGenerateReport = async () => {
-    try {
-      setIsLoadingTable(true);
-      setHasGenerated(true);
+    if (!asOfDate) {
+      setValidationError("Please choose the 'As at' date.");
+      return;
+    }
+    if (compareMode === "custom" && !compareDate) {
+      setValidationError("Please choose the date to compare with.");
+      return;
+    }
+    setValidationError(null);
+    setLoadError(null);
 
-      const response = await fetch("/api/reports/balance-sheet", {
+    try {
+      setLoading(true);
+      const res = await fetch("/api/reports/balance-sheet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          asOfDate: toDate,
-          comparePrior: comparePrior,
+          asOfDate: format(asOfDate, "yyyy-MM-dd"),
+          comparePrior: compareMode !== "none",
+          priorAsOfDate: compareMode === "custom" && compareDate ? format(compareDate, "yyyy-MM-dd") : undefined,
           format: "json",
         }),
       });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Failed to generate the balance sheet.");
 
-      if (!response.ok)
-        throw new Error("Failed to fetch Balance Sheet dataset.");
-      const data = await response.json();
-      setTableData(data);
+      setRows(Array.isArray(json) ? json : Array.isArray(json.data) ? json.data : []);
+      setTotals({ ...EMPTY, ...(json.totals || {}) });
+      setPrior(json.prior || null);
+      setGenerated({ asOf: asOfDate, compare: compareMode !== "none" });
+      setCollapsed({});
     } catch (err) {
       console.error(err);
-      alert("Error generating on-screen Balance Sheet statement.");
+      setLoadError(err instanceof Error ? err.message : "Failed to generate the report.");
     } finally {
-      setIsLoadingTable(false);
+      setLoading(false);
     }
   };
 
-  const handleExport = async (exportFormat: "pdf" | "xlsx") => {
-    if (!hasGenerated) {
-      alert("Please generate the report on-screen before exporting files.");
-      return;
-    }
-    try {
-      setIsProcessing(exportFormat);
-      const response = await fetch("/api/reports/balance-sheet", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          asOfDate: toDate,
-          comparePrior: comparePrior,
-          format: exportFormat,
-        }),
-      });
-
-      if (!response.ok)
-        throw new Error("Failed to generate template binary stream.");
-
-      const blob = await response.blob();
-      const blobUrl = window.URL.createObjectURL(blob);
-
-      if (exportFormat === "pdf") {
-        window.open(blobUrl, "_blank");
-      } else {
-        const link = document.createElement("a");
-        link.href = blobUrl;
-        link.setAttribute(
-          "download",
-          `Balance_Sheet_${toDate}.${exportFormat}`,
-        );
-        document.body.appendChild(link);
-        link.click();
-        link.parentNode?.removeChild(link);
-      }
-    } catch (err) {
-      console.error(err);
-      alert("Error processing your file download request.");
-    } finally {
-      setIsProcessing(null);
-    }
+  const handleClearFilters = () => {
+    setAsOfDate(startOfDay(new Date()));
+    setCompareMode("last_year");
+    setCompareDate(subYears(startOfDay(new Date()), 1));
+    setRows([]);
+    setTotals(EMPTY);
+    setPrior(null);
+    setGenerated(null);
+    setValidationError(null);
+    setLoadError(null);
   };
 
-  const formatCurrency = (val: number) => {
-    if (val === 0) return "—";
-    const formatted = new Intl.NumberFormat("en-US", {
-      minimumFractionDigits: 2,
-    }).format(Math.abs(val));
-    return val < 0 ? `(${formatted})` : formatted;
+  /* Per section: heading groups of accounts */
+  const bySection = useMemo(() => {
+    const out: Record<string, { groups: { name: string; lines: BSReportRow[]; total: BSReportRow | null }[]; total: BSReportRow | null }> = {};
+    rows.forEach((r) => {
+      const s = (out[r.section] ??= { groups: [], total: null });
+      if (r.rowType === "group_header") s.groups.push({ name: r.accountName, lines: [], total: null });
+      else if (r.rowType === "data") s.groups[s.groups.length - 1]?.lines.push(r);
+      else if (r.rowType === "group_total") {
+        const g = s.groups[s.groups.length - 1];
+        if (g) g.total = r;
+      } else if (r.rowType === "calculated_group" || r.rowType === "grand_total") s.total = r;
+    });
+    return out;
+  }, [rows]);
+
+  const accountCount = rows.filter((r) => r.rowType === "data").length;
+  const hasData = Boolean(generated) && accountCount > 0;
+  const comparing = Boolean(generated?.compare && prior);
+  const asOfText = generated ? fmtDate(generated.asOf) : "";
+  const priorText = prior ? fmtDate(prior.asOfDate) : "";
+  const balanced = Math.abs(totals.difference) < 0.01;
+  const liabEquity = totals.liabilities + totals.equity;
+
+  /* Export */
+  const exportTo = (bookType: "xlsx" | "csv") => {
+    const sheetRows = rows.map((r) => ({
+      "G/L No.": r.accountCode || "",
+      Description: `${"    ".repeat(Math.max(0, r.level - 0))}${r.accountName}`,
+      [`As at ${asOfText}`]: r.rowType === "group_header" || r.rowType === "section_total" ? "" : r.amount,
+      ...(comparing
+        ? { [`As at ${priorText}`]: r.priorAmount ?? "", Change: r.priorAmount === null ? "" : Math.round((r.amount - r.priorAmount) * 100) / 100 }
+        : {}),
+    }));
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(sheetRows), "Balance Sheet");
+    const stamp = generated ? format(generated.asOf, "yyyyMMdd") : format(new Date(), "yyyyMMdd");
+    XLSX.writeFile(workbook, `Balance_Sheet_${stamp}.${bookType}`, { bookType });
+  };
+
+  const renderSection = (key: "asset" | "liability" | "equity", title: string) => {
+    const s = bySection[key];
+    if (!s) return null;
+    const colCount = comparing ? 5 : 3;
+    return (
+      <table className="w-full border-collapse text-left text-xs">
+        <thead>
+          <tr className={rkHeadRow}>
+            <th className={`${rkTh} w-28 pl-5`}>G/L No.</th>
+            <th className={rkTh}>Account</th>
+            <th className={`${rkTh} ${rkHeadStrong} w-40 text-right`}>As at {asOfText}</th>
+            {comparing && <th className={`${rkTh} w-40 text-right`}>As at {priorText}</th>}
+            {comparing && <th className={`${rkTh} w-36 pr-5 text-right`}>Change</th>}
+          </tr>
+        </thead>
+        <tbody className={rkBody}>
+          {s.groups.map((g) => (
+            <GroupRows key={g.name} group={g} colCount={colCount} comparing={comparing} />
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className={rkFootRow}>
+            <td colSpan={2} className="px-3 py-2.5 pl-5 text-right">
+              Total {title}
+            </td>
+            <td className="bg-emerald-700 px-3 py-2.5 text-right tabular-nums text-white">{fmtMoney(s.total?.amount ?? 0)}</td>
+            {comparing && <td className="px-3 py-2.5 text-right tabular-nums">{fmtMoney(s.total?.priorAmount ?? 0)}</td>}
+            {comparing && (
+              <td className="px-3 py-2.5 pr-5 text-right tabular-nums">
+                <ChangeCell current={s.total?.amount ?? 0} prior={s.total?.priorAmount ?? null} />
+              </td>
+            )}
+          </tr>
+        </tfoot>
+      </table>
+    );
   };
 
   return (
     <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
-          // { label: "Reports", href: `/${slug}/reports` },
           { label: "All Reports", href: `/${slug}/reports` },
-          { label: "Balance Sheet" },
+          { label: "Balance Sheet Statement" },
         ]}
       />
-      <ReportHeader
+
+      <ReportHeroBar
+        slug={slug}
         icon="tabler:scale"
         title="Balance Sheet Statement"
-        subtitle="Statement of financial position reflecting assets, liabilities, and equity net worth capitalization"
-        onExportPdf={() => handleExport("pdf")}
-        onExportExcel={() => handleExport("xlsx")}
-        isProcessing={isProcessing}
+        subtitle="What the company owns and owes at a date: assets, liabilities and equity."
+        canExport={hasData}
+        onExcel={() => exportTo("xlsx")}
+        onCsv={() => exportTo("csv")}
       />
 
-      <ReportFilters
-        fromDate={fromDate}
-        setFromDate={setFromDate}
-        toDate={toDate}
-        setToDate={setToDate}
-        onGenerate={handleGenerateReport}
-        onClear={() => {
-          setTableData([]);
-          setHasGenerated(false);
-        }}
-        hideFromDate={true}
-        showAccountRanges={false}
-        showOpeningClosingToggle={false}
+      <FilterCard
+        showMore={showMore}
+        onToggleMore={() => setShowMore((v) => !v)}
+        validationError={validationError}
+        loading={loading}
+        onClear={handleClearFilters}
+        onGenerate={() => void handleGenerateReport()}
+        more={
+          compareMode === "custom" ? (
+            <Field label="Compare With Date" required>
+              <DatePicker
+                value={compareDate}
+                onChange={(d) => {
+                  setCompareDate(d);
+                  if (d) setValidationError(null);
+                }}
+                className={rkInput}
+              />
+            </Field>
+          ) : undefined
+        }
       >
-        {/* Dynamic Context Custom Slot to match the exact checkbox list inside the filter banner */}
-        <div className="flex flex-col space-y-1 pt-1">
-          <label className="flex items-center space-x-2.5 cursor-pointer select-none text-xs text-slate-700 dark:text-slate-300 hover:text-emerald-800 transition">
-            <input
-              type="checkbox"
-              checked={comparePrior}
-              onChange={(e) => setComparePrior(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 bg-white dark:bg-slate-950 text-emerald-600 focus:ring-emerald-500"
-            />
-            <span className="font-medium">Compare With Prior Period</span>
-          </label>
-        </div>
-      </ReportFilters>
+        <Field label="As at Date" required>
+          <DatePicker
+            value={asOfDate}
+            onChange={(d) => {
+              setAsOfDate(d);
+              if (d) setValidationError(null);
+            }}
+            className={rkInput}
+          />
+        </Field>
+        <Field label="Compare With" wide>
+          <Segmented
+            value={compareMode}
+            onChange={(v) => {
+              setCompareMode(v);
+              if (v === "custom") setShowMore(true);
+            }}
+            options={[
+              { value: "none", label: "No comparison" },
+              { value: "last_year", label: "Same date last year" },
+              { value: "custom", label: "Another date" },
+            ]}
+          />
+        </Field>
+      </FilterCard>
 
-      {/* Sheet Presentation Board Canvas */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D] relative">
-        {isLoadingTable && (
-          <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 backdrop-blur-[1px]">
-            <div className="flex items-center space-x-2 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-lg text-xs font-semibold">
-              <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
-              <span>Calculating Comparative Balances...</span>
-            </div>
-          </div>
+      <ErrorBanner message={loadError} />
+
+      {hasData && generated && (
+        <div className="hidden print:block">
+          <h1 className="text-xl font-bold">Balance Sheet</h1>
+          <p className="text-sm">
+            {companyName} · as at {asOfText}
+            {comparing ? ` · compared with ${priorText}` : ""}
+          </p>
+        </div>
+      )}
+
+      {hasData && (
+        <KpiTiles
+          items={[
+            { label: "Total Assets", value: fmtMoney(totals.assets), icon: "tabler:building-bank", tone: "emerald" },
+            { label: "Total Liabilities", value: fmtMoney(totals.liabilities), icon: "tabler:receipt", tone: "amber" },
+            {
+              label: "Equity (Net Assets)",
+              value: fmtMoney(totals.equity),
+              icon: "tabler:chart-pie",
+              tone: totals.equity < 0 ? "rose" : "teal",
+            },
+            balanced
+              ? { label: "Balance check", value: "Balanced", icon: "tabler:circle-check", tone: "lime" }
+              : { label: "Out of balance by", value: fmtMoney(Math.abs(totals.difference)), icon: "tabler:alert-triangle", tone: "rose" },
+          ]}
+        />
+      )}
+
+      {loading ? (
+        <ReportLoading text="Building the balance sheet..." />
+      ) : !hasData ? (
+        <ReportEmpty
+          title={generated ? "No balances at this date." : "Choose a date and generate the balance sheet."}
+          hint={
+            generated
+              ? "Nothing has been posted to asset, liability or equity accounts up to this date."
+              : "Balances add up everything posted to the general ledger up to the 'As at' date. Compare with the same date last year or any other date."
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500 print:hidden">
+            As at {asOfText}
+            {comparing ? ` · compared with ${priorText}` : ""}
+            {companyName ? ` · ${companyName}` : ""}
+          </p>
+
+          {SECTIONS.map((sec) => {
+            const s = bySection[sec.key];
+            const total = s?.total?.amount ?? 0;
+            const count = s?.groups.reduce((n, g) => n + g.lines.length, 0) ?? 0;
+            const card = (
+              <GroupCard
+                key={sec.key}
+                icon={sec.icon}
+                title={sec.title}
+                subtitle={`${count} ${count === 1 ? "account" : "accounts"} · ${s?.groups.length ?? 0} ${(s?.groups.length ?? 0) === 1 ? "group" : "groups"}`}
+                chips={[
+                  ...(comparing && s?.total?.priorAmount !== null && s?.total?.priorAmount !== undefined
+                    ? [{ text: `Was ${fmtMoney(s.total.priorAmount)}`, tone: "plain" as const }]
+                    : []),
+                  { text: fmtMoney(total), tone: "solid" as const },
+                ]}
+                collapsed={Boolean(collapsed[sec.key])}
+                onToggle={() => setCollapsed((prev) => ({ ...prev, [sec.key]: !prev[sec.key] }))}
+              >
+                {count > 0 ? (
+                  <div className="overflow-x-auto">{renderSection(sec.key, sec.title)}</div>
+                ) : (
+                  <p className="px-5 py-6 text-center text-xs text-slate-500">{sec.empty}</p>
+                )}
+              </GroupCard>
+            );
+            return sec.key === "asset" ? (
+              <div key={sec.key} className="space-y-4">
+                {card}
+                <TotalBand
+                  label="Total Assets"
+                  value={totals.assets}
+                  prior={comparing && prior ? prior.assets : null}
+                  icon="tabler:building-bank"
+                />
+              </div>
+            ) : (
+              card
+            );
+          })}
+
+          <TotalBand
+            label="Total Liabilities & Equity"
+            value={liabEquity}
+            prior={comparing && prior ? prior.liabilities + prior.equity : null}
+            icon="tabler:scale"
+          />
+
+          <GrandTotalPanel
+            title={`Summary · as at ${asOfText}`}
+            items={[
+              { label: "Total Assets", value: fmtMoney(totals.assets) },
+              { label: "Total Liabilities", value: fmtMoney(totals.liabilities), tone: "text-amber-200" },
+              { label: "Net Assets", value: fmtMoney(totals.assets - totals.liabilities), tone: "text-emerald-100" },
+              { label: "Total Equity", value: fmtMoney(totals.equity), tone: "text-emerald-100" },
+              { label: "Profit Not Yet Closed", value: fmtMoney(totals.unclosedProfit) },
+              {
+                label: "Difference",
+                value: balanced ? "0.00" : fmtMoney(totals.difference),
+                tone: balanced ? "text-emerald-100" : "text-rose-200",
+              },
+            ]}
+            note={
+              <span className="inline-flex items-center gap-1.5">
+                <Icon icon={balanced ? "tabler:circle-check" : "tabler:alert-triangle"} className="h-4 w-4" />
+                {balanced
+                  ? "Assets equal liabilities plus equity. Equity includes the profit or loss not yet closed to retained earnings."
+                  : "Assets do not equal liabilities plus equity. Check for accounts without an account type, or unbalanced postings."}
+              </span>
+            }
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Pieces                                                              */
+/* ------------------------------------------------------------------ */
+
+function GroupRows({
+  group,
+  colCount,
+  comparing,
+}: {
+  group: { name: string; lines: BSReportRow[]; total: BSReportRow | null };
+  colCount: number;
+  comparing: boolean;
+}) {
+  return (
+    <>
+      <tr className="bg-slate-50 dark:bg-slate-900/60">
+        <td colSpan={colCount} className="px-3 py-2 pl-5 text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+          {group.name}
+        </td>
+      </tr>
+      {group.lines.map((r) => (
+        <tr key={`${r.accountCode}-${r.accountName}`} className={rkRow}>
+          <td className="whitespace-nowrap px-3 py-2 pl-5 font-mono font-semibold text-emerald-800 dark:text-emerald-400">
+            {r.accountCode || "—"}
+          </td>
+          <td className="min-w-[220px] px-3 py-2 pl-6">
+            {r.accountName}
+            {!r.accountCode && (
+              <span className="ml-2 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                From P&amp;L
+              </span>
+            )}
+          </td>
+          <td
+            className={`bg-emerald-100/40 px-3 py-2 text-right font-bold tabular-nums dark:bg-emerald-950/20 ${
+              r.amount < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-800 dark:text-emerald-400"
+            }`}
+          >
+            {fmtMoney(r.amount)}
+          </td>
+          {comparing && <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(r.priorAmount ?? 0)}</td>}
+          {comparing && (
+            <td className="px-3 py-2 pr-5 text-right tabular-nums">
+              <ChangeCell current={r.amount} prior={r.priorAmount} />
+            </td>
+          )}
+        </tr>
+      ))}
+      {group.total && (
+        <tr className="border-t border-slate-200 bg-emerald-50/50 font-semibold dark:border-slate-700 dark:bg-emerald-950/20">
+          <td colSpan={2} className="px-3 py-2 pl-5 text-right text-slate-700 dark:text-slate-200">
+            {group.total.accountName}
+          </td>
+          <td className="px-3 py-2 text-right font-bold tabular-nums">{fmtMoney(group.total.amount)}</td>
+          {comparing && <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(group.total.priorAmount ?? 0)}</td>}
+          {comparing && (
+            <td className="px-3 py-2 pr-5 text-right tabular-nums">
+              <ChangeCell current={group.total.amount} prior={group.total.priorAmount} />
+            </td>
+          )}
+        </tr>
+      )}
+    </>
+  );
+}
+
+function TotalBand({ label, value, prior, icon }: { label: string; value: number; prior: number | null; icon: string }) {
+  const negative = value < 0;
+  return (
+    <div
+      className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 ${
+        negative
+          ? "border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/30"
+          : "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30"
+      }`}
+    >
+      <div className="flex items-center gap-2.5">
+        <span className={`flex h-9 w-9 items-center justify-center rounded-xl text-white ${negative ? "bg-rose-600" : "bg-emerald-700"}`}>
+          <Icon icon={icon} className="h-5 w-5" />
+        </span>
+        <p className={`text-sm font-extrabold ${negative ? "text-rose-800 dark:text-rose-200" : "text-emerald-900 dark:text-emerald-100"}`}>
+          {label}
+        </p>
+      </div>
+      <div className="text-right">
+        <p className={`text-lg font-extrabold tabular-nums ${negative ? "text-rose-700 dark:text-rose-300" : "text-emerald-800 dark:text-emerald-300"}`}>
+          {fmtMoney(value)}
+        </p>
+        {prior !== null && (
+          <p className="text-[11px] text-slate-500">
+            Was {fmtMoney(prior)} · <ChangeCell current={value} prior={prior} />
+          </p>
         )}
-
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-emerald-900 bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold text-right">
-                <th className="px-4 py-3 text-left">
-                  Financial Statement Group
-                </th>
-                <th className="px-4 py-3 w-44 border-l border-slate-200">
-                  Selected Period
-                </th>
-                {comparePrior && (
-                  <th className="px-4 py-3 w-44 border-l border-slate-200">
-                    Prior Period
-                  </th>
-                )}
-              </tr>
-              <tr className="border-b border-slate-200 bg-slate-50 text-slate-400 font-mono text-[11px] text-right">
-                <th className="px-4 py-1.5 font-normal text-left">
-                  General Ledger Asset & Liability Classes
-                </th>
-                <th className="px-4 py-1.5 font-normal border-l border-slate-100">
-                  {toDate}
-                </th>
-                {comparePrior && (
-                  <th className="px-4 py-1.5 font-normal border-l border-slate-100">
-                    {getPriorPeriodDateString(toDate)}
-                  </th>
-                )}
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
-              {!hasGenerated ? (
-                <tr>
-                  <td
-                    colSpan={comparePrior ? 3 : 2}
-                    className="text-center py-20 text-slate-400 font-normal"
-                  >
-                    <div className="flex flex-col items-center justify-center space-y-2 max-w-sm mx-auto">
-                      <p className="text-xs font-semibold text-slate-700">
-                        Statement Ready to Compile
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        Click{" "}
-                        <strong className="text-emerald-700">
-                          Generate Report
-                        </strong>{" "}
-                        to snapshot your comparative financial position values.
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-              ) : tableData.length > 0 ? (
-                tableData.map((row, index) => {
-                  let rowStyle = "hover:bg-slate-50/40 font-normal";
-
-                  if (row.rowType === "section_total") {
-                    rowStyle =
-                      "bg-slate-50/80 font-bold text-slate-900 border-t border-slate-200";
-                  } else if (
-                    row.rowType === "calculated_group" ||
-                    row.rowType === "grand_total"
-                  ) {
-                    rowStyle =
-                      "bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300 border-b-4 border-double border-slate-400 capitalize tracking-wide text-[11px]";
-                  }
-
-                  return (
-                    <tr
-                      key={`${row.accountCode || ""}-${row.accountName}-${index}`}
-                      className={rowStyle}
-                    >
-                      <td
-                        className={`px-4 py-2 text-left ${row.rowType === "section_total" ? "font-bold" : ""}`}
-                        style={{ paddingLeft: `${row.level * 16 + 16}px` }}
-                      >
-                        {row.accountCode && (
-                          <span className="font-mono text-slate-400 mr-3 text-[11px] font-normal">
-                            {row.accountCode}
-                          </span>
-                        )}
-                        <span>{row.accountName}</span>
-                      </td>
-                      <td className="px-4 py-2 text-right font-mono font-medium border-l border-slate-100">
-                        {/* Summary headers with no child entries display blank fields matching legacy layout */}
-                        {row.rowType === "section_total" &&
-                        row.accountCode === null &&
-                        row.amount === 0
-                          ? ""
-                          : formatCurrency(row.amount)}
-                      </td>
-                      {comparePrior && (
-                        <td className="px-4 py-2 text-right font-mono font-medium border-l border-slate-100 text-slate-600">
-                          {row.rowType === "section_total" &&
-                          row.accountCode === null &&
-                          row.priorAmount === 0
-                            ? ""
-                            : formatCurrency(row.priorAmount)}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td
-                    colSpan={comparePrior ? 3 : 2}
-                    className="text-center py-12 text-slate-400"
-                  >
-                    No ledger entry tracking records observed matching this
-                    snapshot cutoff parameters.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
       </div>
     </div>
   );

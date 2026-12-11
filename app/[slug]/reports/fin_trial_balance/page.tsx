@@ -2,22 +2,48 @@
 
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { ReportHeader } from "@/app/components/reports/ReportHeader";
+import { format, startOfDay, startOfMonth } from "date-fns";
+import * as XLSX from "xlsx";
+import { Icon } from "@iconify/react";
 
-import {
-  AccountOption,
-  ReportFilters,
-} from "@/app/components/reports/ReportFilters";
-import { Loader2, Play } from "lucide-react";
-import { useLoader } from "@/app/context/LoaderContext";
+import { DatePicker } from "@/components/ui/date-picker";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
+import {
+  ErrorBanner,
+  Field,
+  FilterCard,
+  GrandTotalPanel,
+  GroupCard,
+  KpiTiles,
+  ReportEmpty,
+  ReportHeroBar,
+  ReportLoading,
+  Segmented,
+  fmtDate,
+  fmtMoney,
+  rkBody,
+  rkFootRow,
+  rkHeadRow,
+  rkHeadStrong,
+  rkInput,
+  rkRow,
+  rkTh,
+  useCompanyName,
+} from "@/app/components/reports/ReportKit";
 
-interface TrialBalanceRow {
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
+
+type TrialBalanceRow = {
+  id: string;
   accountCode: string;
   accountName: string;
-  isSummary: boolean;
+  glAccountType: string;
+  accountType: string;
+  kind: "posting" | "heading" | "total";
   level: number;
   openingDebit: number;
   openingCredit: number;
@@ -25,427 +51,537 @@ interface TrialBalanceRow {
   periodCredit: number;
   closingDebit: number;
   closingCredit: number;
-}
+};
+
+type Totals = Pick<
+  TrialBalanceRow,
+  "openingDebit" | "openingCredit" | "periodDebit" | "periodCredit" | "closingDebit" | "closingCredit"
+>;
+
+type AccountOption = { id: string; code: string; name: string };
+type ViewType = "summary" | "detailed";
+type YesNo = "yes" | "no";
+type Generated = { from: Date; to: Date; viewType: ViewType; fromAccount: string; toAccount: string };
+
+const ZERO: Totals = { openingDebit: 0, openingCredit: 0, periodDebit: 0, periodCredit: 0, closingDebit: 0, closingCredit: 0 };
+
+/** Account types in balance sheet then P&L order. */
+const TYPE_ORDER: { key: string; label: string; icon: string }[] = [
+  { key: "ASSET", label: "Assets", icon: "tabler:building-bank" },
+  { key: "LIABILITY", label: "Liabilities", icon: "tabler:receipt" },
+  { key: "EQUITY", label: "Equity", icon: "tabler:chart-pie" },
+  { key: "REVENUE", label: "Revenue", icon: "tabler:trending-up" },
+  { key: "INCOME", label: "Income", icon: "tabler:trending-up" },
+  { key: "COST_OF_SALES", label: "Cost of Sales", icon: "tabler:shopping-cart" },
+  { key: "EXPENSE", label: "Expenses", icon: "tabler:coins" },
+];
+
+const typeInfo = (key: string) =>
+  TYPE_ORDER.find((t) => t.key === key) ?? {
+    key,
+    label: key ? key.charAt(0) + key.slice(1).toLowerCase().replace(/_/g, " ") : "Other",
+    icon: "tabler:folder",
+  };
+
+const sumRows = (rows: TrialBalanceRow[]): Totals =>
+  rows.reduce(
+    (acc, r) => {
+      if (r.kind !== "posting") return acc;
+      (Object.keys(ZERO) as (keyof Totals)[]).forEach((k) => (acc[k] += Number(r[k]) || 0));
+      return acc;
+    },
+    { ...ZERO },
+  );
+
+const amt = (v: number) => fmtMoney(v, { dash: true });
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
 export default function TrialBalanceReport() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
-  const [fromDate, setFromDate] = useState(
-    new Date().toISOString().split("T")[0],
-  );
-  const [toDate, setToDate] = useState(new Date().toISOString().split("T")[0]);
+  const companyName = useCompanyName();
+
+  const [loading, setLoading] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Filters
+  const [fromDate, setFromDate] = useState<Date | undefined>(startOfMonth(new Date()));
+  const [toDate, setToDate] = useState<Date | undefined>(startOfDay(new Date()));
+  const [viewType, setViewType] = useState<ViewType>("summary");
   const [fromAccount, setFromAccount] = useState("");
   const [toAccount, setToAccount] = useState("");
-  const [viewType, setViewType] = useState<"summary" | "detailed">("summary");
-  const [showBalances, setShowBalances] = useState(true);
+  const [showBalancesOpt, setShowBalancesOpt] = useState<YesNo>("yes");
+  const [showMore, setShowMore] = useState(true);
+  const [accounts, setAccounts] = useState<AccountOption[]>([]);
 
-  const [isProcessing, setIsProcessing] = useState<"pdf" | "xlsx" | null>(null);
-  const [tableData, setTableData] = useState<TrialBalanceRow[]>([]);
-  const [isLoadingTable, setIsLoadingTable] = useState(false);
-  const [availableAccounts, setAvailableAccounts] = useState<AccountOption[]>(
-    [],
-  );
+  // Results
+  const [rows, setRows] = useState<TrialBalanceRow[]>([]);
+  const [totals, setTotals] = useState<Totals>(ZERO);
+  const [activeCount, setActiveCount] = useState(0);
+  const [generated, setGenerated] = useState<Generated | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
-  const [hasGenerated, setHasGenerated] = useState(false);
-  const { show, hide } = useLoader();
+  const showBalances = showBalancesOpt === "yes";
 
-  // 1. Fetch G/L Account drop-down options on component mount
   useEffect(() => {
-    async function loadOptions() {
-      try {
-        const response = await fetch("/api/reports/accounts-options");
-        if (response.ok) {
-          const data = await response.json();
-          setAvailableAccounts(data);
-        }
-      } catch (err) {
-        console.error("Error loading account dropdown list:", err);
-      }
-    }
-    loadOptions();
+    let cancelled = false;
+    fetch("/api/reports/accounts-options")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data: AccountOption[]) => {
+        if (!cancelled && Array.isArray(data)) setAccounts(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleGenerateReport = async () => {
-    try {
-      setIsLoadingTable(true);
-      setHasGenerated(true); // Flag that user explicitly ran the filter criteria
-
-      const response = await fetch("/api/reports/trial-balance", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fromDate,
-          toDate,
-          fromAccount,
-          toAccount,
-          viewType,
-          format: "json",
-        }),
-      });
-
-      if (!response.ok) throw new Error("Failed to fetch report data.");
-
-      const data = await response.json();
-      setTableData(data);
-    } catch (err) {
-      console.error(err);
-      alert("Error generating on-screen report layout.");
-    } finally {
-      setIsLoadingTable(false);
-    }
-  };
-
-  const handleExport = async (exportFormat: "pdf" | "xlsx") => {
-    if (!hasGenerated) {
-      alert("Please generate the report on-screen before exporting files.");
+    if (!fromDate || !toDate) {
+      setValidationError("Please choose both the From and To dates.");
       return;
     }
+    if (fromDate > toDate) {
+      setValidationError("The From date must be on or before the To date.");
+      return;
+    }
+    if (fromAccount && toAccount && fromAccount > toAccount) {
+      setValidationError("The From account must come before the To account.");
+      return;
+    }
+    setValidationError(null);
+    setLoadError(null);
+
     try {
-      setIsProcessing(exportFormat);
-      const response = await fetch("/api/reports/trial-balance", {
+      setLoading(true);
+      const res = await fetch("/api/reports/trial-balance", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          fromDate,
-          toDate,
+          fromDate: format(fromDate, "yyyy-MM-dd"),
+          toDate: format(toDate, "yyyy-MM-dd"),
           fromAccount,
           toAccount,
           viewType,
-          format: exportFormat,
         }),
       });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Failed to generate the trial balance.");
 
-      if (!response.ok)
-        throw new Error("Failed to generate binary report stream.");
-
-      const blob = await response.blob();
-      const blobUrl = window.URL.createObjectURL(blob);
-
-      if (exportFormat === "pdf") {
-        window.open(blobUrl, "_blank");
-      } else {
-        const link = document.createElement("a");
-        link.href = blobUrl;
-        link.setAttribute(
-          "download",
-          `Trial_Balance_${fromDate}_to_${toDate}.xlsx`,
-        );
-        document.body.appendChild(link);
-        link.click();
-        link.parentNode?.removeChild(link);
-      }
+      setRows(Array.isArray(json.data) ? json.data : []);
+      setTotals({ ...ZERO, ...(json.totals || {}) });
+      setActiveCount(Number(json.accountsWithActivity) || 0);
+      setGenerated({ from: fromDate, to: toDate, viewType, fromAccount, toAccount });
+      setCollapsed({});
     } catch (err) {
       console.error(err);
-      alert("Error processing your print template stream request.");
+      setLoadError(err instanceof Error ? err.message : "Failed to generate the report.");
     } finally {
-      setIsProcessing(null);
+      setLoading(false);
     }
   };
 
-  const formatCurrency = (val: number) =>
-    val === 0
-      ? "—"
-      : new Intl.NumberFormat("en-US", { minimumFractionDigits: 2 }).format(
-          val,
-        );
+  const handleClearFilters = () => {
+    setFromDate(startOfMonth(new Date()));
+    setToDate(startOfDay(new Date()));
+    setViewType("summary");
+    setFromAccount("");
+    setToAccount("");
+    setShowBalancesOpt("yes");
+    setRows([]);
+    setTotals(ZERO);
+    setActiveCount(0);
+    setGenerated(null);
+    setValidationError(null);
+    setLoadError(null);
+  };
 
-  // Dynamic summary aggregations across current live records
-  const totalOpeningDebit = tableData.reduce(
-    (acc, r) => acc + (r.level === 0 ? Number(r.openingDebit) : 0),
-    0,
-  );
-  const totalOpeningCredit = tableData.reduce(
-    (acc, r) => acc + (r.level === 0 ? Number(r.openingCredit) : 0),
-    0,
-  );
-  const totalPeriodDebit = tableData.reduce(
-    (acc, r) => acc + (r.level === 0 ? Number(r.periodDebit) : 0),
-    0,
-  );
-  const totalPeriodCredit = tableData.reduce(
-    (acc, r) => acc + (r.level === 0 ? Number(r.periodCredit) : 0),
-    0,
-  );
-  const totalClosingDebit = tableData.reduce(
-    (acc, r) => acc + (r.level === 0 ? Number(r.closingDebit) : 0),
-    0,
-  );
-  const totalClosingCredit = tableData.reduce(
-    (acc, r) => acc + (r.level === 0 ? Number(r.closingCredit) : 0),
-    0,
+  /* Summary: posting accounts grouped by account type */
+  const groups = useMemo(() => {
+    if (generated?.viewType !== "summary") return [];
+    const map = new Map<string, TrialBalanceRow[]>();
+    rows.forEach((r) => {
+      const key = r.accountType || "OTHER";
+      map.set(key, [...(map.get(key) ?? []), r]);
+    });
+    const rank = (k: string) => {
+      const i = TYPE_ORDER.findIndex((t) => t.key === k);
+      return i === -1 ? 99 : i;
+    };
+    return [...map.entries()].sort((a, b) => rank(a[0]) - rank(b[0])).map(([key, list]) => ({ key, rows: list }));
+  }, [rows, generated]);
+
+  const hasData = rows.length > 0;
+  const periodText = generated ? `${fmtDate(generated.from)} – ${fmtDate(generated.to)}` : "";
+  const periodDiff = Math.round((totals.periodDebit - totals.periodCredit) * 100) / 100;
+  const closingDiff = Math.round((totals.closingDebit - totals.closingCredit) * 100) / 100;
+  const balanced = Math.abs(closingDiff) < 0.01 && Math.abs(periodDiff) < 0.01;
+
+  const accountLabel = (code: string) => {
+    const a = accounts.find((x) => x.code === code);
+    return a ? `${a.code} ${a.name}` : code;
+  };
+  const rangeText = generated
+    ? generated.fromAccount || generated.toAccount
+      ? ` · accounts ${generated.fromAccount || "first"} to ${generated.toAccount || "last"}`
+      : ""
+    : "";
+
+  /* Export */
+  const exportRows = () =>
+    rows.map((r) => ({
+      "G/L No.": r.accountCode,
+      "Account Name": `${"  ".repeat(generated?.viewType === "detailed" ? r.level : 0)}${r.accountName}`,
+      Type: r.glAccountType,
+      ...(showBalances ? { "Opening Debit": r.openingDebit, "Opening Credit": r.openingCredit } : {}),
+      "Period Debit": r.periodDebit,
+      "Period Credit": r.periodCredit,
+      ...(showBalances ? { "Closing Debit": r.closingDebit, "Closing Credit": r.closingCredit } : {}),
+    }));
+
+  const exportTo = (bookType: "xlsx" | "csv") => {
+    const sheetRows = [
+      ...exportRows(),
+      {
+        "G/L No.": "",
+        "Account Name": "Total",
+        Type: "",
+        ...(showBalances ? { "Opening Debit": totals.openingDebit, "Opening Credit": totals.openingCredit } : {}),
+        "Period Debit": totals.periodDebit,
+        "Period Credit": totals.periodCredit,
+        ...(showBalances ? { "Closing Debit": totals.closingDebit, "Closing Credit": totals.closingCredit } : {}),
+      },
+    ];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(sheetRows), "Trial Balance");
+    const stamp = generated ? `${format(generated.from, "yyyyMMdd")}_${format(generated.to, "yyyyMMdd")}` : format(new Date(), "yyyyMMdd");
+    XLSX.writeFile(workbook, `Trial_Balance_${stamp}.${bookType}`, { bookType });
+  };
+
+  /* Table */
+  const numCols = showBalances ? 6 : 2;
+
+  const renderTable = (list: TrialBalanceRow[], footLabel: string, detailed: boolean) => {
+    const t = detailed ? totals : sumRows(list);
+    return (
+      <table className="w-full border-collapse text-left text-xs">
+        <thead>
+          <tr className={rkHeadRow}>
+            <th rowSpan={2} className={`${rkTh} w-24 pl-5 align-bottom`}>
+              G/L No.
+            </th>
+            <th rowSpan={2} className={`${rkTh} align-bottom`}>
+              Account Name
+            </th>
+            {showBalances && (
+              <th colSpan={2} className={`${rkTh} border-l border-emerald-700/60 text-center`}>
+                Opening Balance
+              </th>
+            )}
+            <th colSpan={2} className={`${rkTh} ${rkHeadStrong} border-l border-emerald-700/60 text-center`}>
+              Selected Period
+            </th>
+            {showBalances && (
+              <th colSpan={2} className={`${rkTh} border-l border-emerald-700/60 pr-5 text-center`}>
+                Closing Balance
+              </th>
+            )}
+          </tr>
+          <tr className={rkHeadRow}>
+            {showBalances && (
+              <>
+                <th className={`${rkTh} border-l border-emerald-700/60 text-right`}>Debit</th>
+                <th className={`${rkTh} text-right`}>Credit</th>
+              </>
+            )}
+            <th className={`${rkTh} ${rkHeadStrong} border-l border-emerald-700/60 text-right`}>Debit</th>
+            <th className={`${rkTh} ${rkHeadStrong} text-right`}>Credit</th>
+            {showBalances && (
+              <>
+                <th className={`${rkTh} border-l border-emerald-700/60 text-right`}>Debit</th>
+                <th className={`${rkTh} pr-5 text-right`}>Credit</th>
+              </>
+            )}
+          </tr>
+        </thead>
+        <tbody className={rkBody}>
+          {list.map((r) => {
+            const heading = r.kind === "heading";
+            const total = r.kind === "total";
+            return (
+              <tr
+                key={r.id}
+                className={
+                  heading
+                    ? "bg-slate-50 dark:bg-slate-900/60"
+                    : total
+                      ? "bg-emerald-50/70 font-bold dark:bg-emerald-950/30"
+                      : rkRow
+                }
+              >
+                <td
+                  className={`whitespace-nowrap px-3 py-2 pl-5 font-mono ${
+                    heading || total ? "font-bold text-slate-800 dark:text-slate-100" : "font-semibold text-emerald-800 dark:text-emerald-400"
+                  }`}
+                >
+                  {r.accountCode}
+                </td>
+                <td className="min-w-[220px] px-3 py-2">
+                  <span
+                    style={{ paddingLeft: detailed ? `${Math.min(r.level, 6) * 14}px` : undefined }}
+                    className={heading ? "font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200" : total ? "font-bold" : ""}
+                  >
+                    {r.accountName}
+                  </span>
+                </td>
+                {heading ? (
+                  <td colSpan={numCols} />
+                ) : (
+                  <>
+                    {showBalances && (
+                      <>
+                        <td className="border-l border-slate-100 px-3 py-2 text-right tabular-nums dark:border-slate-800">
+                          {amt(r.openingDebit)}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">{amt(r.openingCredit)}</td>
+                      </>
+                    )}
+                    <td className="border-l border-slate-100 bg-emerald-100/40 px-3 py-2 text-right font-semibold tabular-nums text-emerald-800 dark:border-slate-800 dark:bg-emerald-950/20 dark:text-emerald-400">
+                      {amt(r.periodDebit)}
+                    </td>
+                    <td className="bg-emerald-100/40 px-3 py-2 text-right font-semibold tabular-nums text-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-400">
+                      {amt(r.periodCredit)}
+                    </td>
+                    {showBalances && (
+                      <>
+                        <td className="border-l border-slate-100 px-3 py-2 text-right font-semibold tabular-nums dark:border-slate-800">
+                          {amt(r.closingDebit)}
+                        </td>
+                        <td className="px-3 py-2 pr-5 text-right font-semibold tabular-nums">{amt(r.closingCredit)}</td>
+                      </>
+                    )}
+                  </>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot>
+          <tr className={rkFootRow}>
+            <td colSpan={2} className="px-3 py-2.5 pl-5 text-right">
+              {footLabel}
+            </td>
+            {showBalances && (
+              <>
+                <td className="px-3 py-2.5 text-right tabular-nums">{amt(t.openingDebit)}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{amt(t.openingCredit)}</td>
+              </>
+            )}
+            <td className="bg-emerald-700 px-3 py-2.5 text-right tabular-nums text-white">{amt(t.periodDebit)}</td>
+            <td className="bg-emerald-700 px-3 py-2.5 text-right tabular-nums text-white">{amt(t.periodCredit)}</td>
+            {showBalances && (
+              <>
+                <td className="px-3 py-2.5 text-right tabular-nums">{amt(t.closingDebit)}</td>
+                <td className="px-3 py-2.5 pr-5 text-right tabular-nums">{amt(t.closingCredit)}</td>
+              </>
+            )}
+          </tr>
+        </tfoot>
+      </table>
+    );
+  };
+
+  const accountSelect = (value: string, onChange: (v: string) => void, placeholder: string) => (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={rkInput}>
+      <option value="">{placeholder}</option>
+      {accounts.map((a) => (
+        <option key={a.id} value={a.code}>
+          {a.code} · {a.name}
+        </option>
+      ))}
+    </select>
   );
 
   return (
     <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
-          // { label: "Reports", href: `/${slug}/reports` },
           { label: "All Reports", href: `/${slug}/reports` },
-          { label: "Trial Balance Report" },
+          { label: "Trial Balance Ledger" },
         ]}
       />
-      <ReportHeader
-        icon="tabler:scale-outline"
+
+      <ReportHeroBar
+        slug={slug}
+        icon="tabler:scale"
         title="Trial Balance Ledger"
-        subtitle="Multi-period ledger performance verification"
-        onExportPdf={() => handleExport("pdf")}
-        onExportExcel={() => handleExport("xlsx")}
-        isProcessing={isProcessing}
+        subtitle="Opening balance, period debits and credits, and closing balance for every G/L account."
+        canExport={hasData}
+        onExcel={() => exportTo("xlsx")}
+        onCsv={() => exportTo("csv")}
       />
 
-      <ReportFilters
-        fromDate={fromDate}
-        setFromDate={setFromDate}
-        toDate={toDate}
-        setToDate={setToDate}
-        fromAccount={fromAccount}
-        setFromAccount={setFromAccount}
-        toAccount={toAccount}
-        setToAccount={setToAccount}
-        showBalances={showBalances}
-        setShowBalances={setShowBalances}
-        accountsList={availableAccounts}
-        onGenerate={handleGenerateReport}
-        onClear={() => {
-          setFromAccount("");
-          setToAccount("");
-          setTableData([]);
-          setHasGenerated(false);
-        }}
-        hideFromDate={false} // Clean presentation mode flag
-        showAccountRanges={true} // Clean dropdown visibility flag
-        showOpeningClosingToggle={true}
+      <FilterCard
+        showMore={showMore}
+        onToggleMore={() => setShowMore((v) => !v)}
+        validationError={validationError}
+        loading={loading}
+        onClear={handleClearFilters}
+        onGenerate={() => void handleGenerateReport()}
+        more={
+          <>
+            <Field label="From Account">{accountSelect(fromAccount, setFromAccount, "First account")}</Field>
+            <Field label="To Account">{accountSelect(toAccount, setToAccount, "Last account")}</Field>
+            <Field label="Opening & Closing Balances">
+              <Segmented
+                value={showBalancesOpt}
+                onChange={setShowBalancesOpt}
+                options={[
+                  { value: "yes", label: "Show" },
+                  { value: "no", label: "Hide" },
+                ]}
+              />
+            </Field>
+          </>
+        }
       >
-        <div className="flex flex-col space-y-1">
-          <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
-            Format Depth
-          </label>
-          <select
+        <Field label="From Date" required>
+          <DatePicker
+            value={fromDate}
+            onChange={(d) => {
+              setFromDate(d);
+              if (d) setValidationError(null);
+            }}
+            className={rkInput}
+          />
+        </Field>
+        <Field label="To Date" required>
+          <DatePicker
+            value={toDate}
+            onChange={(d) => {
+              setToDate(d);
+              if (d) setValidationError(null);
+            }}
+            className={rkInput}
+          />
+        </Field>
+        <Field label="Layout" wide>
+          <Segmented
             value={viewType}
-            onChange={(e) =>
-              setViewType(e.target.value as "summary" | "detailed")
+            onChange={setViewType}
+            options={[
+              { value: "summary", label: "Summary (accounts with balances)" },
+              { value: "detailed", label: "Detailed (full chart)" },
+            ]}
+          />
+        </Field>
+      </FilterCard>
+
+      <ErrorBanner message={loadError} />
+
+      {hasData && generated && (
+        <div className="hidden print:block">
+          <h1 className="text-xl font-bold">Trial Balance</h1>
+          <p className="text-sm">
+            {companyName} · {periodText}
+            {rangeText}
+          </p>
+        </div>
+      )}
+
+      {hasData && (
+        <KpiTiles
+          items={[
+            { label: "Accounts with activity", value: activeCount.toLocaleString("en-GB"), icon: "tabler:list-numbers", tone: "emerald" },
+            { label: "Period Debits", value: fmtMoney(totals.periodDebit), icon: "tabler:arrow-down-right", tone: "teal" },
+            { label: "Period Credits", value: fmtMoney(totals.periodCredit), icon: "tabler:arrow-up-right", tone: "lime" },
+            balanced
+              ? { label: "Trial balance", value: "Balanced", icon: "tabler:circle-check", tone: "amber" }
+              : {
+                  label: "Out of balance by",
+                  value: fmtMoney(Math.abs(Math.abs(closingDiff) >= 0.01 ? closingDiff : periodDiff)),
+                  icon: "tabler:alert-triangle",
+                  tone: "rose",
+                },
+          ]}
+        />
+      )}
+
+      {loading ? (
+        <ReportLoading text="Generating trial balance..." />
+      ) : !hasData ? (
+        <ReportEmpty
+          title={generated ? "No accounts with balances for these filters." : "Set your filters and generate the trial balance."}
+          hint={
+            generated
+              ? "Try a wider period or account range, or switch to the Detailed layout to see the full chart."
+              : "Summary lists the accounts with balances grouped by type. Detailed shows the whole chart with headings and totals."
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          {generated?.viewType === "detailed" ? (
+            <GroupCard
+              icon="tabler:sitemap"
+              title="Chart of accounts"
+              subtitle={`${periodText}${rangeText} · ${rows.length} rows${companyName ? ` · ${companyName}` : ""}`}
+            >
+              <div className="overflow-x-auto">{renderTable(rows, "Total (posting accounts)", true)}</div>
+            </GroupCard>
+          ) : (
+            groups.map((g) => {
+              const info = typeInfo(g.key);
+              const t = sumRows(g.rows);
+              const net = t.closingDebit - t.closingCredit;
+              return (
+                <GroupCard
+                  key={g.key}
+                  icon={info.icon}
+                  title={info.label}
+                  subtitle={`${g.rows.length} ${g.rows.length === 1 ? "account" : "accounts"} · ${periodText}`}
+                  chips={[
+                    { text: `Dr ${fmtMoney(t.periodDebit)}`, tone: "teal" },
+                    { text: `Cr ${fmtMoney(t.periodCredit)}`, tone: "plain" },
+                    { text: `Closing ${net < 0 ? `${fmtMoney(-net)} Cr` : `${fmtMoney(net)} Dr`}`, tone: "solid" },
+                  ]}
+                  collapsed={Boolean(collapsed[g.key])}
+                  onToggle={() => setCollapsed((prev) => ({ ...prev, [g.key]: !prev[g.key] }))}
+                >
+                  <div className="overflow-x-auto">{renderTable(g.rows, `${info.label} Total`, false)}</div>
+                </GroupCard>
+              );
+            })
+          )}
+
+          <GrandTotalPanel
+            title={`Grand Total · ${periodText}`}
+            items={[
+              { label: "Opening Debit / Credit", value: `${fmtMoney(totals.openingDebit)} / ${fmtMoney(totals.openingCredit)}` },
+              { label: "Period Debit", value: fmtMoney(totals.periodDebit), tone: "text-emerald-100" },
+              { label: "Period Credit", value: fmtMoney(totals.periodCredit), tone: "text-emerald-100" },
+              { label: "Closing Debit", value: fmtMoney(totals.closingDebit) },
+              { label: "Closing Credit", value: fmtMoney(totals.closingCredit) },
+              {
+                label: "Difference",
+                value: balanced ? "0.00" : fmtMoney(closingDiff),
+                tone: balanced ? "text-emerald-100" : "text-rose-200",
+              },
+            ]}
+            note={
+              <span className="inline-flex items-center gap-1.5">
+                <Icon icon={balanced ? "tabler:circle-check" : "tabler:alert-triangle"} className="h-4 w-4" />
+                {balanced
+                  ? "Debits equal credits: the trial balance is in balance."
+                  : "Debits and credits do not agree. Check for one-sided or unbalanced postings in this period."}
+              </span>
             }
-            className="h-9 w-full rounded border-0 bg-white dark:bg-slate-950 px-2 text-xs text-slate-900 dark:text-slate-100 outline-none ring-1 ring-slate-300 dark:ring-slate-700 transition focus:bg-white focus:text-slate-900"
-          >
-            <option value="summary" className="text-slate-900">
-              Summary Layout
-            </option>
-            <option value="detailed" className="text-slate-900">
-              Detailed Layout
-            </option>
-          </select>
+          />
         </div>
-      </ReportFilters>
-
-      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D] relative">
-        {isLoadingTable && (
-          <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 backdrop-blur-[1px]">
-            <div className="flex items-center space-x-2 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-lg text-xs font-semibold">
-              <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
-              <span>Compiling ledger window...</span>
-            </div>
-          </div>
-        )}
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-emerald-900 bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold text-center">
-                <th
-                  rowSpan={2}
-                  className="px-4 py-3 text-left border-r border-slate-200 w-24"
-                >
-                  G/L No.
-                </th>
-                <th
-                  rowSpan={2}
-                  className="px-4 py-3 text-left border-r border-slate-200"
-                >
-                  Account Name
-                </th>
-                {showBalances && (
-                  <th
-                    colSpan={2}
-                    className="px-4 py-1.5 border-b border-slate-200 border-r border-slate-200"
-                  >
-                    Opening Balance
-                  </th>
-                )}
-                <th
-                  colSpan={2}
-                  className="px-4 py-1.5 border-b border-slate-200 border-r border-slate-200"
-                >
-                  Selected Period
-                </th>
-                {showBalances && (
-                  <th
-                    colSpan={2}
-                    className="px-4 py-1.5 border-b border-slate-200"
-                  >
-                    Closing Balance
-                  </th>
-                )}
-              </tr>
-              <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 capitalize tracking-wider font-semibold text-right">
-                {showBalances && (
-                  <>
-                    <th className="px-4 py-2 border-r border-slate-200 w-28">
-                      Debit
-                    </th>
-                    <th className="px-4 py-2 border-r border-slate-200 w-28">
-                      Credit
-                    </th>
-                  </>
-                )}
-                <th className="px-4 py-2 border-r border-slate-200 w-28">
-                  Debit
-                </th>
-                <th className="px-4 py-2 border-r border-slate-200 w-28">
-                  Credit
-                </th>
-                {showBalances && (
-                  <>
-                    <th className="px-4 py-2 border-r border-slate-200 w-28">
-                      Debit
-                    </th>
-                    <th className="px-4 py-2 w-28">Credit</th>
-                  </>
-                )}
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-slate-100 text-slate-700 font-medium font-mono text-right">
-              {!hasGenerated ? (
-                /* Initial state before user hits generate */
-                <tr>
-                  <td
-                    colSpan={showBalances ? 8 : 4}
-                    className="text-center py-16 text-slate-400 font-sans font-normal"
-                  >
-                    <div className="flex flex-col items-center justify-center space-y-2 max-w-sm mx-auto">
-                      <div className="p-3 rounded-full bg-slate-50 border border-slate-200 text-slate-400">
-                        <Play className="h-5 w-5 fill-current text-slate-400 ml-0.5" />
-                      </div>
-                      <p className="text-xs font-semibold text-slate-700">
-                        Report Ready to Generate
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        Select your ledger dates and account parameters above,
-                        then click{" "}
-                        <strong className="text-emerald-700">
-                          Generate Report
-                        </strong>{" "}
-                        to populate the workspace statement.
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-              ) : tableData.length > 0 ? (
-                /* Active loaded database state */
-                tableData.map((row) => (
-                  <tr
-                    key={row.accountCode}
-                    className={
-                      row.isSummary
-                        ? row.level === 0
-                          ? "bg-slate-50 font-bold text-slate-900 border-t border-slate-200"
-                          : "bg-white font-semibold text-slate-800"
-                        : "hover:bg-slate-50/40"
-                    }
-                  >
-                    <td className="px-4 py-2 text-left text-slate-500 font-normal">
-                      {row.accountCode}
-                    </td>
-                    <td
-                      className="px-4 py-2 text-left font-sans border-r border-slate-200"
-                      style={{ paddingLeft: `${row.level * 12 + 16}px` }}
-                    >
-                      {row.accountName}
-                    </td>
-
-                    {showBalances && (
-                      <>
-                        <td className="px-4 py-2 border-r border-slate-200">
-                          {formatCurrency(row.openingDebit)}
-                        </td>
-                        <td className="px-4 py-2 border-r border-slate-200 text-red-600">
-                          {formatCurrency(row.openingCredit)}
-                        </td>
-                      </>
-                    )}
-
-                    <td className="px-4 py-2 border-r border-slate-200">
-                      {formatCurrency(row.periodDebit)}
-                    </td>
-                    <td className="px-4 py-2 border-r border-slate-200 text-red-600">
-                      {formatCurrency(row.periodCredit)}
-                    </td>
-
-                    {showBalances && (
-                      <>
-                        <td className="px-4 py-2 border-r border-slate-200">
-                          {formatCurrency(row.closingDebit)}
-                        </td>
-                        <td className="px-4 py-2 text-red-600">
-                          {formatCurrency(row.closingCredit)}
-                        </td>
-                      </>
-                    )}
-                  </tr>
-                ))
-              ) : (
-                /* User clicked generate, but database has no ledger results */
-                <tr>
-                  <td
-                    colSpan={showBalances ? 8 : 4}
-                    className="text-center py-12 text-slate-400 font-sans font-normal"
-                  >
-                    No accounting records found matching current query
-                    boundaries.
-                  </td>
-                </tr>
-              )}
-
-              {/* Dynamic Bottom Totals Row Block */}
-              {hasGenerated && tableData.length > 0 && (
-                <tr className="bg-slate-100 font-bold border-t border-slate-300 border-b-4 border-double border-slate-400">
-                  <td
-                    colSpan={2}
-                    className="px-4 py-2.5 text-left font-sans text-slate-900 capitalize tracking-wider text-[10px]"
-                  >
-                    Balanced Ledger Total
-                  </td>
-                  {showBalances && (
-                    <>
-                      <td className="px-4 py-2.5 border-r border-slate-200">
-                        {formatCurrency(totalOpeningDebit)}
-                      </td>
-                      <td className="px-4 py-2.5 border-r border-slate-200 text-red-600">
-                        {formatCurrency(totalOpeningCredit)}
-                      </td>
-                    </>
-                  )}
-                  <td className="px-4 py-2.5 border-r border-slate-200">
-                    {formatCurrency(totalPeriodDebit)}
-                  </td>
-                  <td className="px-4 py-2.5 border-r border-slate-200 text-red-600">
-                    {formatCurrency(totalPeriodCredit)}
-                  </td>
-                  {showBalances && (
-                    <>
-                      <td className="px-4 py-2.5 border-r border-slate-200">
-                        {formatCurrency(totalClosingDebit)}
-                      </td>
-                      <td className="px-4 py-2.5 text-red-600">
-                        {formatCurrency(totalClosingCredit)}
-                      </td>
-                    </>
-                  )}
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

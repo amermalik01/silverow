@@ -1,163 +1,222 @@
 // app/api/reports/trial-balance/route.ts
+//
+// Trial balance from the general ledger (gl_ledger_entries, the same figures the
+// chart of accounts shows). For each account: opening balance before the period,
+// debits and credits inside it, and the closing balance at its end.
+//
+// POST { fromDate, toDate, fromAccount?, toAccount?, viewType: "summary" | "detailed" }
+//   summary  – posting accounts that have a balance or activity
+//   detailed – the whole chart: categories, headings, posting and end-total rows
 
 import { NextResponse } from "next/server";
+
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 
+export const dynamic = "force-dynamic";
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+type DbRow = {
+  id: string;
+  code: string;
+  name: string;
+  gl_account_type: string | null;
+  account_type: string | null;
+  range_start_code: string | null;
+  range_end_code: string | null;
+  depth: number;
+  net_opening: string;
+  period_debit: string;
+  period_credit: string;
+};
+
+export type TrialBalanceRow = {
+  id: string;
+  accountCode: string;
+  accountName: string;
+  glAccountType: string;
+  accountType: string;
+  /** Posting accounts carry figures; headings only label, end totals sum a code range. */
+  kind: "posting" | "heading" | "total";
+  level: number;
+  openingDebit: number;
+  openingCredit: number;
+  periodDebit: number;
+  periodCredit: number;
+  closingDebit: number;
+  closingCredit: number;
+};
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+/** A signed balance as debit / credit columns. */
+const split = (net: number) => ({ debit: net > 0 ? round(net) : 0, credit: net < 0 ? round(-net) : 0 });
+
+function kindOf(glType: string | null): TrialBalanceRow["kind"] {
+  const t = (glType || "Posting").toLowerCase();
+  if (t === "posting") return "posting";
+  if (t === "end total" || t === "total") return "total";
+  return "heading";
+}
+
 export async function POST(request: Request) {
   try {
-    // 1. Authenticate and verify company context
     const companyId = await getCompanyId();
     if (!companyId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { 
-      fromDate, 
-      toDate, 
-      fromAccount, 
-      toAccount, 
-      viewType, 
-      format 
-    } = body;
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const fromDate = String(body.fromDate ?? "");
+    const toDate = String(body.toDate ?? "");
+    const fromAccount = String(body.fromAccount ?? "").trim();
+    const toAccount = String(body.toAccount ?? "").trim();
+    const viewType = body.viewType === "detailed" ? "detailed" : "summary";
 
-    if (!fromDate || !toDate) {
-      return NextResponse.json({ error: "Missing required date parameters" }, { status: 400 });
+    if (!DATE.test(fromDate) || !DATE.test(toDate)) {
+      return NextResponse.json({ error: "Please choose both the From and To dates." }, { status: 400 });
+    }
+    if (fromDate > toDate) {
+      return NextResponse.json({ error: "The From date must be on or before the To date." }, { status: 400 });
     }
 
-    // 2. Multi-Period Balance Accumulation Query
-    const query = `
-      WITH period_activity AS (
-          SELECT 
-              jel.account_id,
-              -- Opening Balances: Summing everything posted prior to the From Date
-              SUM(CASE WHEN je.entry_date < $2 THEN jel.debit - jel.credit ELSE 0 END) AS net_opening,
-              
-              -- Period Changes: Summing activity occurring strictly inside the date window
-              SUM(CASE WHEN je.entry_date >= $2 AND je.entry_date <= $3 THEN jel.debit ELSE 0 END) AS period_debit,
-              SUM(CASE WHEN je.entry_date >= $2 AND je.entry_date <= $3 THEN jel.credit ELSE 0 END) AS period_credit
-          FROM journal_entry_lines jel
-          JOIN journal_entries je ON jel.journal_id = je.id
-          WHERE je.company_id = $1 
-            AND je.is_posted = TRUE
-            AND je.entry_date <= $3
-          GROUP BY jel.account_id
+    const res = await pool.query<DbRow>(
+      `
+      WITH RECURSIVE tree AS (
+        SELECT a.id, a.parent_id, 0 AS depth
+        FROM chart_of_accounts a
+        WHERE a.company_id = $1
+        UNION ALL
+        SELECT t.id, p.parent_id, t.depth + 1
+        FROM tree t
+        JOIN chart_of_accounts p ON p.id = t.parent_id
+        WHERE t.depth < 10
       ),
-      processed_accounts AS (
-          SELECT 
-              coa.code AS "accountCode",
-              coa.name AS "accountName",
-              coa.account_type::TEXT AS "accountType",
-              coa.is_summary AS "isSummary",
-              CASE WHEN coa.parent_id IS NULL THEN 0 ELSE 1 END AS "level",
-              
-              -- Compute Opening Split
-              CASE WHEN COALESCE(pa.net_opening, 0) > 0 THEN COALESCE(pa.net_opening, 0) ELSE 0 END AS "openingDebit",
-              CASE WHEN COALESCE(pa.net_opening, 0) < 0 THEN ABS(COALESCE(pa.net_opening, 0)) ELSE 0 END AS "openingCredit",
-              
-              -- Compute Period Window Flow
-              COALESCE(pa.period_debit, 0) AS "periodDebit",
-              COALESCE(pa.period_credit, 0) AS "periodCredit",
-              
-              -- Compute Resulting Closing Split
-              CASE WHEN (COALESCE(pa.net_opening, 0) + COALESCE(pa.period_debit, 0) - COALESCE(pa.period_credit, 0)) > 0 
-                   THEN (COALESCE(pa.net_opening, 0) + COALESCE(pa.period_debit, 0) - COALESCE(pa.period_credit, 0)) 
-                   ELSE 0 END AS "closingDebit",
-              CASE WHEN (COALESCE(pa.net_opening, 0) + COALESCE(pa.period_debit, 0) - COALESCE(pa.period_credit, 0)) < 0 
-                   THEN ABS(COALESCE(pa.net_opening, 0) + COALESCE(pa.period_debit, 0) - COALESCE(pa.period_credit, 0)) 
-                   ELSE 0 END AS "closingCredit"
-          FROM chart_of_accounts coa
-          LEFT JOIN period_activity pa ON coa.id = pa.account_id
-          WHERE coa.company_id = $1 
-            AND coa.is_active = TRUE
-            -- Legacy Range Filter Matching Logic
-            AND ($4 = '' OR coa.code >= $4)
-            AND ($5 = '' OR coa.code <= $5)
+      depths AS (
+        SELECT id, MAX(depth) AS depth FROM tree GROUP BY id
+      ),
+      activity AS (
+        SELECT
+          g.account_id,
+          SUM(CASE WHEN g.posting_date::date < $2::date THEN COALESCE(g.debit, 0) - COALESCE(g.credit, 0) ELSE 0 END) AS net_opening,
+          SUM(CASE WHEN g.posting_date::date >= $2::date THEN COALESCE(g.debit, 0) ELSE 0 END) AS period_debit,
+          SUM(CASE WHEN g.posting_date::date >= $2::date THEN COALESCE(g.credit, 0) ELSE 0 END) AS period_credit
+        FROM gl_ledger_entries g
+        WHERE g.company_id = $1
+          AND g.posting_date::date <= $3::date
+        GROUP BY g.account_id
       )
-      SELECT * FROM processed_accounts
-      WHERE ($6 = 'detailed' OR "level" <= 1)
-      ORDER BY "accountCode" ASC;
-    `;
-
-    const dbResult = await pool.query(query, [
-      companyId,
-      fromDate,
-      toDate,
-      fromAccount || "",
-      toAccount || "",
-      viewType || "summary",
-    ]);
-    
-    const records = dbResult.rows;
-
-    // 3. Aggregate Top-Level Structural Totals for jsreport Data Manifest
-    const totals = records.reduce(
-      (acc, r) => {
-        if (r.level === 0) {
-          acc.openingDebit += parseFloat(r.openingDebit);
-          acc.openingCredit += parseFloat(r.openingCredit);
-          acc.periodDebit += parseFloat(r.periodDebit);
-          acc.periodCredit += parseFloat(r.periodCredit);
-          acc.closingDebit += parseFloat(r.closingDebit);
-          acc.closingCredit += parseFloat(r.closingCredit);
-        }
-        return acc;
-      },
-      { openingDebit: 0, openingCredit: 0, periodDebit: 0, periodCredit: 0, closingDebit: 0, closingCredit: 0 }
+      SELECT
+        coa.id,
+        coa.code,
+        coa.name,
+        coa.gl_account_type::text AS gl_account_type,
+        coa.account_type::text AS account_type,
+        coa.range_start_code,
+        coa.range_end_code,
+        COALESCE(d.depth, 0) AS depth,
+        COALESCE(a.net_opening, 0) AS net_opening,
+        COALESCE(a.period_debit, 0) AS period_debit,
+        COALESCE(a.period_credit, 0) AS period_credit
+      FROM chart_of_accounts coa
+      LEFT JOIN depths d ON d.id = coa.id
+      LEFT JOIN activity a ON a.account_id = coa.id
+      WHERE coa.company_id = $1
+        AND COALESCE(coa.is_active, TRUE) = TRUE
+      ORDER BY coa.code ASC
+      `,
+      [companyId, fromDate, toDate],
     );
 
-    // 4. Construct jsreport Payload Structure
-    const jsreportPayload = {
-      template: {
-        name: format === "xlsx" ? "trial-balance-excel-template" : "trial-balance-print-template",
-        recipe: format === "xlsx" ? "html-to-xlsx" : "chrome-pdf",
-      },
-      data: {
-        companyName: "Your ERP Client Corp",
-        parameters: { fromDate, toDate, fromAccount, toAccount, viewType },
-        generatedAt: new Date().toISOString(),
-        items: records,
-        totals: totals,
-      },
+    /* Figures per posting account */
+    const rows: TrialBalanceRow[] = res.rows.map((r) => {
+      const kind = kindOf(r.gl_account_type);
+      const opening = Number(r.net_opening) || 0;
+      const pd = Number(r.period_debit) || 0;
+      const pc = Number(r.period_credit) || 0;
+      const o = split(opening);
+      const c = split(opening + pd - pc);
+      return {
+        id: r.id,
+        accountCode: r.code,
+        accountName: r.name,
+        glAccountType: r.gl_account_type || "Posting",
+        accountType: (r.account_type || "").toUpperCase(),
+        kind,
+        level: Number(r.depth) || 0,
+        openingDebit: o.debit,
+        openingCredit: o.credit,
+        periodDebit: round(pd),
+        periodCredit: round(pc),
+        closingDebit: c.debit,
+        closingCredit: c.credit,
+      };
+    });
+
+    /* End totals add up the posting accounts in their code range */
+    const posting = rows.filter((r) => r.kind === "posting");
+    const netOf = (list: TrialBalanceRow[]) => {
+      const sum = (k: keyof TrialBalanceRow) => list.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+      return {
+        opening: sum("openingDebit") - sum("openingCredit"),
+        periodDebit: sum("periodDebit"),
+        periodCredit: sum("periodCredit"),
+        closing: sum("closingDebit") - sum("closingCredit"),
+      };
+    };
+    res.rows.forEach((r, i) => {
+      const row = rows[i];
+      if (row.kind !== "total" || !r.range_start_code || !r.range_end_code) return;
+      const n = netOf(posting.filter((p) => p.accountCode >= r.range_start_code! && p.accountCode <= r.range_end_code!));
+      const o = split(n.opening);
+      const c = split(n.closing);
+      Object.assign(row, {
+        openingDebit: o.debit,
+        openingCredit: o.credit,
+        periodDebit: round(n.periodDebit),
+        periodCredit: round(n.periodCredit),
+        closingDebit: c.debit,
+        closingCredit: c.credit,
+      });
+    });
+
+    /* Account range filter (by code) */
+    const inRange = (r: TrialBalanceRow) =>
+      (!fromAccount || r.accountCode >= fromAccount) && (!toAccount || r.accountCode <= toAccount);
+
+    const hasFigures = (r: TrialBalanceRow) =>
+      r.openingDebit || r.openingCredit || r.periodDebit || r.periodCredit || r.closingDebit || r.closingCredit;
+
+    const data =
+      viewType === "detailed"
+        ? rows.filter(inRange)
+        : rows.filter((r) => r.kind === "posting" && inRange(r) && hasFigures(r));
+
+    /* Totals: posting accounts only, so nothing is counted twice */
+    const counted = posting.filter(inRange);
+    const sum = (k: keyof TrialBalanceRow) => round(counted.reduce((s, r) => s + (Number(r[k]) || 0), 0));
+    const totals = {
+      openingDebit: sum("openingDebit"),
+      openingCredit: sum("openingCredit"),
+      periodDebit: sum("periodDebit"),
+      periodCredit: sum("periodCredit"),
+      closingDebit: sum("closingDebit"),
+      closingCredit: sum("closingCredit"),
     };
 
-    // 5. Connect to your jsreportonline Workspace
-    const jsreportAuth = Buffer.from(
-      `${process.env.JSREPORT_USERNAME}:${process.env.JSREPORT_PASSWORD}`
-    ).toString("base64");
-
-    const jsreportResponse = await fetch(`${process.env.JSREPORT_URL}/api/report`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Basic ${jsreportAuth}`,
+    return NextResponse.json(
+      {
+        data,
+        totals,
+        accountsWithActivity: counted.filter(hasFigures).length,
+        parameters: { fromDate, toDate, fromAccount, toAccount, viewType },
       },
-      body: JSON.stringify(jsreportPayload),
-    });
-
-    if (!jsreportResponse.ok) {
-      const errText = await jsreportResponse.text();
-      throw new Error(`jsreport engine failure response: ${errText}`);
-    }
-
-    // 6. Serve Document Stream back down to client browser
-    const reportBuffer = await jsreportResponse.arrayBuffer();
-    const contentType =
-      format === "xlsx"
-        ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        : "application/pdf";
-
-    return new NextResponse(Buffer.from(reportBuffer), {
-      status: 200,
-      headers: {
-        "Content-Type": contentType,
-        "Content-Disposition": `attachment; filename="trial_balance_${fromDate}_to_${toDate}.${format}"`,
-      },
-    });
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[TRIAL BALANCE]", error);
+    return NextResponse.json({ error: "Failed to generate the trial balance." }, { status: 500 });
   }
 }
 

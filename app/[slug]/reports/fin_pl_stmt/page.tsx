@@ -1,336 +1,560 @@
 // app/[slug]/reports/fin_pl_stmt/page.tsx
+
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { ReportHeader } from "@/app/components/reports/ReportHeader";
+import { format, startOfDay, startOfMonth } from "date-fns";
+import * as XLSX from "xlsx";
+import { Icon } from "@iconify/react";
 
-import {
-  AccountOption,
-  ReportFilters,
-} from "@/app/components/reports/ReportFilters";
-import { Loader2, Play } from "lucide-react";
-import { useLoader } from "@/app/context/LoaderContext";
+import { DatePicker } from "@/components/ui/date-picker";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
+import {
+  ErrorBanner,
+  Field,
+  FilterCard,
+  GrandTotalPanel,
+  GroupCard,
+  KpiTiles,
+  ReportEmpty,
+  ReportHeroBar,
+  ReportLoading,
+  Segmented,
+  fmtDate,
+  fmtMoney,
+  rkBody,
+  rkFootRow,
+  rkHeadRow,
+  rkHeadStrong,
+  rkInput,
+  rkRow,
+  rkTh,
+  useCompanyName,
+} from "@/app/components/reports/ReportKit";
+
+/* ------------------------------------------------------------------ */
+/* Types                                                               */
+/* ------------------------------------------------------------------ */
+
+type Section = "turnover" | "cost_of_sales" | "expenses" | "gross_profit" | "net_profit";
 
 interface PLReportRow {
   accountCode: string | null;
   accountName: string;
-  rowType: "data" | "section_total" | "grand_total" | "calculated_group";
-  section:
-    | "turnover"
-    | "cost_of_sales"
-    | "expenses"
-    | "gross_profit"
-    | "net_profit";
+  rowType: "data" | "section_header" | "section_total" | "grand_total" | "calculated_group";
+  section: Section;
   level: number;
   amount: number;
   percentageOfTurnover: number;
+  priorAmount: number | null;
 }
+
+type Summary = { totalTurnover: number; costOfSales: number; grossProfit: number; expenses: number; netProfit: number };
+type Prior = Summary & { from: string; to: string };
+type AccountOption = { id: string; code: string; name: string };
+type Compare = "none" | "prior";
+type ShowHide = "show" | "hide";
+type Generated = { from: Date; to: Date; compare: boolean; fromAccount: string; toAccount: string };
+
+const EMPTY: Summary = { totalTurnover: 0, costOfSales: 0, grossProfit: 0, expenses: 0, netProfit: 0 };
+
+const SECTIONS: { key: "turnover" | "cost_of_sales" | "expenses"; title: string; icon: string; empty: string }[] = [
+  { key: "turnover", title: "Turnover", icon: "tabler:trending-up", empty: "No turnover in this period." },
+  { key: "cost_of_sales", title: "Cost of Sales", icon: "tabler:shopping-cart", empty: "No cost of sales in this period." },
+  { key: "expenses", title: "Expenses", icon: "tabler:coins", empty: "No expenses in this period." },
+];
+
+const fmtPct = (v: number) => `${v.toFixed(1)}%`;
+
+/** Change against the prior period, as a %. */
+function changePct(current: number, prior: number | null): number | null {
+  if (prior === null) return null;
+  if (prior === 0) return current === 0 ? 0 : null;
+  return ((current - prior) / Math.abs(prior)) * 100;
+}
+
+function ChangeCell({ current, priorValue, costLike }: { current: number; priorValue: number | null; costLike: boolean }) {
+  const c = changePct(current, priorValue);
+  if (c === null) return <span className="text-slate-400">{priorValue === 0 && current !== 0 ? "New" : "—"}</span>;
+  const good = costLike ? c <= 0 : c >= 0;
+  return (
+    <span className={`font-semibold ${Math.abs(c) < 0.05 ? "text-slate-500" : good ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+      {c > 0 ? "+" : ""}
+      {c.toFixed(1)}%
+    </span>
+  );
+}
+
+/* A highlighted result line (Gross Profit / Net Profit) between the sections */
+function ResultBand({
+label,
+value,
+priorValue,
+icon,
+marginPct,
+showPercent,
+comparing,
+}: {
+label: string;
+value: number;
+priorValue: number | null;
+icon: string;
+marginPct: number;
+showPercent: boolean;
+comparing: boolean;
+}) {
+  const negative = value < 0;
+  return (
+    <div
+      className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 ${
+        negative
+          ? "border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/30"
+          : "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30"
+      }`}
+    >
+      <div className="flex items-center gap-2.5">
+        <span
+          className={`flex h-9 w-9 items-center justify-center rounded-xl text-white ${negative ? "bg-rose-600" : "bg-emerald-700"}`}
+        >
+          <Icon icon={icon} className="h-5 w-5" />
+        </span>
+        <div>
+          <p className={`text-sm font-extrabold ${negative ? "text-rose-800 dark:text-rose-200" : "text-emerald-900 dark:text-emerald-100"}`}>
+            {label}
+          </p>
+          {showPercent && <p className="text-[11px] text-slate-500">{fmtPct(marginPct)} of turnover</p>}
+        </div>
+      </div>
+      <div className="text-right">
+        <p className={`text-lg font-extrabold tabular-nums ${negative ? "text-rose-700 dark:text-rose-300" : "text-emerald-800 dark:text-emerald-300"}`}>
+          {fmtMoney(value)}
+        </p>
+        {comparing && priorValue !== null && (
+          <p className="text-[11px] text-slate-500">
+            Prior {fmtMoney(priorValue)} · <ChangeCell current={value} priorValue={priorValue} costLike={false} />
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
 export default function ProfitAndLossReport() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
-  const [fromDate, setFromDate] = useState(
-    new Date().toISOString().split("T")[0],
-  );
-  const [toDate, setToDate] = useState(new Date().toISOString().split("T")[0]);
+  const companyName = useCompanyName();
+
+  const [loading, setLoading] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Filters
+  const [fromDate, setFromDate] = useState<Date | undefined>(startOfMonth(new Date()));
+  const [toDate, setToDate] = useState<Date | undefined>(startOfDay(new Date()));
+  const [compare, setCompare] = useState<Compare>("none");
   const [fromAccount, setFromAccount] = useState("");
   const [toAccount, setToAccount] = useState("");
+  const [percentOpt, setPercentOpt] = useState<ShowHide>("show");
+  const [showMore, setShowMore] = useState(true);
+  const [accounts, setAccounts] = useState<AccountOption[]>([]);
 
-  // Custom states matching the legacy screenshot checkboxes
-  const [showPercentage, setShowPercentage] = useState(true);
-  const [comparePrior, setComparePrior] = useState(false);
+  // Results
+  const [rows, setRows] = useState<PLReportRow[]>([]);
+  const [summary, setSummary] = useState<Summary>(EMPTY);
+  const [prior, setPrior] = useState<Prior | null>(null);
+  const [generated, setGenerated] = useState<Generated | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
-  const [isProcessing, setIsProcessing] = useState<"pdf" | "xlsx" | null>(null);
-  const [tableData, setTableData] = useState<PLReportRow[]>([]);
-  const [isLoadingTable, setIsLoadingTable] = useState(false);
-  const [availableAccounts, setAvailableAccounts] = useState<AccountOption[]>(
-    [],
-  );
-  const [hasGenerated, setHasGenerated] = useState(false);
+  const showPercent = percentOpt === "show";
 
-  const { show, hide } = useLoader();
-
-  // Load dropdown options safely on mount
   useEffect(() => {
-    async function loadOptions() {
-      try {
-        const response = await fetch("/api/reports/accounts-options");
-        if (response.ok) {
-          const data = await response.json();
-          setAvailableAccounts(data);
-        }
-      } catch (err) {
-        console.error("Error loading account codes:", err);
-      }
-    }
-    loadOptions();
+    let cancelled = false;
+    fetch("/api/reports/accounts-options")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data: AccountOption[]) => {
+        if (!cancelled && Array.isArray(data)) setAccounts(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleGenerateReport = async () => {
-    try {
-      setIsLoadingTable(true);
-      setHasGenerated(true);
+    if (!fromDate || !toDate) {
+      setValidationError("Please choose both the From and To dates.");
+      return;
+    }
+    if (fromDate > toDate) {
+      setValidationError("The From date must be on or before the To date.");
+      return;
+    }
+    if (fromAccount && toAccount && fromAccount > toAccount) {
+      setValidationError("The From account must come before the To account.");
+      return;
+    }
+    setValidationError(null);
+    setLoadError(null);
 
-      const response = await fetch("/api/reports/profit-loss", {
+    try {
+      setLoading(true);
+      const res = await fetch("/api/reports/profit-loss", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          fromDate,
-          toDate,
+          fromDate: format(fromDate, "yyyy-MM-dd"),
+          toDate: format(toDate, "yyyy-MM-dd"),
           fromAccount,
           toAccount,
+          comparePrior: compare === "prior",
           format: "json",
         }),
       });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Failed to generate the profit and loss statement.");
 
-      if (!response.ok) throw new Error("Failed to fetch P&L dataset.");
-      const data = await response.json();
-      setTableData(data);
+      setRows(Array.isArray(json) ? json : Array.isArray(json.data) ? json.data : []);
+      setSummary({ ...EMPTY, ...(json.summary || {}) });
+      setPrior(json.prior || null);
+      setGenerated({ from: fromDate, to: toDate, compare: compare === "prior", fromAccount, toAccount });
+      setCollapsed({});
     } catch (err) {
       console.error(err);
-      alert("Error generating on-screen P&L layout.");
+      setLoadError(err instanceof Error ? err.message : "Failed to generate the report.");
     } finally {
-      setIsLoadingTable(false);
+      setLoading(false);
     }
   };
 
-  const handleExport = async (exportFormat: "pdf" | "xlsx") => {
-    if (!hasGenerated) {
-      alert("Please generate the report on-screen before exporting files.");
-      return;
-    }
-    try {
-      setIsProcessing(exportFormat);
-      const response = await fetch("/api/reports/profit-loss", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fromDate,
-          toDate,
-          fromAccount,
-          toAccount,
-          format: exportFormat,
-        }),
-      });
-
-      if (!response.ok)
-        throw new Error("Failed to generate document binary stream.");
-
-      const blob = await response.blob();
-      const blobUrl = window.URL.createObjectURL(blob);
-
-      if (exportFormat === "pdf") {
-        window.open(blobUrl, "_blank");
-      } else {
-        const link = document.createElement("a");
-        link.href = blobUrl;
-        link.setAttribute(
-          "download",
-          `Profit_and_Loss_${fromDate}_to_${toDate}.xlsx`,
-        );
-        document.body.appendChild(link);
-        link.click();
-        link.parentNode?.removeChild(link);
-      }
-    } catch (err) {
-      console.error(err);
-      alert("Error processing your file download request.");
-    } finally {
-      setIsProcessing(null);
-    }
+  const handleClearFilters = () => {
+    setFromDate(startOfMonth(new Date()));
+    setToDate(startOfDay(new Date()));
+    setCompare("none");
+    setFromAccount("");
+    setToAccount("");
+    setPercentOpt("show");
+    setRows([]);
+    setSummary(EMPTY);
+    setPrior(null);
+    setGenerated(null);
+    setValidationError(null);
+    setLoadError(null);
   };
 
-  const formatCurrency = (val: number) => {
-    if (val === 0) return "—";
-    const formatted = new Intl.NumberFormat("en-US", {
-      minimumFractionDigits: 2,
-    }).format(Math.abs(val));
-    return val < 0 ? `(${formatted})` : formatted;
+  const bySection = useMemo(() => {
+    const map: Record<string, { lines: PLReportRow[]; total: PLReportRow | null }> = {};
+    rows.forEach((r) => {
+      const s = (map[r.section] ??= { lines: [], total: null });
+      if (r.rowType === "data") s.lines.push(r);
+      else if (r.rowType === "section_total" || r.rowType === "calculated_group" || r.rowType === "grand_total") s.total = r;
+    });
+    return map;
+  }, [rows]);
+
+  const accountCount = rows.filter((r) => r.rowType === "data").length;
+  const generatedOnce = Boolean(generated);
+  const hasData = generatedOnce && accountCount > 0;
+  const comparing = Boolean(generated?.compare && prior);
+  const periodText = generated ? `${fmtDate(generated.from)} – ${fmtDate(generated.to)}` : "";
+  const priorText = prior ? `${fmtDate(prior.from)} – ${fmtDate(prior.to)}` : "";
+  const rangeText =
+    generated && (generated.fromAccount || generated.toAccount)
+      ? ` · accounts ${generated.fromAccount || "first"} to ${generated.toAccount || "last"}`
+      : "";
+  const isLoss = summary.netProfit < 0;
+  const margin = (v: number) => (summary.totalTurnover ? (v / summary.totalTurnover) * 100 : 0);
+
+  /* Export */
+  const exportTo = (bookType: "xlsx" | "csv") => {
+    const sheetRows = rows.map((r) => ({
+      "G/L No.": r.accountCode || "",
+      Description: `${r.level ? "    " : ""}${r.accountName}`,
+      [`Amount (${periodText})`]: r.rowType === "section_header" ? "" : r.amount,
+      ...(showPercent ? { "% of Turnover": r.rowType === "section_header" ? "" : Number(r.percentageOfTurnover.toFixed(1)) } : {}),
+      ...(comparing ? { [`Prior (${priorText})`]: r.priorAmount ?? "" } : {}),
+    }));
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(sheetRows), "Profit and Loss");
+    const stamp = generated ? `${format(generated.from, "yyyyMMdd")}_${format(generated.to, "yyyyMMdd")}` : format(new Date(), "yyyyMMdd");
+    XLSX.writeFile(workbook, `Profit_and_Loss_${stamp}.${bookType}`, { bookType });
   };
 
-  const formatPercent = (val: number) => {
-    if (val === 0 || !val) return "—";
-    return `${val.toFixed(2)}%`;
+  const renderSection = (key: "turnover" | "cost_of_sales" | "expenses", title: string) => {
+    const s = bySection[key] ?? { lines: [], total: null };
+    const costLike = key !== "turnover";
+    const total = s.total?.amount ?? 0;
+    return (
+      <table className="w-full border-collapse text-left text-xs">
+        <thead>
+          <tr className={rkHeadRow}>
+            <th className={`${rkTh} w-28 pl-5`}>G/L No.</th>
+            <th className={rkTh}>Account</th>
+            <th className={`${rkTh} ${rkHeadStrong} w-40 text-right`}>This Period</th>
+            {showPercent && <th className={`${rkTh} w-28 text-right`}>% of Turnover</th>}
+            {comparing && <th className={`${rkTh} w-40 text-right`}>Prior Period</th>}
+            {comparing && <th className={`${rkTh} w-24 pr-5 text-right`}>Change</th>}
+          </tr>
+        </thead>
+        <tbody className={rkBody}>
+          {s.lines.map((r) => (
+            <tr key={`${r.accountCode}-${r.accountName}`} className={rkRow}>
+              <td className="whitespace-nowrap px-3 py-2 pl-5 font-mono font-semibold text-emerald-800 dark:text-emerald-400">
+                {r.accountCode}
+              </td>
+              <td className="min-w-[220px] px-3 py-2">{r.accountName}</td>
+              <td className="bg-emerald-100/40 px-3 py-2 text-right font-bold tabular-nums text-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-400">
+                {fmtMoney(r.amount)}
+              </td>
+              {showPercent && <td className="px-3 py-2 text-right tabular-nums text-slate-500">{fmtPct(r.percentageOfTurnover)}</td>}
+              {comparing && <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(r.priorAmount ?? 0)}</td>}
+              {comparing && (
+                <td className="px-3 py-2 pr-5 text-right tabular-nums">
+                  <ChangeCell current={r.amount} priorValue={r.priorAmount} costLike={costLike} />
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className={rkFootRow}>
+            <td colSpan={2} className="px-3 py-2.5 pl-5 text-right">
+              Total {title}
+            </td>
+            <td className="bg-emerald-700 px-3 py-2.5 text-right tabular-nums text-white">{fmtMoney(total)}</td>
+            {showPercent && <td className="px-3 py-2.5 text-right tabular-nums">{fmtPct(s.total?.percentageOfTurnover ?? 0)}</td>}
+            {comparing && <td className="px-3 py-2.5 text-right tabular-nums">{fmtMoney(s.total?.priorAmount ?? 0)}</td>}
+            {comparing && (
+              <td className="px-3 py-2.5 pr-5 text-right tabular-nums">
+                <ChangeCell current={total} priorValue={s.total?.priorAmount ?? null} costLike={costLike} />
+              </td>
+            )}
+          </tr>
+        </tfoot>
+      </table>
+    );
   };
+
+  const accountSelect = (value: string, onChange: (v: string) => void, placeholder: string) => (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={rkInput}>
+      <option value="">{placeholder}</option>
+      {accounts.map((a) => (
+        <option key={a.id} value={a.code}>
+          {a.code} · {a.name}
+        </option>
+      ))}
+    </select>
+  );
 
   return (
     <div className="w-full space-y-5">
       <Breadcrumbs
         items={[
-          // { label: "Reports", href: `/${slug}/reports` },
           { label: "All Reports", href: `/${slug}/reports` },
           { label: "Profit and Loss Statement" },
         ]}
       />
-      <ReportHeader
-        icon="tabler:chart-line"
+
+      <ReportHeroBar
+        slug={slug}
+        icon="tabler:report-money"
         title="Profit and Loss Statement"
-        subtitle="Income performance and expenditure summary balance metrics"
-        onExportPdf={() => handleExport("pdf")}
-        onExportExcel={() => handleExport("xlsx")}
-        isProcessing={isProcessing}
+        subtitle="Turnover, cost of sales, gross profit, expenses and net profit for a period."
+        canExport={hasData}
+        onExcel={() => exportTo("xlsx")}
+        onCsv={() => exportTo("csv")}
       />
 
-      <ReportFilters
-        fromDate={fromDate}
-        setFromDate={setFromDate}
-        toDate={toDate}
-        setToDate={setToDate}
-        fromAccount={fromAccount}
-        setFromAccount={setFromAccount}
-        toAccount={toAccount}
-        setToAccount={setToAccount}
-        showBalances={showPercentage}
-        setShowBalances={setShowPercentage}
-        accountsList={availableAccounts}
-        onGenerate={handleGenerateReport}
-        onClear={() => {
-          setFromAccount("");
-          setToAccount("");
-          setTableData([]);
-          setHasGenerated(false);
-        }}
+      <FilterCard
+        showMore={showMore}
+        onToggleMore={() => setShowMore((v) => !v)}
+        validationError={validationError}
+        loading={loading}
+        onClear={handleClearFilters}
+        onGenerate={() => void handleGenerateReport()}
+        more={
+          <>
+            <Field label="From Account">{accountSelect(fromAccount, setFromAccount, "First account")}</Field>
+            <Field label="To Account">{accountSelect(toAccount, setToAccount, "Last account")}</Field>
+            <Field label="% of Total Turnover">
+              <Segmented
+                value={percentOpt}
+                onChange={setPercentOpt}
+                options={[
+                  { value: "show", label: "Show" },
+                  { value: "hide", label: "Hide" },
+                ]}
+              />
+            </Field>
+          </>
+        }
       >
-        {/* Inject customized left checkboxes to exactly mimic the legacy system screenshot layout */}
-        <div className="flex flex-col space-y-2 pt-1">
-          <label className="flex items-center space-x-2 cursor-pointer select-none text-xs text-slate-700 dark:text-slate-300 hover:text-emerald-800 transition">
-            <input
-              type="checkbox"
-              checked={showPercentage}
-              onChange={(e) => setShowPercentage(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 bg-white dark:bg-slate-950 text-emerald-600 focus:ring-emerald-500"
-            />
-            <span className="font-medium">Show % of Total Turnover</span>
-          </label>
-          <label className="flex items-center space-x-2 cursor-pointer select-none text-xs text-slate-700 dark:text-slate-300 hover:text-emerald-800 transition">
-            <input
-              type="checkbox"
-              checked={comparePrior}
-              onChange={(e) => setComparePrior(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 bg-white dark:bg-slate-950 text-emerald-600 focus:ring-emerald-500"
-            />
-            <span className="font-medium">Compare With Prior Period</span>
-          </label>
+        <Field label="From Date" required>
+          <DatePicker
+            value={fromDate}
+            onChange={(d) => {
+              setFromDate(d);
+              if (d) setValidationError(null);
+            }}
+            className={rkInput}
+          />
+        </Field>
+        <Field label="To Date" required>
+          <DatePicker
+            value={toDate}
+            onChange={(d) => {
+              setToDate(d);
+              if (d) setValidationError(null);
+            }}
+            className={rkInput}
+          />
+        </Field>
+        <Field label="Compare With" wide>
+          <Segmented
+            value={compare}
+            onChange={setCompare}
+            options={[
+              { value: "none", label: "No comparison" },
+              { value: "prior", label: "Prior period" },
+            ]}
+          />
+        </Field>
+      </FilterCard>
+
+      <ErrorBanner message={loadError} />
+
+      {hasData && generated && (
+        <div className="hidden print:block">
+          <h1 className="text-xl font-bold">Profit and Loss Statement</h1>
+          <p className="text-sm">
+            {companyName} · {periodText}
+            {comparing ? ` · compared with ${priorText}` : ""}
+            {rangeText}
+          </p>
         </div>
-      </ReportFilters>
+      )}
 
-      {/* Main Statement Presenter Canvas */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D] relative">
-        {isLoadingTable && (
-          <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 backdrop-blur-[1px]">
-            <div className="flex items-center space-x-2 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-lg text-xs font-semibold">
-              <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
-              <span>Calculating Income Balances...</span>
-            </div>
-          </div>
-        )}
+      {hasData && (
+        <KpiTiles
+          items={[
+            { label: "Turnover", value: fmtMoney(summary.totalTurnover), icon: "tabler:trending-up", tone: "emerald" },
+            {
+              label: `Gross Profit · ${fmtPct(margin(summary.grossProfit))}`,
+              value: fmtMoney(summary.grossProfit),
+              icon: "tabler:chart-bar",
+              tone: summary.grossProfit < 0 ? "rose" : "teal",
+            },
+            { label: "Expenses", value: fmtMoney(summary.expenses), icon: "tabler:coins", tone: "amber" },
+            {
+              label: `${isLoss ? "Net Loss" : "Net Profit"} · ${fmtPct(margin(summary.netProfit))}`,
+              value: fmtMoney(summary.netProfit),
+              icon: isLoss ? "tabler:trending-down" : "tabler:pig-money",
+              tone: isLoss ? "rose" : "lime",
+            },
+          ]}
+        />
+      )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-emerald-900 bg-emerald-800 text-emerald-50 dark:bg-emerald-900 font-bold">
-                <th className="px-4 py-3 text-left">Account Description</th>
-                <th className="px-4 py-3 text-right w-44">Selected Period</th>
-                {showPercentage && (
-                  <th className="px-4 py-3 text-right w-36">% of Turnover</th>
+      {loading ? (
+        <ReportLoading text="Calculating profit and loss..." />
+      ) : !hasData ? (
+        <ReportEmpty
+          title={generatedOnce ? "No income or expenses in this period." : "Set your filters and generate the statement."}
+          hint={
+            generatedOnce
+              ? "Nothing was posted to turnover, cost of sales or expense accounts. Try a wider period or account range."
+              : "Turnover less cost of sales gives gross profit; less expenses gives net profit. Compare with the prior period of the same length."
+          }
+        />
+      ) : (
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500 print:hidden">
+            {periodText}
+            {comparing ? ` · compared with ${priorText}` : ""}
+            {rangeText}
+            {companyName ? ` · ${companyName}` : ""}
+          </p>
+
+          {SECTIONS.map((sec) => {
+            const s = bySection[sec.key];
+            const total = s?.total?.amount ?? 0;
+            const node = (
+              <GroupCard
+                key={sec.key}
+                icon={sec.icon}
+                title={sec.title}
+                subtitle={`${s?.lines.length ?? 0} ${(s?.lines.length ?? 0) === 1 ? "account" : "accounts"}`}
+                chips={[
+                  ...(showPercent && sec.key !== "turnover" ? [{ text: `${fmtPct(margin(total))} of turnover`, tone: "plain" as const }] : []),
+                  { text: fmtMoney(total), tone: "solid" as const },
+                ]}
+                collapsed={Boolean(collapsed[sec.key])}
+                onToggle={() => setCollapsed((prev) => ({ ...prev, [sec.key]: !prev[sec.key] }))}
+              >
+                {s && s.lines.length > 0 ? (
+                  <div className="overflow-x-auto">{renderSection(sec.key, sec.title)}</div>
+                ) : (
+                  <p className="px-5 py-6 text-center text-xs text-slate-500">{sec.empty}</p>
                 )}
-              </tr>
-              <tr className="border-b border-slate-200 bg-slate-50 text-slate-400 font-mono text-[11px]">
-                <th className="px-4 py-1.5 font-normal text-left">
-                  Statement Structure Grid Node
-                </th>
-                <th className="px-4 py-1.5 font-normal text-right">
-                  {fromDate} - {toDate}
-                </th>
-                {showPercentage && (
-                  <th className="px-4 py-1.5 font-normal text-right">
-                    Net Performance
-                  </th>
-                )}
-              </tr>
-            </thead>
+              </GroupCard>
+            );
+            return sec.key === "cost_of_sales" ? (
+              <div key={sec.key} className="space-y-4">
+                {node}
+                <ResultBand
+                  label="Gross Profit"
+                  value={summary.grossProfit}
+                  priorValue={prior ? prior.grossProfit : null}
+                  icon="tabler:chart-bar"
+                  marginPct={margin(summary.grossProfit)}
+                  showPercent={showPercent}
+                  comparing={comparing}
+                />
+              </div>
+            ) : (
+              node
+            );
+          })}
 
-            <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
-              {!hasGenerated ? (
-                <tr>
-                  <td
-                    colSpan={showPercentage ? 3 : 2}
-                    className="text-center py-20 text-slate-400 font-normal"
-                  >
-                    <div className="flex flex-col items-center justify-center space-y-2 max-w-sm mx-auto">
-                      <p className="text-xs font-semibold text-slate-700">
-                        Statement Ready to Compile
-                      </p>
-                      <p className="text-xs text-slate-400">
-                        Click{" "}
-                        <strong className="text-emerald-700">
-                          Generate Report
-                        </strong>{" "}
-                        to fetch live ledger transaction lines and map your
-                        operational profit metrics.
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-              ) : tableData.length > 0 ? (
-                tableData.map((row, index) => {
-                  // Determine visual row weight styles depending on the accounting structural importance
-                  let rowStyle = "hover:bg-slate-50/40 font-normal";
-                  if (row.rowType === "section_total") {
-                    rowStyle =
-                      "bg-slate-50/70 font-bold text-slate-900 border-t border-slate-200";
-                  } else if (
-                    row.rowType === "calculated_group" ||
-                    row.rowType === "grand_total"
-                  ) {
-                    rowStyle =
-                      "bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300 border-b-4 border-double border-slate-400 capitalize tracking-wide text-[11px]";
-                  }
+          <ResultBand
+            label={isLoss ? "Net Loss" : "Net Profit"}
+            value={summary.netProfit}
+            priorValue={prior ? prior.netProfit : null}
+            icon={isLoss ? "tabler:trending-down" : "tabler:pig-money"}
+            marginPct={margin(summary.netProfit)}
+            showPercent={showPercent}
+            comparing={comparing}
+          />
 
-                  return (
-                    <tr
-                      key={`${row.accountCode || ""}-${row.accountName}-${index}`}
-                      className={rowStyle}
-                    >
-                      <td
-                        className="px-4 py-2.5 text-left transition-all"
-                        style={{ paddingLeft: `${row.level * 16 + 16}px` }}
-                      >
-                        {row.accountCode && (
-                          <span className="font-mono text-slate-400 mr-3 text-[11px] font-normal">
-                            {row.accountCode}
-                          </span>
-                        )}
-                        <span>{row.accountName}</span>
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono font-medium">
-                        {formatCurrency(row.amount)}
-                      </td>
-                      {showPercentage && (
-                        <td className="px-4 py-2.5 text-right font-mono text-slate-500 font-semibold">
-                          {formatPercent(row.percentageOfTurnover)}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td
-                    colSpan={showPercentage ? 3 : 2}
-                    className="text-center py-12 text-slate-400"
-                  >
-                    No matching general ledger entry allocations observed for
-                    this range criteria.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+          <GrandTotalPanel
+            title={`Summary · ${periodText}`}
+            items={[
+              { label: "Turnover", value: fmtMoney(summary.totalTurnover) },
+              { label: "Cost of Sales", value: fmtMoney(summary.costOfSales), tone: "text-amber-200" },
+              { label: `Gross Profit (${fmtPct(margin(summary.grossProfit))})`, value: fmtMoney(summary.grossProfit), tone: "text-emerald-100" },
+              { label: "Expenses", value: fmtMoney(summary.expenses), tone: "text-amber-200" },
+              {
+                label: `${isLoss ? "Net Loss" : "Net Profit"} (${fmtPct(margin(summary.netProfit))})`,
+                value: fmtMoney(summary.netProfit),
+                tone: isLoss ? "text-rose-200" : "text-emerald-100",
+              },
+              {
+                label: comparing ? "Prior Period Net" : "Accounts",
+                value: comparing && prior ? fmtMoney(prior.netProfit) : accountCount.toLocaleString("en-GB"),
+              },
+            ]}
+            note={
+              comparing
+                ? `Prior period: ${priorText}, the same number of days just before this period.`
+                : "Figures come from posted general ledger entries, by posting date."
+            }
+          />
         </div>
-      </div>
+      )}
     </div>
   );
 }
