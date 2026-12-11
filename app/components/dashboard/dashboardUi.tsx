@@ -50,8 +50,8 @@ export function CardTitle({
       <div className="flex min-w-0 items-center gap-2.5">
         <Icon icon={icon} className="size-6 shrink-0 text-emerald-700 dark:text-emerald-400" />
         <div className="min-w-0">
-          <h3 className="truncate text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">{title}</h3>
-          {subtitle && <p className="truncate text-[11px] text-slate-500">{subtitle}</p>}
+          <h3 className="truncate text-[15px] font-bold tracking-tight text-black dark:text-white">{title}</h3>
+          {subtitle && <p className="truncate text-[11px] text-black">{subtitle}</p>}
         </div>
       </div>
       {right}
@@ -63,7 +63,7 @@ export function CardTitle({
 export function ChangePill({ value, goodWhenUp = true }: { value: number | null | undefined; goodWhenUp?: boolean }) {
   if (value === null || value === undefined) {
     return (
-      <span className="inline-flex items-center rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500 dark:bg-slate-800">
+      <span className="inline-flex items-center rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-black dark:bg-slate-800">
         New
       </span>
     );
@@ -78,7 +78,7 @@ export function ChangePill({ value, goodWhenUp = true }: { value: number | null 
       className={cn(
         "inline-flex items-center gap-0.5 rounded-lg px-2 py-0.5 text-[12px] font-bold",
         good === null
-          ? "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+          ? "bg-slate-100 text-black dark:bg-slate-800 dark:text-slate-300"
           : good
             ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
             : "bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300",
@@ -136,7 +136,7 @@ export function KpiCard({
 }) {
   const t = KPI_TONES[tone];
   const asideTone = {
-    neutral: "bg-white/80 text-slate-600 ring-1 ring-slate-200 dark:bg-slate-900/60 dark:text-slate-300 dark:ring-slate-700",
+    neutral: "bg-white/80 text-black ring-1 ring-slate-200 dark:bg-slate-900/60 dark:text-slate-300 dark:ring-slate-700",
     warn: "bg-amber-50 text-amber-700 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900",
     bad: "bg-orange-50 text-orange-600 ring-1 ring-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:ring-orange-900",
     good: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-900",
@@ -155,24 +155,24 @@ export function KpiCard({
         ) : (
           <p
             className={cn(
-              "truncate text-[22px] font-extrabold leading-tight tracking-tight text-slate-900 tabular-nums dark:text-white",
+              "truncate text-[22px] font-extrabold leading-tight tracking-tight text-black tabular-nums dark:text-white",
               refreshing && "animate-pulse opacity-60",
             )}
           >
             {value}
-            {sub && <span className="ml-1.5 align-middle text-[11px] font-semibold text-slate-500 dark:text-slate-400">{sub}</span>}
+            {sub && <span className="ml-1.5 align-middle text-[11px] font-semibold text-black dark:text-slate-400">{sub}</span>}
           </p>
         )}
       </div>
       {!loading && change !== undefined ? (
         <div className="flex shrink-0 flex-col items-end gap-1">
           <ChangePill value={change} goodWhenUp={goodWhenUp} />
-          <span className="text-[10px] text-slate-500">{changeLabel}</span>
+          <span className="text-[10px] text-black">{changeLabel}</span>
         </div>
       ) : !loading && aside ? (
         <div className="flex shrink-0 flex-col items-end gap-1">
           <span className={cn("inline-flex items-center rounded-lg px-2 py-0.5 text-[12px] font-bold", asideTone)}>{aside.text}</span>
-          {aside.hint && <span className="text-[10px] text-slate-500">{aside.hint}</span>}
+          {aside.hint && <span className="text-[10px] text-black">{aside.hint}</span>}
         </div>
       ) : null}
     </div>
@@ -239,9 +239,9 @@ export function StatTile({
         <Icon icon={icon} className="size-5.5" />
       </span>
       <div className="min-w-0">
-        <p className="truncate text-[12px] font-semibold text-slate-700 dark:text-slate-300">{label}</p>
-        <p className="text-xl font-extrabold leading-tight text-slate-900 dark:text-white">{value ?? "—"}</p>
-        {hint && <p className="truncate text-[10px] text-slate-400">{hint}</p>}
+        <p className="truncate text-[12px] font-semibold text-black dark:text-slate-300">{label}</p>
+        <p className="text-xl font-extrabold leading-tight text-black dark:text-white">{value ?? "—"}</p>
+        {hint && <p className="truncate text-[10px] text-black">{hint}</p>}
       </div>
     </>
   );

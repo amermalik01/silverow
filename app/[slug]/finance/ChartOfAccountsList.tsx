@@ -69,11 +69,11 @@ const ROW_STYLE: Record<GLAccountType, string> = {
   Category:
     "bg-emerald-50/70 dark:bg-emerald-950/25 font-bold text-emerald-950 dark:text-emerald-100",
   "Sub-Category":
-    "bg-slate-50/70 dark:bg-slate-900/50 font-semibold text-slate-900 dark:text-slate-100",
-  Heading: "font-semibold text-slate-800 dark:text-slate-200",
-  Posting: "text-slate-700 dark:text-slate-300",
+    "bg-slate-50/70 dark:bg-slate-900/50 font-semibold text-black dark:text-slate-100",
+  Heading: "font-semibold text-black dark:text-slate-200",
+  Posting: "text-black dark:text-slate-300",
   "End Total":
-    "bg-slate-50 dark:bg-slate-900/60 font-bold text-slate-900 dark:text-slate-100 border-y border-slate-200 dark:border-slate-700",
+    "bg-slate-50 dark:bg-slate-900/60 font-bold text-black dark:text-slate-100 border-y border-slate-200 dark:border-slate-700",
 };
 
 const NAME_INDENT: Record<GLAccountType, string> = {
@@ -90,7 +90,7 @@ const TYPE_BADGE: Record<GLAccountType, string> = {
   "Sub-Category":
     "bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-900",
   Heading:
-    "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
+    "bg-slate-100 text-black border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
   Posting:
     "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-900",
   "End Total":
@@ -262,7 +262,7 @@ export default function ChartOfAccountsList() {
           <button
             type="button"
             onClick={() => setReloadKey((k) => k + 1)}
-            className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-black shadow-2xs transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             title="Reload accounts"
           >
             <Icon
@@ -476,7 +476,7 @@ export default function ChartOfAccountsList() {
                         </div>
                       </td>
 
-                      <td className="truncate px-3 py-2.5 font-normal text-slate-500 dark:text-slate-400">
+                      <td className="truncate px-3 py-2.5 font-normal text-black dark:text-slate-400">
                         {acc.category_name || "—"}
                       </td>
 
@@ -488,11 +488,11 @@ export default function ChartOfAccountsList() {
                         </span>
                       </td>
 
-                      <td className="truncate px-3 py-2.5 font-normal text-slate-500 dark:text-slate-400">
+                      <td className="truncate px-3 py-2.5 font-normal text-black dark:text-slate-400">
                         {acc.vat_rate_name || "—"}
                       </td>
 
-                      <td className="px-3 py-2.5 font-mono text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                      <td className="px-3 py-2.5 font-mono text-[11px] font-normal text-black dark:text-slate-400">
                         {showRange ? (
                           <span className="inline-flex items-center gap-1">
                             {acc.range_start_code || acc.code}

@@ -71,6 +71,16 @@ const VENDOR_PURCHASES = `(
 const IS_PAYMENT = `UPPER(e.document_type) LIKE '%PAYMENT%'`;
 const IS_REFUND = `UPPER(e.document_type) LIKE '%REFUND%'`;
 
+/*
+ * G/L basis reads gl_ledger_entries (both sides of every posting, each on its own
+ * posting date), the same source as the chart of accounts, trial balance and P&L.
+ * journal_entry_lines was wrong here: a journal line's balancing account is stored on
+ * the same line (reference_id), so that side was never counted, and the journal's
+ * header date was used instead of the line's posting date.
+ */
+const GL_DEBIT = `COALESCE(g.debit, 0)`;
+const GL_CREDIT = `COALESCE(g.credit, 0)`;
+
 const REVENUE_TYPES = `('revenue', 'turnover', 'income')`;
 const EXPENSE_TYPES = `('cost_of_sales', 'direct_costs', 'expense', 'expenses', 'operating_expenses')`;
 
@@ -86,12 +96,11 @@ export async function financeBasis(companyId: string): Promise<FinanceBasis> {
         `
         SELECT EXISTS (
           SELECT 1
-          FROM journal_entry_lines jel
-          JOIN journal_entries je ON je.id = jel.journal_id
-          JOIN chart_of_accounts coa ON coa.id = jel.account_id
-          WHERE je.company_id = $1
-            AND je.is_posted = TRUE
-            AND LOWER(coa.account_type::text) IN ${REVENUE_TYPES}
+          FROM gl_ledger_entries g
+          JOIN chart_of_accounts coa ON coa.id = g.account_id
+          WHERE g.company_id = $1
+            AND (LOWER(coa.account_type::text) IN ${REVENUE_TYPES}
+              OR LOWER(coa.account_type::text) IN ${EXPENSE_TYPES})
         ) AS has
         `,
         [companyId],
@@ -111,18 +120,16 @@ async function incomeExpenses(companyId: string, basis: FinanceBasis, range: Ran
     const res = await pool.query<{ income: string; expenses: string }>(
       `
       SELECT
-        COALESCE(SUM(jel.credit - jel.debit) FILTER (
+        COALESCE(SUM(${GL_CREDIT} - ${GL_DEBIT}) FILTER (
           WHERE LOWER(coa.account_type::text) IN ${REVENUE_TYPES}
         ), 0) AS income,
-        COALESCE(SUM(jel.debit - jel.credit) FILTER (
+        COALESCE(SUM(${GL_DEBIT} - ${GL_CREDIT}) FILTER (
           WHERE LOWER(coa.account_type::text) IN ${EXPENSE_TYPES}
         ), 0) AS expenses
-      FROM journal_entry_lines jel
-      JOIN journal_entries je ON je.id = jel.journal_id
-      JOIN chart_of_accounts coa ON coa.id = jel.account_id
-      WHERE je.company_id = $1
-        AND je.is_posted = TRUE
-        AND je.entry_date::date BETWEEN $2::date AND $3::date
+      FROM gl_ledger_entries g
+      JOIN chart_of_accounts coa ON coa.id = g.account_id
+      WHERE g.company_id = $1
+        AND g.posting_date::date BETWEEN $2::date AND $3::date
       `,
       [companyId, range.from, range.to],
     );
@@ -160,19 +167,17 @@ export async function monthlyTrend(companyId: string, year: number) {
         const res = await pool.query<{ m: number; income: string; expenses: string }>(
           `
           SELECT
-            EXTRACT(MONTH FROM je.entry_date)::int AS m,
-            COALESCE(SUM(jel.credit - jel.debit) FILTER (
+            EXTRACT(MONTH FROM g.posting_date::date)::int AS m,
+            COALESCE(SUM(${GL_CREDIT} - ${GL_DEBIT}) FILTER (
               WHERE LOWER(coa.account_type::text) IN ${REVENUE_TYPES}
             ), 0) AS income,
-            COALESCE(SUM(jel.debit - jel.credit) FILTER (
+            COALESCE(SUM(${GL_DEBIT} - ${GL_CREDIT}) FILTER (
               WHERE LOWER(coa.account_type::text) IN ${EXPENSE_TYPES}
             ), 0) AS expenses
-          FROM journal_entry_lines jel
-          JOIN journal_entries je ON je.id = jel.journal_id
-          JOIN chart_of_accounts coa ON coa.id = jel.account_id
-          WHERE je.company_id = $1
-            AND je.is_posted = TRUE
-            AND je.entry_date::date BETWEEN $2::date AND $3::date
+          FROM gl_ledger_entries g
+          JOIN chart_of_accounts coa ON coa.id = g.account_id
+          WHERE g.company_id = $1
+            AND g.posting_date::date BETWEEN $2::date AND $3::date
           GROUP BY 1
           `,
           [companyId, from, to],

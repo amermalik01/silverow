@@ -43,14 +43,6 @@ export default function GLAccountLookupModal({
   const [searchTerm, setSearchTerm] = useState("");
   const debouncedSearch = useDebounce(searchTerm, 300);
 
-  // Pagination state
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(100);
-  const [pagination, setPagination] = useState({
-    total: 0,
-    totalPages: 1,
-  });
-
   const fetchAccounts = useCallback(async () => {
     try {
       setLoading(true);
@@ -58,8 +50,8 @@ export default function GLAccountLookupModal({
       const params = new URLSearchParams();
       if (debouncedSearch) params.append("q", debouncedSearch);
       if (accountType) params.append("account_type", accountType);
-      params.append("page", page.toString());
-      params.append("limit", limit.toString());
+      // No pages: load every matching account and let the list scroll.
+      params.append("all", "true");
 
       const res = await fetch(`/api/lookups/gl-accounts?${params.toString()}`);
 
@@ -69,23 +61,12 @@ export default function GLAccountLookupModal({
 
       const json = await res.json();
       setAccounts(json.data || []);
-      if (json.pagination) {
-        setPagination({
-          total: json.pagination.total || 0,
-          totalPages: json.pagination.totalPages || 1,
-        });
-      }
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, accountType, page, limit]);
-
-  // Reset page to 1 on new search term
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedSearch]);
+  }, [debouncedSearch, accountType]);
 
   // Re-fetch and reset selections when modal opens
   useEffect(() => {
@@ -97,7 +78,6 @@ export default function GLAccountLookupModal({
 
   const handleClear = () => {
     setSearchTerm("");
-    setPage(1);
   };
 
   // Selection handlers for multiple mode
@@ -324,60 +304,19 @@ export default function GLAccountLookupModal({
           </table>
         </div>
 
-        {/* FOOTER & PAGINATION */}
+        {/* FOOTER */}
         <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-200/90 bg-slate-50/70 px-5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400 sm:flex-row">
-
           <div>
-            Showing {accounts.length > 0 ? (page - 1) * limit + 1 : 0} to{" "}
-            {Math.min(page * limit, pagination.total)} of {pagination.total}{" "}
-            items
+            {loading
+              ? "Loading accounts..."
+              : `${accounts.length.toLocaleString()} ${accounts.length === 1 ? "account" : "accounts"}${
+                  debouncedSearch ? ` matching "${debouncedSearch}"` : ""
+                }`}
           </div>
 
           <div className="flex items-center gap-4">
-
-            <div className="flex items-center gap-2">
-              <span>Rows per page:</span>
-              <select
-                value={limit}
-                onChange={(e) => {
-                  setLimit(Number(e.target.value));
-                  setPage(1);
-                }}
-                className="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded px-2 pr-4 py-1 w-12 text-xs focus:outline-none"
-              >
-                <option value={10}>10</option>
-                <option value={20}>20</option>
-                <option value={50}>50</option>
-              </select>
-            </div>
-
-            <div className="flex items-center gap-1">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage((prev) => Math.max(prev - 1, 1))}
-                disabled={page === 1 || loading}
-                className="h-8 px-2"
-              >
-                <Icon icon="tabler:chevron-left" className="text-base" />
-              </Button>
-              <span className="px-2 font-medium">
-                Page {page} of {pagination.totalPages || 1}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setPage((prev) => Math.min(prev + 1, pagination.totalPages))
-                }
-                disabled={page >= pagination.totalPages || loading}
-                className="h-8 px-2"
-              >
-                <Icon icon="tabler:chevron-right" className="text-base" />
-              </Button>
-            </div>
             {multiple && (
-              <div className="flex items-center gap-2 border-r border-slate-200 dark:border-slate-700 pr-4">
+              <div className="flex items-center gap-2">
                 <Button
                   onClick={handleSubmitBatch}
                   disabled={selectedRecords.length === 0}

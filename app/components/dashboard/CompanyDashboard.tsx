@@ -379,7 +379,7 @@ export default function CompanyDashboard({
             title="Income vs Expenses"
             subtitle={
               trend.data
-                ? `${money.whole(trend.data.totals.income)} income · ${money.whole(trend.data.totals.expenses)} expenses in ${trend.data.year}`
+                ? `${money.whole(trend.data.totals.income)} Income | ${money.whole(trend.data.totals.expenses)} Expenses | ${trend.data.year}`
                 : undefined
             }
             right={
@@ -410,14 +410,14 @@ export default function CompanyDashboard({
               formatExact={money.whole}
             />
           ) : trend.error ? (
-            <p className="py-24 text-center text-sm text-slate-500">
+            <p className="py-24 text-center text-sm text-black">
               {trend.error.message}
             </p>
           ) : (
             <div className="h-[260px] animate-pulse rounded-xl bg-slate-50 dark:bg-slate-900" />
           )}
           {trend.data && (
-            <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-400">
+            <p className="mt-1 flex items-center gap-1 text-[11px] text-black">
               <Icon icon="tabler:info-circle" className="size-3.5" />
               {trend.data.basis === "gl"
                 ? "From posted general ledger entries (revenue, cost of sales and expense accounts)."
@@ -447,7 +447,7 @@ export default function CompanyDashboard({
                   <span className="size-2.5 rounded-full bg-[#7bd35a]" />
                   Cash In
                 </span>
-                <span className="font-bold text-slate-900 dark:text-white">
+                <span className="font-bold text-slate-900 dark:text-white pr-3">
                   {cashFlow.data ? money.whole(cashFlow.data.cashIn) : "…"}
                 </span>
               </div>
@@ -456,7 +456,7 @@ export default function CompanyDashboard({
                   <span className="size-2.5 rounded-full bg-[#1b7a34]" />
                   Cash Out
                 </span>
-                <span className="font-bold text-slate-900 dark:text-white">
+                <span className="font-bold text-slate-900 dark:text-white pr-3">
                   {cashFlow.data ? money.whole(cashFlow.data.cashOut) : "…"}
                 </span>
               </div>
