@@ -53,7 +53,7 @@ export default function IncomeExpenseChart({
           const yy = y(v);
           return (
             <g key={i}>
-              <line x1={left} x2={W - right} y1={yy} y2={yy} className="stroke-slate-100 dark:stroke-slate-800" />
+              <line x1={left} x2={W - right} y1={yy} y2={yy} className="stroke-slate-200 dark:stroke-slate-800" />
               <text x={left - 8} y={yy + 4} textAnchor="end" className="text-[11px] text-black font-medium">
                 {format(v)}
               </text>
