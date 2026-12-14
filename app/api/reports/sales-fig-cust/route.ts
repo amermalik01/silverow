@@ -94,7 +94,7 @@ export async function GET(req: NextRequest) {
       extra.push(`d.buying_group_id = ANY($${params.length}::uuid[])`);
     }
 
-    const sql = `
+    const docsCte = `
       WITH docs AS (
         -- Posted sales orders: posting an order raises its sales invoice
         -- (sales_orders.sales_invoice_no) without a sales_invoices row.
@@ -108,6 +108,7 @@ export async function GET(req: NextRequest) {
           COALESCE(p.customer_code, NULLIF(to_jsonb(so)->>'customer_no', ''), '') AS customer_no,
           COALESCE(p.name, NULLIF(so.customer_name, ''), '—') AS customer_name,
           sp.id AS salesperson_id,
+          so.id AS order_id,
           p.segment_id,
           p.territory_id,
           p.buying_group_id,
@@ -148,6 +149,7 @@ export async function GET(req: NextRequest) {
           COALESCE(p.customer_code, '') AS customer_no,
           COALESCE(p.name, NULLIF(to_jsonb(si)->>'customer_name', ''), '—') AS customer_name,
           sp.id AS salesperson_id,
+          so.id AS order_id,
           p.segment_id,
           p.territory_id,
           p.buying_group_id,
@@ -180,6 +182,7 @@ export async function GET(req: NextRequest) {
           COALESCE(p.customer_code, NULLIF(cn.customer_no, ''), '') AS customer_no,
           COALESCE(p.name, NULLIF(cn.customer_name, ''), '—') AS customer_name,
           sp.id AS salesperson_id,
+          COALESCE(cso.id, cso2.id) AS order_id,
           p.segment_id,
           p.territory_id,
           p.buying_group_id,
@@ -192,7 +195,7 @@ export async function GET(req: NextRequest) {
         LEFT JOIN sales_invoices csi ON csi.id = cn.sales_invoice_id
         LEFT JOIN sales_orders cso ON cso.id = NULLIF(to_jsonb(csi)->>'sales_order_id', '')::uuid
         LEFT JOIN LATERAL (
-          SELECT o.order_date
+          SELECT o.id, o.order_date
           FROM sales_orders o
           WHERE o.company_id = cn.company_id
             AND NULLIF(cn.sales_invoice, '') IS NOT NULL
@@ -207,9 +210,16 @@ export async function GET(req: NextRequest) {
         ${salespersonJoin("x.sp_text", "cn.company_id")}
         WHERE cn.company_id = $1
           AND cn.is_posted = true
-      )
+      )`;
+
+    const dateColumn = dateBy === "order" ? "d.order_date" : "d.posting_date";
+
+    const sql = `
+      ${docsCte}
       SELECT
         d.*,
+        ship.name AS ship_to_name,
+        ship.city AS ship_to_city,
         to_char(d.posting_date, 'YYYY-MM-DD') AS posting_date_text,
         to_char(d.order_date, 'YYYY-MM-DD') AS order_date_text,
         sg.name AS segment_name,
@@ -219,12 +229,35 @@ export async function GET(req: NextRequest) {
       LEFT JOIN segments sg ON sg.id = d.segment_id
       LEFT JOIN territories tr ON tr.id = d.territory_id
       LEFT JOIN crm_buying_groups bg ON bg.id = d.buying_group_id
-      WHERE ${dateBy === "order" ? "d.order_date" : "d.posting_date"} BETWEEN $2::date AND $3::date
+      LEFT JOIN LATERAL (
+        SELECT a.name, a.city
+        FROM sales_order_addresses a
+        WHERE d.order_id IS NOT NULL
+          AND a.sales_order_id = d.order_id
+          AND a.address_type = 'shipping'
+        LIMIT 1
+      ) ship ON true
+      WHERE ${dateColumn} BETWEEN $2::date AND $3::date
         ${extra.length ? `AND ${extra.join(" AND ")}` : ""}
       ORDER BY d.customer_name ASC, d.posting_date ASC, d.doc_no ASC
     `;
 
     const result = await pool.query(sql, params);
+
+    // Whole-company net sales for the period (no customer / salesperson / group filters),
+    // for "share of total company sales".
+    let companyTotal: number | null = null;
+    if (q.get("withCompanyTotal") === "1") {
+      const totalRes = await pool.query<{ total: string }>(
+        `${docsCte}
+         SELECT COALESCE(SUM(d.amount_excl), 0) AS total
+         FROM docs d
+         WHERE ${dateColumn} BETWEEN $2::date AND $3::date`,
+        [companyId, fromDate, toDate],
+      );
+      companyTotal = Math.round((Number(totalRes.rows[0]?.total) || 0) * 100) / 100;
+    }
+
     const r2 = (n: unknown) => Math.round((Number(n) || 0) * 100) / 100;
 
     const data = result.rows.map((r) => ({
@@ -238,6 +271,9 @@ export async function GET(req: NextRequest) {
       customer_name: r.customer_name,
       salesperson_id: r.salesperson_id,
       salesperson: r.salesperson || "",
+      order_id: r.order_id || null,
+      ship_to_name: r.ship_to_name || "",
+      ship_to_city: r.ship_to_city || "",
       segment_id: r.segment_id,
       segment: r.segment_name || "",
       territory_id: r.territory_id,
@@ -249,7 +285,7 @@ export async function GET(req: NextRequest) {
       amount_incl: r2(r.amount_incl),
     }));
 
-    return NextResponse.json({ success: true, dateBy, data }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ success: true, dateBy, data, companyTotal }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("Sales Figures By Customer Error:", err);
     return NextResponse.json({ error: "Failed to generate the sales figures by customer." }, { status: 500 });
