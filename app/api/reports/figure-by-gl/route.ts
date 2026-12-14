@@ -59,29 +59,40 @@ export async function POST(request: Request) {
       );
     }
 
-    // 1. Fetch historical rows mapped within specified bounds
+    if (!fromDate || !toDate) {
+      return NextResponse.json({ error: "Please choose both the From and To dates." }, { status: 400 });
+    }
+
+    // 1. Posted general ledger entries for the chosen accounts in the period.
+    //    (Read from gl_ledger_entries: journal_entries has no document type /
+    //    source columns, and the ledger holds every posting, not only journals.)
     const dbQuery = `
-      SELECT 
+      SELECT
           coa.id AS "accountId",
           coa.code AS "accountCode",
           coa.name AS "accountName",
-          TO_CHAR(je.entry_date, 'DD/MM/YYYY') AS "postingDate",
-          je.document_type AS "documentType",
-          je.document_no AS "documentNo",
-          COALESCE(je.source_code, '') AS "sourceNo",
-          COALESCE(jel.description, coa.name) AS "lineName",
-          jel.employee_name AS "employeeName",
-          (jel.debit - jel.credit) AS "lineAmount",
-          jel.id AS "entryNo"
-      FROM chart_of_accounts coa
-      LEFT JOIN journal_entry_lines jel ON coa.id = jel.account_id
-      LEFT JOIN journal_entries je ON jel.journal_id = je.id
-      WHERE coa.company_id = $1
-        AND coa.id = ANY($2)
-        AND je.is_posted = TRUE
-        AND je.entry_date >= $3
-        AND je.entry_date <= $4
-      ORDER BY coa.code ASC, je.entry_date ASC, jel.id ASC;
+          TO_CHAR(gle.posting_date, 'DD/MM/YYYY') AS "postingDate",
+          CASE
+            WHEN gle.source_type::text = 'FX_VARIANCE' THEN 'Realized FX Variance'
+            WHEN gle.source_type::text IN ('GENERAL_JOURNAL', 'GENERAL') THEN 'General Journal'
+            ELSE INITCAP(REPLACE(COALESCE(gle.source_type::text, ''), '_', ' '))
+          END AS "documentType",
+          COALESCE(NULLIF(gle.document_no, ''), NULLIF(gle.source_document_no, ''), gle.entry_no::text, '') AS "documentNo",
+          COALESCE(p.customer_code, p.supplier_code, '') AS "sourceNo",
+          COALESCE(NULLIF(gle.description, ''), p.name, coa.name) AS "lineName",
+          u.name AS "employeeName",
+          (COALESCE(gle.debit, 0) - COALESCE(gle.credit, 0)) AS "lineAmount",
+          gle.transaction_id AS "entryNo"
+      FROM gl_ledger_entries gle
+      JOIN chart_of_accounts coa ON coa.id = gle.account_id
+      LEFT JOIN parties p ON p.id = gle.party_id
+      LEFT JOIN users u ON u.id = gle.posted_by
+      WHERE gle.company_id = $1
+        AND coa.company_id = $1
+        AND gle.account_id = ANY($2::uuid[])
+        AND gle.posting_date::date >= $3::date
+        AND gle.posting_date::date <= $4::date
+      ORDER BY coa.code ASC, gle.posting_date ASC, gle.transaction_id ASC;
     `;
 
     const dbResult = await pool.query(dbQuery, [
@@ -96,8 +107,8 @@ export async function POST(request: Request) {
     const groupMap: GroupMapContainer = {};
 
     // Initialize map with accounts to output summary headings even if they have no lines
-    const explicitAccountsQuery = `SELECT id, code, name FROM chart_of_accounts WHERE id = ANY($1) ORDER BY code ASC;`;
-    const accountsInfo = await pool.query(explicitAccountsQuery, [accountIds]);
+    const explicitAccountsQuery = `SELECT id, code, name FROM chart_of_accounts WHERE company_id = $1 AND id = ANY($2::uuid[]) ORDER BY code ASC;`;
+    const accountsInfo = await pool.query(explicitAccountsQuery, [companyId, accountIds]);
 
     accountsInfo.rows.forEach((acc) => {
       groupMap[acc.id] = {
