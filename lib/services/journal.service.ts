@@ -33,6 +33,19 @@ export interface JournalListFilters {
   sortOrder?: "asc" | "desc";
 }
 
+/** journal_entries.notes is newer than the table: add it once per server process. */
+let notesColumnReady: Promise<void> | null = null;
+export function ensureJournalNotesColumn(): Promise<void> {
+  notesColumnReady ??= pool
+    .query(`ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS notes TEXT`)
+    .then(() => undefined)
+    .catch((err) => {
+      notesColumnReady = null;
+      throw err;
+    });
+  return notesColumnReady;
+}
+
 export class JournalService {
   static async list(companyId: string, filters: JournalListFilters) {
     const page = filters.page || 1;
@@ -258,6 +271,9 @@ export class JournalService {
     companyId: string,
     payload: JournalPayload2,
   ): Promise<JournalEntry> {
+    // Outside the transaction: ALTER TABLE would wait on this transaction's own locks.
+    if (payload.notes !== undefined) await ensureJournalNotesColumn();
+
     const client = await pool.connect();
 
     try {
@@ -284,9 +300,11 @@ export class JournalService {
           entry_date,
           source,
           journal_type,
-          is_posted
+          is_posted,
+          reference,
+          description
         )
-        VALUES ($1, $2, $3, $4, $5, false)
+        VALUES ($1, $2, $3, $4, $5, false, $6, $7)
         RETURNING *
         `,
         [
@@ -295,10 +313,17 @@ export class JournalService {
           payload.entry_date,
           payload.source,
           journalType,
-          // payload.reference || sequenceCode,
-          // payload.description || null,
+          payload.reference?.trim() || sequenceCode,
+          payload.description?.trim() || null,
         ],
       );
+
+      if (payload.notes !== undefined) {
+        await client.query(`UPDATE journal_entries SET notes = $1 WHERE id = $2`, [
+          payload.notes?.trim() || null,
+          journalResult.rows[0].id,
+        ]);
+      }
 
       const journal = journalResult.rows[0];
 
@@ -351,6 +376,9 @@ export class JournalService {
     // payload: JournalPayload,
     payload: JournalPayload2,
   ): Promise<void> {
+    // Outside the transaction: ALTER TABLE would wait on this transaction's own locks.
+    if (payload.notes !== undefined) await ensureJournalNotesColumn();
+
     const client = await pool.connect();
 
     try {
@@ -399,18 +427,27 @@ export class JournalService {
           entry_date = $1,
           source = $2,
           updated_at = now(),
-          entry_no = $3
+          entry_no = $3,
+          reference = COALESCE(NULLIF($5, ''), reference, $3),
+          description = COALESCE($6, description)
         WHERE id = $4
         `,
         [
           payload.entry_date,
           payload.source,
-          // payload.reference || null,
-          // payload.description || null,
           sequenceCode || null,
           id,
+          payload.reference?.trim() ?? "",
+          payload.description === undefined ? null : payload.description.trim() || null,
         ],
       );
+
+      if (payload.notes !== undefined) {
+        await client.query(`UPDATE journal_entries SET notes = $1 WHERE id = $2`, [
+          payload.notes?.trim() || null,
+          id,
+        ]);
+      }
 
       // 2. Clear old allocations FIRST (Fixes Foreign Key Constraint Error)
       await client.query(

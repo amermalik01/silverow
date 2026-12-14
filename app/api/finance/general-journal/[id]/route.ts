@@ -16,6 +16,33 @@ interface IncomingJournalLine {
   balancing_account_id: string;
 }
 
+/**
+ * General journal lines are plain G/L lines dated on the journal date:
+ * no customer/supplier party, no inline balancing account (each side is its own line).
+ */
+function toGeneralLines(body: { entry_date?: string; lines?: IncomingJournalLine[] }) {
+  return (body.lines || []).map((line: IncomingJournalLine) => ({
+    ...line,
+    transaction_type: "gl_no" as const,
+    party_id: undefined,
+    party_type: undefined,
+    balancing_account_id: undefined,
+    posting_date: body.entry_date,
+    debit: Number(Number(line.debit || 0).toFixed(2)),
+    credit: Number(Number(line.credit || 0).toFixed(2)),
+    exchange_rate: Number(Number(line.exchange_rate || 1.0).toFixed(6)),
+  }));
+}
+
+function checkGeneralJournal(body: { entry_date?: string; description?: string; lines?: IncomingJournalLine[] }) {
+  if (!body.entry_date || !/^\d{4}-\d{2}-\d{2}$/.test(body.entry_date)) return "Please choose the journal date.";
+  if (!body.description || !String(body.description).trim()) return "Please enter a description for the journal.";
+  const lines = body.lines || [];
+  if (lines.length < 2) return "A journal needs at least two lines.";
+  if (lines.some((l) => !l.account_id)) return "Choose an account on every line.";
+  return null;
+}
+
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -49,18 +76,17 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const { id } = await params;
     const body = await req.json();
 
-    const normalizedLines = (body.lines || []).map((line: IncomingJournalLine) => ({
-      ...line,
-      debit: Number(Number(line.debit || 0).toFixed(2)),
-      credit: Number(Number(line.credit || 0).toFixed(2)),
-      exchange_rate: Number(Number(line.exchange_rate || 1.0).toFixed(6)),
-    }));
+    const problem = checkGeneralJournal(body);
+    if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+
+    const normalizedLines = toGeneralLines(body);
 
     const balancedPayload = {
       entry_date: body.entry_date,
       source: "GENERAL" as const,
       reference: body.reference,
       description: body.description,
+      notes: typeof body.notes === "string" ? body.notes : undefined,
       is_posted: !!body.is_posted,
       lines: normalizedLines,
     };

@@ -37,6 +37,8 @@ export interface JournalPayload2 {
   source: JournalSource;
   reference?: string;
   description?: string;
+  /** Free-text notes (journal_entries.notes). Left unchanged when undefined. */
+  notes?: string | null;
   is_posted?: boolean;
   lines: JournalLineInput[];
 }
