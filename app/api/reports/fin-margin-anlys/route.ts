@@ -1,7 +1,9 @@
 // app/api/reports/fin-margin-anlys/route.ts
 //
 // Item(s) Sales Margin Analysis.
-// Source: posted sales invoice lines (item lines), by invoice date.
+// Source: posted sales lines (item lines), by posting date: lines of posted sales
+// orders (their invoice) and of posted sales_invoices documents
+// (see lib/reports/sales-lines.ts).
 //
 //   Sales (LCY)                   = qty × unit price × exchange rate
 //   Promotion / discount (LCY)    = line discount × exchange rate
@@ -17,6 +19,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
+import { SALES_LINES_CTE, salespersonLateral } from "@/lib/reports/sales-lines";
 
 interface MarginEntry {
   id: string;
@@ -84,19 +87,19 @@ export async function GET(req: NextRequest) {
 
     const params: unknown[] = [companyId, startDate, endDate];
     const where: string[] = [
-      "si.company_id = $1",
-      "si.invoice_date::date BETWEEN $2::date AND $3::date",
-      "sil.item_id IS NOT NULL",
-      "si.is_posted = true",
+      "sl.company_id = $1",
+      "sl.posting_date BETWEEN $2::date AND $3::date",
+      "sl.item_id IS NOT NULL",
+      "sl.is_posted = true",
     ];
 
     if (itemIds.length) {
       params.push(itemIds);
-      where.push(`sil.item_id = ANY($${params.length}::uuid[])`);
+      where.push(`sl.item_id = ANY($${params.length}::uuid[])`);
     }
     if (customerIds.length) {
       params.push(customerIds);
-      where.push(`si.customer_id = ANY($${params.length}::uuid[])`);
+      where.push(`sl.customer_id = ANY($${params.length}::uuid[])`);
     }
     if (salespersonIds.length) {
       params.push(salespersonIds);
@@ -104,69 +107,43 @@ export async function GET(req: NextRequest) {
     }
 
     const sql = `
+      WITH ${SALES_LINES_CTE}
       SELECT
-        sil.id,
-        si.invoice_date AS posting_date,
+        sl.id,
+        to_char(sl.posting_date, 'YYYY-MM-DD') AS posting_date,
         'Sales Invoice' AS doc_type,
-        COALESCE(si.invoice_no, '-') AS doc_no,
-        COALESCE(NULLIF(to_jsonb(si)->>'customer_name', ''), so.customer_name, cust.name, '—') AS customer_name,
-        COALESCE(
-          NULLIF(sp.display_name, ''),
-          NULLIF(TRIM(CONCAT(sp.first_name, ' ', sp.last_name)), ''),
-          x.sp_text,
-          '—'
-        ) AS salesperson,
-        x.qty AS quantity,
+        sl.doc_no,
+        COALESCE(cust.name, NULLIF(sl.customer_text, ''), '—') AS customer_name,
+        COALESCE(sp.name, sl.sp_text, '—') AS salesperson,
+        sl.qty AS quantity,
         COALESCE(u.name, 'Pcs') AS uom,
-        x.price * x.rate AS unit_price,
+        sl.price * sl.rate AS unit_price,
         COALESCE(sc.unit_cost, i.standard_cost, 0) AS unit_cost,
         CASE WHEN sc.unit_cost IS NOT NULL THEN 'shipment' ELSE 'standard' END AS cost_source,
-        x.qty * x.price * x.rate AS sales_lcy,
-        x.discount * x.rate AS promotion_lcy,
+        sl.qty * sl.price * sl.rate AS sales_lcy,
+        sl.discount * sl.rate AS promotion_lcy,
         i.id AS item_id,
         i.item_code AS item_no,
         i.name AS description
-      FROM sales_invoice_lines sil
-      JOIN sales_invoices si ON si.id = sil.sales_invoice_id
-      JOIN items i ON i.id = sil.item_id
+      FROM sales_lines sl
+      JOIN items i ON i.id = sl.item_id
       LEFT JOIN uoms u ON u.id = i.base_uom_id
-      LEFT JOIN parties cust ON cust.id = si.customer_id
-      LEFT JOIN sales_orders so
-        ON so.id = COALESCE(sil.sales_order_id, NULLIF(to_jsonb(si)->>'sales_order_id', '')::uuid)
-      CROSS JOIN LATERAL (
-        SELECT
-          COALESCE(NULLIF(si.exchange_rate, 0), 1) AS rate,
-          COALESCE(sil.quantity, 0) AS qty,
-          COALESCE(sil.unit_price, 0) AS price,
-          COALESCE(sil.discount_amount, 0) AS discount,
-          COALESCE(NULLIF(to_jsonb(si)->>'salesperson', ''), NULLIF(so.salesperson, '')) AS sp_text
-      ) x
+      LEFT JOIN parties cust ON cust.id = sl.customer_id
       -- Actual cost of the stock shipped for this order line
       LEFT JOIN LATERAL (
         SELECT SUM(ABS(m.total_cost)) / NULLIF(SUM(ABS(m.quantity)), 0) AS unit_cost
         FROM stock_dispatch_lines dl
         JOIN inventory_cost_movements m
           ON m.reference_line_id = dl.id
-         AND m.company_id = si.company_id
+         AND m.company_id = sl.company_id
          AND m.direction = 'OUT'
-        WHERE sil.sales_order_line_id IS NOT NULL
-          AND dl.sales_order_line_id = sil.sales_order_line_id
-          AND dl.item_id = sil.item_id
+        WHERE sl.order_line_id IS NOT NULL
+          AND dl.sales_order_line_id = sl.order_line_id
+          AND dl.item_id = sl.item_id
       ) sc ON true
-      LEFT JOIN LATERAL (
-        SELECT e.id, e.display_name, e.first_name, e.last_name
-        FROM employees e
-        WHERE e.company_id = si.company_id
-          AND x.sp_text IS NOT NULL
-          AND (
-            e.id::text = x.sp_text
-            OR e.display_name ILIKE x.sp_text
-            OR CONCAT(e.first_name, ' ', e.last_name) ILIKE x.sp_text
-          )
-        LIMIT 1
-      ) sp ON true
+      ${salespersonLateral("sl.sp_text", "sl.company_id")}
       WHERE ${where.join(" AND ")}
-      ORDER BY i.item_code ASC, si.invoice_date ASC, si.invoice_no ASC
+      ORDER BY i.item_code ASC, sl.posting_date ASC, sl.doc_no ASC
     `;
 
     const result = await pool.query(sql, params);

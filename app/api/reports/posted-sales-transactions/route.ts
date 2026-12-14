@@ -1,8 +1,25 @@
 // app/api/reports/posted-sales-transactions/route.ts
+//
+// Posted Sales Invoices & Credit Notes.
+//
+// Invoices: posted sales orders (posting an order raises its invoice on the order:
+// sales_orders.sales_invoice_no, amounts from its lines) and posted sales_invoices
+// documents, never counting one invoice twice. Credit notes: posted credit notes.
+// Amounts are in local currency (document amount × exchange rate) and positive;
+// the page shows credit notes as deductions.
+//
+// GET ?fromDate&toDate&documentType=both|sales invoices|posted credit notes
+//     &finance=Both|Include|Exclude&insurance=Both|Include|Exclude&salespersons=uuid,uuid
 
 import { NextRequest, NextResponse } from "next/server";
+
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
+import { salespersonLateral } from "@/lib/reports/sales-lines";
+
+export const dynamic = "force-dynamic";
+
+const isDate = (v: string | null): v is string => Boolean(v && /^\d{4}-\d{2}-\d{2}$/.test(v));
 
 export async function GET(req: NextRequest) {
   const companyId = await getCompanyId();
@@ -10,130 +27,170 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { searchParams } = new URL(req.url);
+  const q = req.nextUrl.searchParams;
+  const fromDate = q.get("fromDate");
+  const toDate = q.get("toDate");
+  const documentType = (q.get("documentType") || "both").toLowerCase();
+  const finance = q.get("finance") || "Both";
+  const insurance = q.get("insurance") || "Both";
+  const salespersons = (q.get("salespersons") || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => /^[0-9a-f-]{36}$/i.test(s));
 
-  // Extract Parameter Filters
-  const fromDate = searchParams.get("fromDate");
-  const toDate = searchParams.get("toDate") || "2026-06-14";
-  const documentType = searchParams.get("documentType") || "both"; // 'sales invoices', 'posted credit notes', 'both'
-  const finance = searchParams.get("finance") || "Both"; // 'Include', 'Exclude', 'Both'
-  const insurance = searchParams.get("insurance") || "Both"; // 'Include', 'Exclude', 'Both'
-  const salespersons = searchParams.get("salespersons")
-    ? searchParams.get("salespersons")?.split(",")
-    : [];
-
-  // Dynamic values tracking array
-  const values: unknown[] = [companyId];
-
-  // Build Shared Filters for SQL Queries dynamically
-  let dateFilterStr = "";
-  if (fromDate && toDate) {
-    values.push(fromDate, toDate);
-    dateFilterStr = `AND date_field BETWEEN $${values.length - 1} AND $${values.length}`;
+  if (!isDate(fromDate) || !isDate(toDate)) {
+    return NextResponse.json({ error: "Please choose both the From and To dates." }, { status: 400 });
   }
 
-  let salespersonFilterStr = "";
-  if (salespersons && salespersons.length > 0) {
-    values.push(salespersons);
-    salespersonFilterStr = `AND creator_field = ANY($${values.length})`;
-  }
+  const params: unknown[] = [companyId, fromDate, toDate];
+  const outer: string[] = ["d.posting_date BETWEEN $2::date AND $3::date"];
 
-  // Channel helper logic processing (Fallbacks to false if columns do not exist on schema)
-  const buildChannelFilter = (option: string, columnExpression: string) => {
-    if (option === "Include") return `AND ${columnExpression} = true`;
-    if (option === "Exclude") return `AND ${columnExpression} = false`;
-    return "";
+  const channel = (option: string, column: string) => {
+    if (option === "Include") outer.push(`d.${column} = true`);
+    if (option === "Exclude") outer.push(`d.${column} = false`);
   };
+  channel(finance, "finance_channel");
+  channel(insurance, "insurance_channel");
 
-  const invoiceChannelFilters = `
-    ${buildChannelFilter(finance, "COALESCE((si.remarks ILIKE '%finance%'), false)")}
-    ${buildChannelFilter(insurance, "COALESCE((si.remarks ILIKE '%insurance%'), false)")}
-  `;
+  if (salespersons.length) {
+    params.push(salespersons);
+    outer.push(`d.salesperson_id = ANY($${params.length}::uuid[])`);
+  }
 
-  const creditNoteChannelFilters = `
-    ${buildChannelFilter(finance, "COALESCE((cr.notes ILIKE '%finance%'), false)")}
-    ${buildChannelFilter(insurance, "COALESCE((cr.notes ILIKE '%insurance%'), false)")}
-  `;
+  const wantInvoices = documentType !== "posted credit notes";
+  const wantCredits = documentType !== "sales invoices";
 
-  // Define Subqueries for both tables
-  const invoiceQuery = `
-    SELECT 
+  const invoiceBranches = `
+    -- Posted sales orders (their invoice)
+    SELECT
+      so.id,
+      COALESCE(so.posting_date, so.posted_at, so.order_date)::date AS posting_date,
+      'Invoice'::text AS document_type,
+      so.sales_invoice_no AS document_no,
+      COALESCE(p.customer_code, '') AS customer_no,
+      COALESCE(p.name, NULLIF(so.customer_name, ''), '—') AS customer_name,
+      sp.id AS salesperson_id,
+      COALESCE(sp.name, x.sp_text, '') AS salesperson_name,
+      COALESCE(x.remarks ILIKE '%finance%', false) AS finance_channel,
+      COALESCE(x.remarks ILIKE '%insurance%', false) AS insurance_channel,
+      COALESCE(l.net, so.subtotal, 0) * x.rate AS amount_excluding_vat,
+      COALESCE(l.vat, so.vat_amount, 0) * x.rate AS vat_amount,
+      (COALESCE(l.net, so.subtotal, 0) + COALESCE(l.vat, so.vat_amount, 0)) * x.rate AS amount_including_vat
+    FROM sales_orders so
+    LEFT JOIN parties p ON p.id = so.customer_id
+    LEFT JOIN LATERAL (
+      SELECT
+        SUM(COALESCE(ol.net_amount, COALESCE(ol.quantity, 0) * COALESCE(ol.unit_price, 0) - COALESCE(ol.discount_amount, 0))) AS net,
+        SUM(COALESCE(ol.vat_amount, 0)) AS vat
+      FROM sales_order_lines ol
+      WHERE ol.sales_order_id = so.id AND COALESCE(ol.is_deleted, false) = false
+    ) l ON true
+    CROSS JOIN LATERAL (
+      SELECT
+        COALESCE(NULLIF(so.exchange_rate, 0), 1) AS rate,
+        NULLIF(so.salesperson, '') AS sp_text,
+        COALESCE(NULLIF(to_jsonb(so)->>'remarks', ''), so.notes, '')::text AS remarks
+    ) x
+    ${salespersonLateral("x.sp_text", "so.company_id")}
+    WHERE so.company_id = $1
+      AND so.is_posted = true
+      AND NULLIF(so.sales_invoice_no, '') IS NOT NULL
+
+    UNION ALL
+
+    -- Posted sales_invoices documents (not already counted as a posted order)
+    SELECT
       si.id,
-      si.invoice_date AS posting_date,
+      si.invoice_date::date AS posting_date,
       'Invoice'::text AS document_type,
       si.invoice_no AS document_no,
-      -- cust.customer_no,
-      cust.name AS customer_name,
-      COALESCE(emp.display_name, emp.first_name || ' ' || emp.last_name) AS salesperson_name,
-      COALESCE((si.remarks ILIKE '%finance%'), false) AS finance_channel,
-      COALESCE((si.remarks ILIKE '%insurance%'), false) AS insurance_channel,
-      (si.subtotal * si.exchange_rate) AS amount_excluding_vat,
-      (si.vat_amount * si.exchange_rate) AS vat_amount,
-      (si.total_amount * si.exchange_rate) AS amount_including_vat
-    FROM public.sales_invoices si
-    LEFT JOIN public.customers cust ON si.customer_id = cust.id
-    LEFT JOIN public.employees emp ON si.created_by = emp.id
-    WHERE si.company_id = $1 AND si.is_posted = true
-    ${dateFilterStr.replace("date_field", "si.invoice_date")}
-    ${salespersonFilterStr.replace("creator_field", "si.created_by")}
-    ${invoiceChannelFilters}
+      COALESCE(p.customer_code, '') AS customer_no,
+      COALESCE(p.name, NULLIF(to_jsonb(si)->>'customer_name', ''), '—') AS customer_name,
+      sp.id AS salesperson_id,
+      COALESCE(sp.name, x.sp_text, '') AS salesperson_name,
+      COALESCE(x.remarks ILIKE '%finance%', false) AS finance_channel,
+      COALESCE(x.remarks ILIKE '%insurance%', false) AS insurance_channel,
+      COALESCE(si.subtotal, 0) * x.rate AS amount_excluding_vat,
+      COALESCE(si.vat_amount, 0) * x.rate AS vat_amount,
+      COALESCE(si.total_amount, 0) * x.rate AS amount_including_vat
+    FROM sales_invoices si
+    LEFT JOIN parties p ON p.id = si.customer_id
+    LEFT JOIN sales_orders so ON so.id = NULLIF(to_jsonb(si)->>'sales_order_id', '')::uuid
+    CROSS JOIN LATERAL (
+      SELECT
+        COALESCE(NULLIF(si.exchange_rate, 0), 1) AS rate,
+        COALESCE(NULLIF(to_jsonb(si)->>'salesperson', ''), NULLIF(so.salesperson, '')) AS sp_text,
+        COALESCE(si.remarks::text, '') AS remarks
+    ) x
+    ${salespersonLateral("x.sp_text", "si.company_id")}
+    WHERE si.company_id = $1
+      AND si.is_posted = true
+      AND NOT (COALESCE(so.is_posted, false) AND NULLIF(so.sales_invoice_no, '') IS NOT NULL)
   `;
 
-  const creditNoteQuery = `
-    SELECT 
-      cr.id,
-      cr.posting_date AS posting_date,
+  const creditBranch = `
+    SELECT
+      cn.id,
+      cn.posting_date::date AS posting_date,
       'Credit Note'::text AS document_type,
-      cr.credit_note_no AS document_no,
-      -- cust.customer_no,
-      cust.name AS customer_name,
-      COALESCE(emp.display_name, emp.first_name || ' ' || emp.last_name) AS salesperson_name,
-      COALESCE((cr.notes ILIKE '%finance%'), false) AS finance_channel,
-      COALESCE((cr.notes ILIKE '%insurance%'), false) AS insurance_channel,
-      (cr.subtotal * cr.exchange_rate) AS amount_excluding_vat,
-      (cr.tax_amount * cr.exchange_rate) AS vat_amount,
-      (cr.total_amount * cr.exchange_rate) AS amount_including_vat
-    FROM public.credit_notes cr
-    LEFT JOIN public.customers cust ON cr.customer_id = cust.id
-    LEFT JOIN public.employees emp ON cr.posted_by = emp.id
-    WHERE cr.company_id = $1
-    ${dateFilterStr.replace("date_field", "cr.posting_date")}
-    ${salespersonFilterStr.replace("creator_field", "cr.posted_by")}
-    ${creditNoteChannelFilters}
+      COALESCE(NULLIF(cn.posted_credit_note_no, ''), cn.credit_note_no) AS document_no,
+      COALESCE(p.customer_code, NULLIF(cn.customer_no, ''), '') AS customer_no,
+      COALESCE(p.name, NULLIF(cn.customer_name, ''), '—') AS customer_name,
+      sp.id AS salesperson_id,
+      COALESCE(sp.name, x.sp_text, '') AS salesperson_name,
+      COALESCE(x.remarks ILIKE '%finance%', false) AS finance_channel,
+      COALESCE(x.remarks ILIKE '%insurance%', false) AS insurance_channel,
+      COALESCE(cn.subtotal, 0) * x.rate AS amount_excluding_vat,
+      COALESCE(cn.vat_amount, 0) * x.rate AS vat_amount,
+      COALESCE(cn.total_amount, 0) * x.rate AS amount_including_vat
+    FROM credit_notes cn
+    LEFT JOIN parties p ON p.id = cn.customer_id
+    CROSS JOIN LATERAL (
+      SELECT
+        COALESCE(NULLIF(cn.exchange_rate, 0), 1) AS rate,
+        NULLIF(cn.salesperson, '') AS sp_text,
+        COALESCE(cn.notes::text, '') AS remarks
+    ) x
+    ${salespersonLateral("x.sp_text", "cn.company_id")}
+    WHERE cn.company_id = $1
+      AND cn.is_posted = true
   `;
 
-  // Combine queries using UNION ALL depending on Document Type Filter parameter
-  let finalCombinedQuery = "";
-  if (documentType === "sales invoices") {
-    finalCombinedQuery = `${invoiceQuery} ORDER BY posting_date DESC, document_no DESC`;
-  } else if (documentType === "posted credit notes") {
-    finalCombinedQuery = `${creditNoteQuery} ORDER BY posting_date DESC, document_no DESC`;
-  } else {
-    finalCombinedQuery = `
-      (${invoiceQuery})
-      UNION ALL
-      (${creditNoteQuery})
-      ORDER BY posting_date DESC, document_no DESC
-    `;
-  }
+  const branches = [wantInvoices ? invoiceBranches : "", wantCredits ? creditBranch : ""].filter(Boolean);
+
+  const sql = `
+    WITH d AS (
+      ${branches.join("\n      UNION ALL\n")}
+    )
+    SELECT
+      d.*,
+      to_char(d.posting_date, 'YYYY-MM-DD') AS posting_date
+    FROM d
+    WHERE ${outer.join(" AND ")}
+    ORDER BY d.posting_date DESC, d.document_no DESC
+  `;
 
   try {
-    const result = await pool.query(finalCombinedQuery, values);
+    const result = await pool.query(sql, params);
 
-    // Explicit format conversion map over numbers for safe client-side operations
-    const formattedData = result.rows.map((row) => ({
-      ...row,
+    const data = result.rows.map((row) => ({
+      id: row.id,
+      posting_date: row.posting_date,
+      document_type: row.document_type,
+      document_no: row.document_no,
+      customer_no: row.customer_no,
+      customer_name: row.customer_name,
+      salesperson_name: row.salesperson_name,
+      finance_channel: Boolean(row.finance_channel),
+      insurance_channel: Boolean(row.insurance_channel),
       amount_excluding_vat: Number(row.amount_excluding_vat || 0),
       vat_amount: Number(row.vat_amount || 0),
       amount_including_vat: Number(row.amount_including_vat || 0),
     }));
 
-    return NextResponse.json({ data: formattedData });
+    return NextResponse.json({ data }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
-    console.error("Database lookup matrix failure context: ", err);
-    return NextResponse.json(
-      { error: "Failed to load historical posted financial ledger datasets." },
-      { status: 500 },
-    );
+    console.error("Posted sales transactions report error:", err);
+    return NextResponse.json({ error: "Failed to load posted sales invoices and credit notes." }, { status: 500 });
   }
 }
