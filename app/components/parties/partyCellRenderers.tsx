@@ -22,6 +22,7 @@ export type PartyRecord = {
   primary_city?: string;
   county?: string;
   currency?: string;
+  currency_code?: string;
   status?: string;
 };
 
@@ -63,7 +64,8 @@ export function getPartyCellRenderers(
       row.primaryc_email || row.email || "—",
     primaryc_phone: (row: PartyRecord) =>
       row.primaryc_phone || row.phone || "—",
-    currency: (row: PartyRecord) => row.currency || "—",
+    currency: (row: PartyRecord) => row.currency || row.currency_code || "—",
+    currency_code: (row: PartyRecord) => row.currency_code || row.currency || "—",
 
     roles: (row: PartyRecord) => (
       <div className="flex flex-wrap gap-1">

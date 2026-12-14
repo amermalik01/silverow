@@ -43,6 +43,7 @@ export type PartyRecord = {
   credit_limit: number;
   currency_id?: string | null;
   currency_code?: string | null; // Joined from currencies table if present
+  currency?: string | null; // Party currency, or the company base currency when none is set
   salesperson_id?: string | null;
   bucket_id?: string | null;
   sales_posting_group_id?: string | null;
@@ -208,6 +209,8 @@ export class PartyService {
         primaryc_name: "pc.name",
         primaryc_email: "pc.email",
         primaryc_phone: "pc.phone",
+        currency: "currency",
+        currency_code: "currency",
         created_at: "p.created_at",
         updated_at: "p.updated_at",
       };
@@ -242,6 +245,7 @@ export class PartyService {
           p.credit_limit,
           p.currency_id,
           cur.code AS currency_code,
+          COALESCE(cur.code, basecur.code) AS currency,
           p.salesperson_id,
           p.bucket_id,
           p.sales_posting_group_id,
@@ -307,6 +311,13 @@ export class PartyService {
           pa.country AS country
         FROM parties p
         LEFT JOIN currencies cur ON cur.id = p.currency_id
+        LEFT JOIN LATERAL (
+          SELECT bc.code
+          FROM company_currencies bcc
+          JOIN currencies bc ON bc.id = bcc.currency_id
+          WHERE bcc.company_id = p.company_id AND bcc.is_base = true
+          LIMIT 1
+        ) basecur ON true
         LEFT JOIN LATERAL (
           SELECT name, email, phone 
           FROM party_contacts 

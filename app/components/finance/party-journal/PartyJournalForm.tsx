@@ -208,7 +208,7 @@ function PickerButton({
   onClick,
   disabled,
   invalid,
-  icon = "tabler:chevron-down",
+  icon = "tabler:external-link",
 }: {
   text: string;
   placeholder: string;
@@ -228,7 +228,7 @@ function PickerButton({
       }`}
     >
       <span className={`truncate ${text ? "" : "text-slate-400"}`}>{text || placeholder}</span>
-      {!disabled && <Icon icon={icon} className="h-4 w-4 shrink-0 text-slate-500" />}
+      {!disabled && <Icon icon={icon} className="h-4 w-4 shrink-0 text-slate-400" />}
     </button>
   );
 }
