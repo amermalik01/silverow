@@ -54,6 +54,8 @@ export async function PUT(
       source: "SUPPLIER_JOURNAL" as const,
       reference: body.reference || null,
       description: body.description || null,
+      notes: typeof body.notes === "string" ? body.notes : undefined,
+      payment_method: typeof body.payment_method === "string" ? body.payment_method : undefined,
       lines: body.lines || [],
     };
 

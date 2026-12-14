@@ -39,6 +39,8 @@ export interface JournalPayload2 {
   description?: string;
   /** Free-text notes (journal_entries.notes). Left unchanged when undefined. */
   notes?: string | null;
+  /** How a customer/supplier payment was made (journal_entries.payment_method). Left unchanged when undefined. */
+  payment_method?: string | null;
   is_posted?: boolean;
   lines: JournalLineInput[];
 }

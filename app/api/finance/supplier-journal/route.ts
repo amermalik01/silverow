@@ -54,6 +54,8 @@ export async function POST(req: NextRequest) {
       source: "SUPPLIER_JOURNAL" as const, // Triggers "supplier_journal" sequence rules (Prefix: SJ)
       reference: body.reference || null,
       description: body.description || null,
+      notes: typeof body.notes === "string" ? body.notes : undefined,
+      payment_method: typeof body.payment_method === "string" ? body.payment_method : undefined,
       lines: body.lines || [], // Handles multiple rows balancing debts/credits dynamically from UI form
     };
 

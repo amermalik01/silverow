@@ -54,6 +54,8 @@ export async function POST(req: NextRequest) {
       source: "CUSTOMER_JOURNAL" as const,
       reference: body.reference,
       description: body.description,
+      notes: typeof body.notes === "string" ? body.notes : undefined,
+      payment_method: typeof body.payment_method === "string" ? body.payment_method : undefined,
       lines: body.lines,
     };
 

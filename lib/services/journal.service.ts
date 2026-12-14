@@ -33,11 +33,15 @@ export interface JournalListFilters {
   sortOrder?: "asc" | "desc";
 }
 
-/** journal_entries.notes is newer than the table: add it once per server process. */
+/** journal_entries.notes / payment_method are newer than the table: add them once per server process. */
 let notesColumnReady: Promise<void> | null = null;
 export function ensureJournalNotesColumn(): Promise<void> {
   notesColumnReady ??= pool
-    .query(`ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS notes TEXT`)
+    .query(
+      `ALTER TABLE journal_entries
+         ADD COLUMN IF NOT EXISTS notes TEXT,
+         ADD COLUMN IF NOT EXISTS payment_method TEXT`,
+    )
     .then(() => undefined)
     .catch((err) => {
       notesColumnReady = null;
@@ -176,7 +180,10 @@ export class JournalService {
               'invoice_ledger_id', alloc.ledger_entry_id,
               'amount', alloc.allocated_amount_fcy,
               'allocated_amount', alloc.allocated_amount_fcy,
-              'allocation_type', alloc.allocation_type
+              'allocation_type', alloc.allocation_type,
+              'document_no', COALESCE(alloc_cle.document_no, alloc_vle.document_no),
+              'document_type', COALESCE(alloc_cle.document_type::text, alloc_vle.document_type::text),
+              'posting_date', COALESCE(alloc_cle.posting_date, alloc_vle.posting_date)
             )
           ) FILTER (WHERE alloc.id IS NOT NULL),
           '[]'
@@ -186,6 +193,8 @@ export class JournalService {
       LEFT JOIN public.parties p ON l.party_id = p.id
       LEFT JOIN chart_of_accounts bal ON l.reference_id = bal.id AND l.reference_type = 'G/L Account'
       LEFT JOIN ledger_allocations alloc ON l.id = alloc.journal_line_id
+      LEFT JOIN customer_ledger_entries alloc_cle ON alloc_cle.id = alloc.ledger_entry_id
+      LEFT JOIN vendor_ledger_entries alloc_vle ON alloc_vle.id = alloc.ledger_entry_id
       WHERE l.journal_id = $1
       GROUP BY l.id, a.code, a.name, p.name, p.customer_code, p.supplier_code, bal.code, bal.name
       ORDER BY l.line_no ASC, l.created_at ASC
@@ -272,7 +281,7 @@ export class JournalService {
     payload: JournalPayload2,
   ): Promise<JournalEntry> {
     // Outside the transaction: ALTER TABLE would wait on this transaction's own locks.
-    if (payload.notes !== undefined) await ensureJournalNotesColumn();
+    if (payload.notes !== undefined || payload.payment_method !== undefined) await ensureJournalNotesColumn();
 
     const client = await pool.connect();
 
@@ -321,6 +330,12 @@ export class JournalService {
       if (payload.notes !== undefined) {
         await client.query(`UPDATE journal_entries SET notes = $1 WHERE id = $2`, [
           payload.notes?.trim() || null,
+          journalResult.rows[0].id,
+        ]);
+      }
+      if (payload.payment_method !== undefined) {
+        await client.query(`UPDATE journal_entries SET payment_method = $1 WHERE id = $2`, [
+          payload.payment_method?.trim() || null,
           journalResult.rows[0].id,
         ]);
       }
@@ -377,7 +392,7 @@ export class JournalService {
     payload: JournalPayload2,
   ): Promise<void> {
     // Outside the transaction: ALTER TABLE would wait on this transaction's own locks.
-    if (payload.notes !== undefined) await ensureJournalNotesColumn();
+    if (payload.notes !== undefined || payload.payment_method !== undefined) await ensureJournalNotesColumn();
 
     const client = await pool.connect();
 
@@ -445,6 +460,12 @@ export class JournalService {
       if (payload.notes !== undefined) {
         await client.query(`UPDATE journal_entries SET notes = $1 WHERE id = $2`, [
           payload.notes?.trim() || null,
+          id,
+        ]);
+      }
+      if (payload.payment_method !== undefined) {
+        await client.query(`UPDATE journal_entries SET payment_method = $1 WHERE id = $2`, [
+          payload.payment_method?.trim() || null,
           id,
         ]);
       }
