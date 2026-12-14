@@ -3,7 +3,8 @@
 // Its own component: customer and supplier journals keep using JournalForm.
 //
 // Layout: header · journal details (date, reference, description) · journal lines
-// (account, description, debit, credit) with totals · notes, and a side column with
+// (account from the G/L lookup, description, currency, rate, debit, credit, amount in
+// base currency) with totals · notes, and a side column with
 // the debit/credit summary and attachments · footer with Cancel / Save Draft / Post.
 
 "use client";
@@ -20,7 +21,9 @@ import { useAttachmentUpload } from "@/app/components/shared/AttachmentPicker";
 import { GeneralConfirmModal } from "@/app/components/shared/modals/GeneralConfirmModal";
 import { PostedTransactionsModal } from "@/app/components/finance/posted-entries/PostedTransactionsModal";
 
-import AccountSelect, { GLAccountOption } from "./AccountSelect";
+import GLAccountLookupModal, { GLAccountLookupRecord } from "@/app/components/shared/modals/GLAccountLookupModal";
+
+import { JournalTemplate, SaveTemplateModal, TemplateData, UseTemplateModal } from "./JournalTemplateModals";
 
 /* ------------------------------------------------------------------ */
 /* Types & helpers                                                     */
@@ -34,9 +37,15 @@ type Line = {
   /** Kept as typed text so the user can type freely; parsed when needed. */
   debit: string;
   credit: string;
+  /** "" = company base currency */
+  currency_id: string;
+  /** Base currency per 1 unit of the line currency, as typed. */
+  rate: string;
 };
 
 type LoadedLine = {
+  currency_id?: string | null;
+  exchange_rate?: number | string | null;
   account_id?: string | null;
   account_code?: string | null;
   account_name?: string | null;
@@ -58,7 +67,7 @@ type LoadedJournal = {
   is_posted?: boolean;
 };
 
-type Currency = { id: string; code: string; is_base?: boolean };
+type Currency = { id: string; code: string; name?: string; exchange_rate?: number | string; is_base?: boolean };
 
 const MODULE = "general_journal";
 const ACCEPT = "application/pdf,image/png,image/jpeg";
@@ -67,7 +76,16 @@ const MAX_FILES = 5;
 
 let keySeq = 0;
 const newKey = () => `l${Date.now().toString(36)}${(keySeq++).toString(36)}`;
-const emptyLine = (): Line => ({ key: newKey(), account_id: "", account_label: "", description: "", debit: "", credit: "" });
+const emptyLine = (): Line => ({
+  key: newKey(),
+  account_id: "",
+  account_label: "",
+  description: "",
+  debit: "",
+  credit: "",
+  currency_id: "",
+  rate: "1",
+});
 
 const toNum = (v: string | number | null | undefined) => {
   const n = Number(String(v ?? "").replace(/,/g, ""));
@@ -111,6 +129,8 @@ function linesFromApi(rows: LoadedLine[]): Line[] {
       description: l.description || "",
       debit: amountText(debit),
       credit: amountText(credit),
+      currency_id: l.currency_id || "",
+      rate: String(toNum(l.exchange_rate) || 1),
     });
     if (l.reference_id) {
       out.push({
@@ -122,11 +142,20 @@ function linesFromApi(rows: LoadedLine[]): Line[] {
         description: l.description || "",
         debit: amountText(credit),
         credit: amountText(debit),
+        currency_id: l.currency_id || "",
+        rate: String(toNum(l.exchange_rate) || 1),
       });
     }
   });
   return out;
 }
+
+/** Line amounts in the company base currency. */
+const lineRate = (l: Line) => (l.currency_id ? toNum(l.rate) : 1);
+const lcy = (l: Line) => ({
+  debit: round2(toNum(l.debit) * lineRate(l)),
+  credit: round2(toNum(l.credit) * lineRate(l)),
+});
 
 /* ------------------------------------------------------------------ */
 /* Component                                                           */
@@ -145,8 +174,11 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
   const [submitted, setSubmitted] = useState(false);
 
   // Lookups
-  const [accounts, setAccounts] = useState<GLAccountOption[]>([]);
+  const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [currencyCode, setCurrencyCode] = useState("GBP");
+  const [accountPickerFor, setAccountPickerFor] = useState<string | null>(null);
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+  const [useTemplateOpen, setUseTemplateOpen] = useState(false);
 
   // Journal
   const [entryNo, setEntryNo] = useState("");
@@ -170,18 +202,13 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
   useEffect(() => {
     let cancelled = false;
 
-    fetch("/api/lookups/gl-accounts?all=true")
-      .then((r) => (r.ok ? r.json() : { data: [] }))
-      .then((json) => {
-        if (!cancelled) setAccounts(Array.isArray(json?.data) ? json.data : []);
-      })
-      .catch(() => undefined);
-
     fetch("/api/parties/currencies")
       .then((r) => (r.ok ? r.json() : []))
       .then((list: Currency[]) => {
-        const base = Array.isArray(list) ? list.find((c) => c.is_base) : undefined;
-        if (!cancelled && base?.code) setCurrencyCode(base.code);
+        if (cancelled || !Array.isArray(list)) return;
+        setCurrencies(list);
+        const base = list.find((c) => c.is_base);
+        if (base?.code) setCurrencyCode(base.code);
       })
       .catch(() => undefined);
 
@@ -214,8 +241,8 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
 
   /* Totals */
   const totals = useMemo(() => {
-    const debit = round2(lines.reduce((s, l) => s + toNum(l.debit), 0));
-    const credit = round2(lines.reduce((s, l) => s + toNum(l.credit), 0));
+    const debit = round2(lines.reduce((s, l) => s + lcy(l).debit, 0));
+    const credit = round2(lines.reduce((s, l) => s + lcy(l).credit, 0));
     return { debit, credit, diff: round2(debit - credit) };
   }, [lines]);
   const balanced = totals.debit > 0 && Math.abs(totals.diff) < 0.005;
@@ -249,8 +276,8 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
   const addLine = () => {
     setLines((prev) => {
       // Suggest the amount that balances the journal on the new line.
-      const d = round2(prev.reduce((s, l) => s + toNum(l.debit), 0));
-      const c = round2(prev.reduce((s, l) => s + toNum(l.credit), 0));
+      const d = round2(prev.reduce((s, l) => s + lcy(l).debit, 0));
+      const c = round2(prev.reduce((s, l) => s + lcy(l).credit, 0));
       const line = emptyLine();
       if (d > c) line.credit = amountText(round2(d - c));
       else if (c > d) line.debit = amountText(round2(c - d));
@@ -260,6 +287,61 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
 
   const removeLine = (key: string) => setLines((prev) => (prev.length <= 1 ? [emptyLine()] : prev.filter((l) => l.key !== key)));
 
+  const currencyOf = (id: string) => currencies.find((c) => c.id === id);
+  const codeOf = (l: Line) => (l.currency_id ? currencyOf(l.currency_id)?.code || "?" : currencyCode);
+
+  const setLineCurrency = (key: string, id: string) => {
+    const c = currencyOf(id);
+    const base = !id || c?.is_base;
+    updateLine(key, { currency_id: base ? "" : id, rate: base ? "1" : String(toNum(c?.exchange_rate) || 1) });
+  };
+
+  const setLineRate = (key: string, raw: string) =>
+    updateLine(key, { rate: raw.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1") });
+
+  /* Templates */
+  const templateData = (): TemplateData => ({
+    description: description.trim(),
+    reference: reference.trim(),
+    notes,
+    lines: lines
+      .filter((l) => l.account_id)
+      .map((l) => ({
+        account_id: l.account_id,
+        account_label: l.account_label,
+        description: l.description,
+        debit: round2(toNum(l.debit)),
+        credit: round2(toNum(l.credit)),
+        currency_id: l.currency_id || null,
+        exchange_rate: lineRate(l) || 1,
+      })),
+  });
+
+  const applyTemplate = (t: JournalTemplate) => {
+    const d = t.data;
+    const tl: Line[] = (d.lines || []).map((l) => ({
+      key: newKey(),
+      account_id: l.account_id,
+      account_label: l.account_label,
+      description: l.description || "",
+      debit: amountText(Number(l.debit) || 0),
+      credit: amountText(Number(l.credit) || 0),
+      currency_id: l.currency_id && !currencyOf(l.currency_id)?.is_base ? l.currency_id : "",
+      // Foreign lines take today's rate from the currency setup, not the rate saved with the template.
+      rate:
+        l.currency_id && !currencyOf(l.currency_id)?.is_base
+          ? String(toNum(currencyOf(l.currency_id)?.exchange_rate) || Number(l.exchange_rate) || 1)
+          : "1",
+    }));
+    while (tl.length < 2) tl.push(emptyLine());
+    setLines(tl);
+    if (d.description) setDescription(d.description);
+    if (d.reference) setReference(d.reference);
+    if (d.notes) setNotes(d.notes);
+    setSubmitted(false);
+    toast.success(`Template "${t.name}" applied. Check the date and amounts, then save.`);
+  };
+
   /* Validation */
   const usedLines = lines.filter((l) => l.account_id || toNum(l.debit) || toNum(l.credit) || l.description.trim());
 
@@ -268,6 +350,7 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
     if (!used) return null;
     if (!l.account_id) return "Choose an account";
     if (!toNum(l.debit) && !toNum(l.credit)) return "Enter a debit or a credit";
+    if (l.currency_id && toNum(l.rate) <= 0) return "Enter the exchange rate";
     return null;
   };
 
@@ -304,7 +387,8 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
           description: l.description.trim() || description.trim(),
           debit: round2(toNum(l.debit)),
           credit: round2(toNum(l.credit)),
-          exchange_rate: 1,
+          currency_id: l.currency_id || undefined,
+          exchange_rate: lineRate(l) || 1,
           document_type: "General Journal",
         })),
       };
@@ -452,6 +536,26 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
               </p>
             </div>
           </div>
+          {!readOnly && !loading && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setUseTemplateOpen(true)}
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <Icon icon="tabler:template" className="h-4.5 w-4.5 text-emerald-700" />
+                Use Template
+              </button>
+              <button
+                type="button"
+                onClick={() => setSaveTemplateOpen(true)}
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 dark:border-emerald-900 dark:bg-slate-900 dark:text-emerald-300"
+              >
+                <Icon icon="tabler:device-floppy" className="h-4.5 w-4.5" />
+                Save as Template
+              </button>
+            </div>
+          )}
           {isPosted && journalId && (
             <button
               type="button"
@@ -540,30 +644,39 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
                 </div>
 
                 <div className="overflow-x-auto px-2 pb-2">
-                  <table className="w-full min-w-[760px] border-separate border-spacing-0 text-sm">
+                  <table className="w-full min-w-[1080px] border-separate border-spacing-0 text-sm">
                     <thead>
                       <tr className="bg-emerald-800 text-left text-[13px] font-semibold text-white dark:bg-emerald-900">
                         <th className="rounded-l-lg px-3 py-3 pl-4">Account</th>
                         <th className="px-3 py-3">Description</th>
-                        <th className="w-36 px-3 py-3 text-right">Debit ({currencyCode})</th>
-                        <th className="w-36 px-3 py-3 text-right">Credit ({currencyCode})</th>
-                        <th className="w-20 rounded-r-lg px-3 py-3 text-center">{readOnly ? "" : "Actions"}</th>
+                        <th className="w-28 px-3 py-3">Currency</th>
+                        <th className="w-28 px-3 py-3 text-right">Rate</th>
+                        <th className="w-32 px-3 py-3 text-right">Debit</th>
+                        <th className="w-32 px-3 py-3 text-right">Credit</th>
+                        <th className="w-36 px-3 py-3 text-right">Amount ({currencyCode})</th>
+                        <th className="w-16 rounded-r-lg px-3 py-3 text-center">{readOnly ? "" : "Actions"}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {lines.map((l) => {
                         const problem = submitted ? lineProblem(l) : null;
+                        const foreign = Boolean(l.currency_id);
+                        const conv = lcy(l);
                         return (
                           <tr key={l.key} className="align-top">
-                            <td className="w-[32%] px-2 pb-1 pt-2.5 pl-2">
-                              <AccountSelect
-                                accounts={accounts}
-                                value={l.account_id}
-                                fallbackLabel={l.account_label}
+                            <td className="w-[24%] px-2 pb-1 pt-2.5 pl-2">
+                              <button
+                                type="button"
                                 disabled={readOnly}
-                                invalid={problem === "Choose an account"}
-                                onChange={(a) => updateLine(l.key, { account_id: a.id, account_label: `${a.code} – ${a.name}` })}
-                              />
+                                onClick={() => setAccountPickerFor(l.key)}
+                                title={l.account_label || undefined}
+                                className={`flex h-10 w-full items-center justify-between gap-2 rounded-lg border bg-white px-3 text-left text-sm text-slate-900 outline-none transition hover:border-emerald-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:bg-slate-950 dark:text-slate-100 dark:disabled:bg-slate-900 ${
+                                  problem === "Choose an account" ? "border-rose-400" : "border-slate-200 dark:border-slate-700"
+                                }`}
+                              >
+                                <span className={`truncate ${l.account_label ? "" : "text-slate-400"}`}>{l.account_label || "Select account"}</span>
+                                {!readOnly && <Icon icon="tabler:external-link" className="h-4 w-4 shrink-0 text-slate-400" />}
+                              </button>
                               {problem && <p className="mt-1 text-[11px] font-medium text-rose-600">{problem}</p>}
                             </td>
                             <td className="px-2 pb-1 pt-2.5">
@@ -575,6 +688,42 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
                                 maxLength={250}
                                 className={inputCls}
                               />
+                            </td>
+                            <td className="px-2 pb-1 pt-2.5">
+                              <select
+                                value={l.currency_id}
+                                onChange={(e) => setLineCurrency(l.key, e.target.value)}
+                                disabled={readOnly}
+                                className={`${inputCls} px-2`}
+                                title="Line currency"
+                              >
+                                <option value="">{currencyCode}</option>
+                                {currencies
+                                  .filter((c) => !c.is_base)
+                                  .map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      {c.code}
+                                    </option>
+                                  ))}
+                                {l.currency_id && !currencyOf(l.currency_id) && <option value={l.currency_id}>?</option>}
+                              </select>
+                            </td>
+                            <td className="px-2 pb-1 pt-2.5">
+                              {foreign ? (
+                                <input
+                                  inputMode="decimal"
+                                  value={l.rate}
+                                  onChange={(e) => setLineRate(l.key, e.target.value)}
+                                  onBlur={() => updateLine(l.key, { rate: String(toNum(l.rate) || "") })}
+                                  disabled={readOnly}
+                                  title={`${currencyCode} per 1 ${codeOf(l)}`}
+                                  className={`${inputCls} text-right tabular-nums ${problem === "Enter the exchange rate" ? "border-rose-400" : ""}`}
+                                />
+                              ) : (
+                                <p className="flex h-10 items-center justify-end px-3 text-sm text-slate-400" title="Base currency: no conversion">
+                                  1
+                                </p>
+                              )}
                             </td>
                             <td className="px-2 pb-1 pt-2.5">
                               <input
@@ -598,6 +747,18 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
                                 className={`${inputCls} text-right tabular-nums ${problem === "Enter a debit or a credit" ? "border-rose-400" : ""}`}
                               />
                             </td>
+                            <td className="px-2 pb-1 pt-2.5">
+                              <p
+                                className={`flex h-10 items-center justify-end gap-1 rounded-lg px-3 text-sm font-semibold tabular-nums ${
+                                  conv.debit || conv.credit ? "bg-emerald-50 text-slate-900 dark:bg-emerald-950/30 dark:text-white" : "text-slate-400"
+                                }`}
+                              >
+                                {conv.debit ? fmt2(conv.debit) : conv.credit ? fmt2(conv.credit) : "0.00"}
+                                {(conv.debit || conv.credit) > 0 && (
+                                  <span className={`text-[10px] font-bold ${conv.debit ? "text-emerald-700" : "text-amber-700"}`}>{conv.debit ? "Dr" : "Cr"}</span>
+                                )}
+                              </p>
+                            </td>
                             <td className="px-2 pb-1 pt-2.5 text-center">
                               {!readOnly && (
                                 <button
@@ -617,13 +778,26 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
                     </tbody>
                     <tfoot>
                       <tr>
-                        <td colSpan={5} className="h-2" />
+                        <td colSpan={8} className="h-2" />
                       </tr>
                       <tr className="bg-emerald-50 text-[15px] font-bold text-slate-900 dark:bg-emerald-950/30 dark:text-white">
-                        <td className="rounded-l-lg px-3 py-3.5" />
-                        <td className="px-3 py-3.5 text-right">Total ({currencyCode})</td>
+                        <td colSpan={4} className="rounded-l-lg px-3 py-3.5 text-right">
+                          Total ({currencyCode})
+                        </td>
                         <td className="px-3 py-3.5 text-right tabular-nums">{fmt2(totals.debit)}</td>
                         <td className="px-3 py-3.5 text-right tabular-nums">{fmt2(totals.credit)}</td>
+                        <td className="px-3 py-3.5 text-right text-sm">
+                          {balanced ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                              <Icon icon="tabler:check" className="h-4 w-4" />
+                              Balanced
+                            </span>
+                          ) : totals.debit || totals.credit ? (
+                            <span className="text-amber-700 dark:text-amber-400">Out by {fmt2(Math.abs(totals.diff))}</span>
+                          ) : (
+                            ""
+                          )}
+                        </td>
                         <td className="rounded-r-lg px-3 py-3.5" />
                       </tr>
                     </tfoot>
@@ -807,6 +981,30 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
           )}
         </div>
       </div>
+
+      {accountPickerFor && (
+        <GLAccountLookupModal
+          open={Boolean(accountPickerFor)}
+          onClose={() => setAccountPickerFor(null)}
+          onSelect={(a: GLAccountLookupRecord) => {
+            updateLine(accountPickerFor, { account_id: a.id, account_label: `${a.code} – ${a.name}` });
+            setAccountPickerFor(null);
+          }}
+        />
+      )}
+
+      <SaveTemplateModal
+        open={saveTemplateOpen}
+        defaultName={description.trim()}
+        data={templateData()}
+        onClose={() => setSaveTemplateOpen(false)}
+      />
+      <UseTemplateModal
+        open={useTemplateOpen}
+        hasLines={usedLines.length > 0}
+        onClose={() => setUseTemplateOpen(false)}
+        onUse={applyTemplate}
+      />
 
       <GeneralConfirmModal
         isOpen={confirmPost}

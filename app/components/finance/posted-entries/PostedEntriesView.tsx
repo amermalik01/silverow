@@ -186,16 +186,16 @@ export default function PostedEntriesView({
         className="flex max-h-[90vh] w-full max-w-[95vw] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white text-slate-800 shadow-2xl xl:max-w-7xl dark:border-slate-800 dark:bg-[#11161D] dark:text-slate-100"
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#0a3d22] via-[#0f5130] to-[#14663c] px-5 py-3.5">
+        <div className="flex items-center justify-between gap-3 border-b-2 border-emerald px-5 py-3.5">{/* bg-gradient-to-r from-[#0a3d22] via-[#0f5130] to-[#14663c] */}
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15">
-              <Icon icon="tabler:file-analytics" className="h-5 w-5 text-[#b8f5cf]" />
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald border border-emerald ring-1 ring-emerald/15">
+              <Icon icon="tabler:file-analytics" className="h-5 w-5 text-emerald" />
             </span>
             <div className="min-w-0">
-              <p className="text-[12px] font-semibold tracking-[0.14em] text-emerald-200/70">Accounting Entries</p>
-              <h2 id="posted-entries-title" className="flex items-center gap-2 truncate text-base font-bold text-white">
+              <p className="text-[12px] font-semibold tracking-[0.14em] text-emerald">Accounting Entries</p>
+              <h2 id="posted-entries-title" className="flex items-center gap-2 truncate text-base font-bold text-emerald">
                 <span className="truncate">{documentTitle}</span>
-                <span className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-sm text-[#b8f5cf] ring-1 ring-white/15">
+                <span className="rounded-md bg-emerald/10 px-1.5 py-0.5 font-mono text-sm text-emerald ring-1 ring-emerald/15">
                   {documentNo || "Draft"}
                 </span>
               </h2>
@@ -206,14 +206,14 @@ export default function PostedEntriesView({
             onClick={onClose}
             title="Close"
             aria-label="Close"
-            className="rounded-lg p-1.5 text-emerald-100 transition-colors hover:bg-white/10 hover:text-white"
+            className="rounded-lg p-1.5 text-emerald transition-colors hover:bg-emerald/10 hover:text-emerald"
           >
-            <Icon icon="tabler:x" className="h-5 w-5" />
+            <Icon icon="tabler:x" className="h-5 w-5 text-emerald" />
           </button>
         </div>
 
         {/* Summary tiles */}
-        <div className="grid grid-cols-2 gap-3 border-b border-slate-200/90 px-5 py-3 dark:border-slate-800 lg:grid-cols-4">
+        {/* <div className="grid grid-cols-2 gap-3 border-b border-slate-200/90 px-5 py-3 dark:border-slate-800 lg:grid-cols-4">
           {tiles.map((t) => (
             <div key={t.label} className={`flex items-center gap-3 rounded-xl border px-3.5 py-2 ${t.tone}`}>
               <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${t.iconTone}`}>
@@ -227,7 +227,7 @@ export default function PostedEntriesView({
               </div>
             </div>
           ))}
-        </div>
+        </div> */}
 
         {/* Toolbar */}
         <div className="flex flex-col gap-3 border-b border-slate-200/90 px-5 py-2.5 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
