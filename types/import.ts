@@ -22,7 +22,14 @@ export interface ImportColumn {
 }
 
 /** Setup lists a template column can offer as a dropdown. */
-export type ImportListKey = "sources" | "currencies" | "vat_business_groups";
+export type ImportListKey =
+  | "sources"
+  | "currencies"
+  | "vat_business_groups"
+  | "employees"
+  | "sales_payment_terms"
+  | "sales_payment_methods"
+  | "sales_posting_groups";
 
 /** The values of each setup list, as the import API sends them for the template. */
 export type ImportLists = Partial<Record<ImportListKey, string[]>>;

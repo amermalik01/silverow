@@ -1,10 +1,13 @@
 // app/[slug]/reports/sales_ageing/page.tsx
+// Customer Ageing Report. Results open in a pop-up with Download PDF / Excel.
+// Summary: one row per customer. Detailed: the same layout, with each customer's open
+// documents placed in their age column and a customer total under them.
 
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { format, startOfDay } from "date-fns";
+import { differenceInCalendarDays, format, startOfDay } from "date-fns";
 import * as XLSX from "xlsx";
 import { Icon } from "@iconify/react";
 
@@ -13,13 +16,14 @@ import CustomerLookupModal, {
 } from "@/app/components/shared/modals/CustomerLookupModal";
 import { DatePicker } from "@/components/ui/date-picker";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
+import { KpiCard } from "@/app/components/dashboard/dashboardUi";
+import { KPI_TONE_ORDER } from "@/app/components/shared/kpiTones";
+import { ReportResultsModal } from "@/app/components/reports/ReportResultsModal";
+import { downloadTablePdf, type PdfRowKind } from "@/lib/reports/pdf-table";
 import {
   ErrorBanner,
   Field,
   FilterCard,
-  GrandTotalPanel,
-  GroupCard,
-  KpiTiles,
   LookupField,
   ReportEmpty,
   ReportHeroBar,
@@ -27,15 +31,8 @@ import {
   Segmented,
   docLabel,
   fmtDate,
-  fmtMoney,
-  rkBody,
   rkCard,
-  rkFootRow,
-  rkHeadRow,
-  rkHeadStrong,
   rkInput,
-  rkRow,
-  rkTh,
   useCompanyName,
 } from "@/app/components/reports/ReportKit";
 
@@ -78,6 +75,7 @@ type DetailedEntry = {
 
 type DetailedGroup = {
   vendor_id: string;
+  customer_id?: string;
   vendor_no: string;
   vendor_name: string;
   currency_code: string;
@@ -86,43 +84,88 @@ type DetailedGroup = {
   entries: DetailedEntry[];
 };
 
-type Buckets = { total: number; b0_30: number; b31_60: number; b61_90: number; b91_120: number; b_over_120: number };
+type ReportMode = "Summary" | "Detailed";
+type Generated = { mode: ReportMode; asOf: Date };
+type DisplayMode = "both" | "original" | "gbp";
 
-type SummaryTotals = {
-  lcy?: Buckets;
-  total_lcy?: number;
-  currencies: Array<{ currency_code: string; total: number } & Partial<Omit<Buckets, "total">>>;
+type BucketKey = "b0_30" | "b31_60" | "b61_90" | "b91_120" | "b_over_120";
+
+/** One open document in the detailed view, as an amount customers owe (positive). */
+type DocLine = {
+  id: string;
+  posting_date: string;
+  due_date: string | null;
+  document_type: string;
+  document_no: string;
+  currency_code: string;
+  fcy: number;
+  lcy: number;
+  age: number;
+  bucket: BucketKey;
 };
 
-type ReportMode = "Summary" | "Detailed";
-
-type Generated = { mode: ReportMode; asOf: Date };
-
-/* ------------------------------------------------------------------ */
-/* Page                                                                */
-/* ------------------------------------------------------------------ */
+/** A customer in one currency, with its documents (detailed) and its bucket totals. */
+type CustomerBlock = { key: string; row: SummaryRow; docs: DocLine[] };
 
 /* ------------------------------------------------------------------ */
-/* Summary view helpers                                                */
+/* Helpers                                                             */
 /* ------------------------------------------------------------------ */
-
-type DisplayMode = "both" | "original" | "gbp";
 
 const BASE_CODE = "GBP";
 
-/** The ageing API returns open invoices as negative amounts: show what customers owe as positive. */
+const BUCKET_KEYS: BucketKey[] = ["b0_30", "b31_60", "b61_90", "b91_120", "b_over_120"];
+const FCY_KEY: Record<BucketKey, keyof SummaryRow> = {
+  b0_30: "fcy_b0_30",
+  b31_60: "fcy_b31_60",
+  b61_90: "fcy_b61_90",
+  b91_120: "fcy_b91_120",
+  b_over_120: "fcy_b_over_120",
+};
+const BUCKET_HEADS = ["0–30 Days", "31–60 Days", "61–90 Days", "91–120 Days", "Over 120 Days"];
+
 const NUMERIC_SUMMARY_KEYS = [
   "total", "total_fcy",
   "b0_30", "b31_60", "b61_90", "b91_120", "b_over_120",
   "fcy_b0_30", "fcy_b31_60", "fcy_b61_90", "fcy_b91_120", "fcy_b_over_120",
 ] as const;
 
+/** The ageing API returns open invoices as negative amounts: show what customers owe as positive. */
 function toReceivable(row: SummaryRow): SummaryRow {
   const out = { ...row } as Record<string, unknown>;
   NUMERIC_SUMMARY_KEYS.forEach((k) => {
     if (k in out) out[k] = -(Number(out[k]) || 0);
   });
   return out as SummaryRow;
+}
+
+/** Same age columns as the summary: days from the posting date to the "as at" date. */
+function bucketOf(age: number): BucketKey {
+  if (age <= 30) return "b0_30";
+  if (age <= 60) return "b31_60";
+  if (age <= 90) return "b61_90";
+  if (age <= 120) return "b91_120";
+  return "b_over_120";
+}
+
+function emptyRow(id: string, no: string, name: string, code: string): SummaryRow {
+  return {
+    vendor_id: id,
+    vendor_no: no,
+    vendor_name: name,
+    currency_code: code,
+    total: 0,
+    total_fcy: 0,
+    b0_30: 0,
+    b31_60: 0,
+    b61_90: 0,
+    b91_120: 0,
+    b_over_120: 0,
+    fcy_b0_30: 0,
+    fcy_b31_60: 0,
+    fcy_b61_90: 0,
+    fcy_b91_120: 0,
+    fcy_b_over_120: 0,
+  };
 }
 
 /** Money in a currency, negatives in brackets: £1,200.00 / (€350.00). */
@@ -137,35 +180,26 @@ function fmtCur(value: number | null | undefined, code: string) {
   return n < -0.004 ? `(${text})` : text;
 }
 
-type Totals = { total: number; b0_30: number; b31_60: number; b61_90: number; b91_120: number; b_over_120: number };
-const ZERO_TOTALS: Totals = { total: 0, b0_30: 0, b31_60: 0, b61_90: 0, b91_120: 0, b_over_120: 0 };
-const BUCKET_KEYS = ["b0_30", "b31_60", "b61_90", "b91_120", "b_over_120"] as const;
-const FCY_KEY: Record<(typeof BUCKET_KEYS)[number], keyof SummaryRow> = {
-  b0_30: "fcy_b0_30",
-  b31_60: "fcy_b31_60",
-  b61_90: "fcy_b61_90",
-  b91_120: "fcy_b91_120",
-  b_over_120: "fcy_b_over_120",
-};
-const BUCKET_HEADS = ["0–30 Days", "31–60 Days", "61–90 Days", "91–120 Days", "Over 120 Days"];
-
-function SummaryKpi({ label, value, icon, primary }: { label: string; value: string; icon: string; primary?: boolean }) {
-  return (
-    <div
-      className={`flex items-center gap-4 rounded-2xl border px-5 py-4 ${
-        primary
-          ? "border-emerald-800 bg-gradient-to-br from-emerald-700 to-emerald-900 text-white shadow-sm"
-          : "border-emerald-100 bg-emerald-50/70 text-slate-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-white"
-      }`}
-    >
-      <Icon icon={icon} className={`h-8 w-8 shrink-0 ${primary ? "text-white" : "text-emerald-800 dark:text-emerald-300"}`} />
-      <div className="min-w-0">
-        <p className={`text-xs font-semibold ${primary ? "text-emerald-50" : "text-slate-700 dark:text-slate-300"}`}>{label}</p>
-        <p className="truncate text-2xl font-extrabold tabular-nums tracking-tight">{value}</p>
-      </div>
-    </div>
-  );
+/** Plain number for the PDF (the currency is in its own column): 1,200.00 / (350.00). */
+function fmtNum(value: number) {
+  const text = Math.abs(value).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return value < -0.004 ? `(${text})` : text;
 }
+
+const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
+type Totals = Record<"total" | BucketKey, number>;
+const ZERO_TOTALS: Totals = { total: 0, b0_30: 0, b31_60: 0, b61_90: 0, b91_120: 0, b_over_120: 0 };
+
+/** A row for the PDF and Excel downloads. */
+type Cell = string | number | null;
+type ExportRow = { kind: PdfRowKind; cells: Cell[] };
+
+const neg = (v: number) => (v < -0.004 ? "text-rose-600 dark:text-rose-400" : "");
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
 export default function CustomerAgeingReport() {
   const params = useParams<{ slug: string }>();
@@ -187,9 +221,9 @@ export default function CustomerAgeingReport() {
   // Results
   const [summaryData, setSummaryData] = useState<SummaryRow[]>([]);
   const [detailedData, setDetailedData] = useState<DetailedGroup[]>([]);
-  const [summaryTotals, setSummaryTotals] = useState<SummaryTotals | null>(null);
   const [generated, setGenerated] = useState<Generated | null>(null);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [resultsOpen, setResultsOpen] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
 
   const handleGenerateReport = async () => {
     if (!asOfDate) {
@@ -210,16 +244,16 @@ export default function CustomerAgeingReport() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Failed to generate the customer ageing report.");
 
-      setSummaryTotals(json.summaryTotals || null);
+      const rows = Array.isArray(json.data) ? json.data : [];
       if (viewMode === "Summary") {
-        setSummaryData(((json.data || []) as SummaryRow[]).map(toReceivable));
+        setSummaryData((rows as SummaryRow[]).map(toReceivable));
         setDetailedData([]);
       } else {
-        setDetailedData(json.data || []);
+        setDetailedData(rows as DetailedGroup[]);
         setSummaryData([]);
       }
       setGenerated({ mode: viewMode, asOf: asOfDate });
-      setCollapsed({});
+      setResultsOpen(rows.length > 0);
     } catch (err) {
       console.error(err);
       setLoadError(err instanceof Error ? err.message : "Failed to generate the report.");
@@ -236,25 +270,65 @@ export default function CustomerAgeingReport() {
     setDisplay("both");
     setSummaryData([]);
     setDetailedData([]);
-    setSummaryTotals(null);
     setGenerated(null);
+    setResultsOpen(false);
     setValidationError(null);
     setLoadError(null);
   };
 
   const mode = generated?.mode ?? viewMode;
-  const hasData = mode === "Summary" ? summaryData.length > 0 : detailedData.length > 0;
   const asOfText = fmtDate(generated?.asOf);
 
-  /* Summary: rows for the chosen currency, totals per currency and in GBP */
-  const currencyCodes = useMemo(
-    () => [...new Set(summaryData.map((r) => r.currency_code))].sort(),
-    [summaryData],
-  );
+  /* Detailed: documents per customer and currency, placed in their age column */
+  const detailBlocks = useMemo<CustomerBlock[]>(() => {
+    const asOf = startOfDay(generated?.asOf ?? new Date());
+    const map = new Map<string, CustomerBlock>();
+    detailedData.forEach((g) => {
+      const id = g.vendor_id || g.customer_id || g.vendor_name;
+      g.entries.forEach((e) => {
+        const code = (e.currency_code || g.currency_code || BASE_CODE).toUpperCase();
+        const key = `${id}-${code}`;
+        const block = map.get(key) ?? { key, row: emptyRow(id, g.vendor_no, g.vendor_name, code), docs: [] };
+        const posted = e.posting_date ? startOfDay(new Date(e.posting_date)) : asOf;
+        const age = Math.max(0, differenceInCalendarDays(asOf, posted));
+        const doc: DocLine = {
+          id: e.id,
+          posting_date: e.posting_date,
+          due_date: e.due_date,
+          document_type: e.document_type,
+          document_no: e.document_no,
+          currency_code: code,
+          fcy: -(Number(e.outstanding_fcy) || 0),
+          lcy: -(Number(e.outstanding_lcy) || 0),
+          age,
+          bucket: bucketOf(age),
+        };
+        block.docs.push(doc);
+        const r = block.row as Record<string, unknown>;
+        block.row.total += doc.lcy;
+        block.row.total_fcy += doc.fcy;
+        r[doc.bucket] = (Number(r[doc.bucket]) || 0) + doc.lcy;
+        r[FCY_KEY[doc.bucket]] = (Number(r[FCY_KEY[doc.bucket]]) || 0) + doc.fcy;
+        map.set(key, block);
+      });
+    });
+    return [...map.values()];
+  }, [detailedData, generated]);
+
+  /* Rows behind the totals: summary rows, or the customer totals worked out from documents */
+  const allRows = useMemo(() => (mode === "Summary" ? summaryData : detailBlocks.map((b) => b.row)), [mode, summaryData, detailBlocks]);
+  const hasData = allRows.length > 0;
+
+  const currencyCodes = useMemo(() => [...new Set(allRows.map((r) => r.currency_code))].sort(), [allRows]);
   const visibleRows = useMemo(
-    () => (currencyFilter === "all" ? summaryData : summaryData.filter((r) => r.currency_code === currencyFilter)),
-    [summaryData, currencyFilter],
+    () => allRows.filter((r) => currencyFilter === "all" || r.currency_code === currencyFilter),
+    [allRows, currencyFilter],
   );
+  const visibleBlocks = useMemo(
+    () => detailBlocks.filter((b) => currencyFilter === "all" || b.row.currency_code === currencyFilter),
+    [detailBlocks, currencyFilter],
+  );
+
   const summaryCalc = useMemo(() => {
     const gbp: Totals = { ...ZERO_TOTALS };
     const byCurrency = new Map<string, { fcy: Totals; gbp: number }>();
@@ -273,124 +347,223 @@ export default function CustomerAgeingReport() {
     return { gbp, currencies };
   }, [visibleRows]);
 
-  /* LCY ageing profile (summary), or totals worked out from the documents (detailed) */
-  const profile = useMemo(() => {
-    if (summaryTotals?.lcy) return summaryTotals.lcy;
-    return null;
-  }, [summaryTotals]);
+  const customerCount = new Set(visibleRows.map((r) => r.vendor_id)).size;
+  const docCount = visibleBlocks.reduce((s, b) => s + b.docs.length, 0);
+  const over60 = summaryCalc.gbp.b61_90 + summaryCalc.gbp.b91_120 + summaryCalc.gbp.b_over_120;
+  const pct = (v: number) => (summaryCalc.gbp.total > 0.004 ? `${Math.round((v / summaryCalc.gbp.total) * 100)}%` : "—");
 
-  const detailStats = useMemo(() => {
-    const asOf = generated?.asOf ?? new Date();
-    let overdue = 0;
-    let docs = 0;
-    detailedData.forEach((g) =>
-      g.entries.forEach((e) => {
-        docs += 1;
-        if (e.due_date && new Date(e.due_date) < asOf) overdue += Number(e.outstanding_lcy || 0);
-      }),
-    );
-    return { docs, overdue };
-  }, [detailedData, generated]);
+  const kpiCards = [
+    {
+      label: "Total Receivables",
+      amount: summaryCalc.gbp.total,
+      value: fmtCur(summaryCalc.gbp.total, BASE_CODE),
+      icon: "tabler:coins",
+      aside: { text: `${customerCount} ${customerCount === 1 ? "customer" : "customers"}`, hint: mode === "Detailed" ? `${docCount} open documents` : undefined },
+    },
+    { label: "Current (0–30 Days)", amount: summaryCalc.gbp.b0_30, value: fmtCur(summaryCalc.gbp.b0_30, BASE_CODE), icon: "tabler:calendar", aside: { text: pct(summaryCalc.gbp.b0_30), hint: "of total", tone: "good" as const } },
+    { label: "31–60 Days", amount: summaryCalc.gbp.b31_60, value: fmtCur(summaryCalc.gbp.b31_60, BASE_CODE), icon: "tabler:calendar-event", aside: { text: pct(summaryCalc.gbp.b31_60), hint: "of total", tone: "warn" as const } },
+    { label: "Over 60 Days", amount: over60, value: fmtCur(over60, BASE_CODE), icon: "tabler:alert-triangle", aside: { text: pct(over60), hint: "of total", tone: "bad" as const } },
+  ];
 
-  const totalLcy = profile?.total ?? summaryTotals?.total_lcy ?? detailedData.reduce((s, g) => s + Number(g.total_lcy || 0), 0);
+  /* ---------------- Downloads (PDF and Excel share one table) ---------------- */
 
-  const exportToExcel = () => {
-    const workbook = XLSX.utils.book_new();
+  const showBoth = display === "both";
+  const inGbp = display === "gbp";
+  const amountHeads = ["Currency", "Total", ...BUCKET_HEADS.map((h) => h.replace("–", "-")), ...(showBoth ? [`${BASE_CODE} Equivalent`] : [])];
+
+  /** Currency, total, buckets and GBP equivalent for one row of totals. */
+  const amountCells = (code: string, fcy: Totals, gbpTotal: number, lcy?: Totals): Cell[] => {
+    const src = inGbp && lcy ? lcy : fcy;
+    return [inGbp ? BASE_CODE : code, round2(src.total), ...BUCKET_KEYS.map((k) => round2(src[k])), ...(showBoth ? [round2(gbpTotal)] : [])];
+  };
+  const rowTotals = (r: SummaryRow, lcy: boolean): Totals => ({
+    total: lcy ? r.total : r.total_fcy,
+    b0_30: Number(lcy ? r.b0_30 : r.fcy_b0_30) || 0,
+    b31_60: Number(lcy ? r.b31_60 : r.fcy_b31_60) || 0,
+    b61_90: Number(lcy ? r.b61_90 : r.fcy_b61_90) || 0,
+    b91_120: Number(lcy ? r.b91_120 : r.fcy_b91_120) || 0,
+    b_over_120: Number(lcy ? r.b_over_120 : r.fcy_b_over_120) || 0,
+  });
+
+  const exportTable = () => {
+    const lead = mode === "Summary" ? ["Customer No.", "Customer Name"] : ["Document No.", "Type", "Posting Date", "Due Date"];
+    const headers = [...lead, ...amountHeads];
+    const pad = lead.length;
+    const rows: ExportRow[] = [];
+
     if (mode === "Summary") {
-      const inGbp = display === "gbp";
-      const rows: Record<string, string | number>[] = visibleRows.map((r) => ({
-        "Customer No": r.vendor_no,
-        "Customer Name": r.vendor_name,
-        Currency: r.currency_code,
-        Total: inGbp ? r.total : r.total_fcy,
-        "0-30 Days": inGbp ? r.b0_30 : r.fcy_b0_30,
-        "31-60 Days": inGbp ? r.b31_60 : r.fcy_b31_60,
-        "61-90 Days": inGbp ? r.b61_90 : r.fcy_b61_90,
-        "91-120 Days": inGbp ? r.b91_120 : r.fcy_b91_120,
-        "Over 120 Days": inGbp ? r.b_over_120 : r.fcy_b_over_120,
-        ...(display === "both" ? { "GBP Equivalent": r.total } : {}),
-      }));
-      rows.push({});
-      if (!inGbp) {
-        summaryCalc.currencies.forEach((c) =>
-          rows.push({
-            "Customer No": `Total (${c.code})`,
-            "Customer Name": "",
-            Currency: c.code,
-            Total: c.fcy.total,
-            "0-30 Days": c.fcy.b0_30,
-            "31-60 Days": c.fcy.b31_60,
-            "61-90 Days": c.fcy.b61_90,
-            "91-120 Days": c.fcy.b91_120,
-            "Over 120 Days": c.fcy.b_over_120,
-            ...(display === "both" ? { "GBP Equivalent": c.gbp } : {}),
-          }),
-        );
-      }
-      rows.push({
-        "Customer No": `Grand Total (${BASE_CODE} Equivalent)`,
-        "Customer Name": "",
-        Currency: BASE_CODE,
-        Total: summaryCalc.gbp.total,
-        "0-30 Days": summaryCalc.gbp.b0_30,
-        "31-60 Days": summaryCalc.gbp.b31_60,
-        "61-90 Days": summaryCalc.gbp.b61_90,
-        "91-120 Days": summaryCalc.gbp.b91_120,
-        "Over 120 Days": summaryCalc.gbp.b_over_120,
-        ...(display === "both" ? { "GBP Equivalent": summaryCalc.gbp.total } : {}),
-      });
-      XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Ageing Summary");
-    } else {
-      const rows: Record<string, string | number>[] = [];
-      detailedData.forEach((group) =>
-        group.entries.forEach((e) =>
-          rows.push({
-            Customer: `${group.vendor_name} (${group.vendor_no})`,
-            "Posting Date": fmtDate(e.posting_date),
-            "Document Type": docLabel(e.document_type),
-            "Document No": e.document_no,
-            Currency: e.currency_code,
-            "Outstanding Amount": e.outstanding_fcy,
-            "Outstanding Amount (LCY)": e.outstanding_lcy,
-            "Due Date": fmtDate(e.due_date),
-            Balance: e.running_balance_fcy,
-          }),
-        ),
+      visibleRows.forEach((r) =>
+        rows.push({ kind: "row", cells: [r.vendor_no, r.vendor_name, ...amountCells(r.currency_code, rowTotals(r, false), r.total, rowTotals(r, true))] }),
       );
-      XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Ageing Detailed");
+    } else {
+      visibleBlocks.forEach((b) => {
+        rows.push({ kind: "group", cells: [`${b.row.vendor_no || "—"} · ${b.row.vendor_name} (${b.row.currency_code}) · ${b.docs.length} open ${b.docs.length === 1 ? "document" : "documents"}`] });
+        b.docs.forEach((d) => {
+          const fcy = { ...ZERO_TOTALS, total: d.fcy, [d.bucket]: d.fcy };
+          const lcy = { ...ZERO_TOTALS, total: d.lcy, [d.bucket]: d.lcy };
+          const cells = amountCells(d.currency_code, fcy, d.lcy, lcy).map((c, i) => (i >= 2 && i <= 6 && c === 0 ? null : c));
+          rows.push({ kind: "row", cells: [d.document_no || "—", docLabel(d.document_type), fmtDate(d.posting_date), fmtDate(d.due_date), ...cells] });
+        });
+        rows.push({
+          kind: "subtotal",
+          cells: ["Customer Total", ...Array(pad - 1).fill(""), ...amountCells(b.row.currency_code, rowTotals(b.row, false), b.row.total, rowTotals(b.row, true))],
+        });
+      });
     }
-    XLSX.writeFile(workbook, `Customer_Ageing_${mode}_${format(new Date(), "yyyyMMdd")}.xlsx`);
+    if (!inGbp) {
+      summaryCalc.currencies.forEach((c) => rows.push({ kind: "total", cells: [`Total (${c.code})`, ...Array(pad - 1).fill(""), ...amountCells(c.code, c.fcy, c.gbp)] }));
+    }
+    rows.push({
+      kind: "grand",
+      cells: [`Grand Total (${BASE_CODE} Equivalent)`, ...Array(pad - 1).fill(""), ...amountCells(BASE_CODE, summaryCalc.gbp, summaryCalc.gbp.total, summaryCalc.gbp)].map((c, i) =>
+        i === pad ? "–" : c,
+      ),
+    });
+    return { headers, lead: pad, rows };
   };
 
-  const kpis =
-    mode === "Summary" && profile
-      ? [
-          { label: "Total Outstanding (LCY)", value: fmtMoney(profile.total), icon: "tabler:coins", tone: "emerald" as const },
-          { label: "Current (0 – 30 days)", value: fmtMoney(profile.b0_30), icon: "tabler:clock-check", tone: "teal" as const },
-          {
-            label: "31 – 90 days",
-            value: fmtMoney(Number(profile.b31_60 || 0) + Number(profile.b61_90 || 0)),
-            icon: "tabler:clock-exclamation",
-            tone: "amber" as const,
-          },
-          {
-            label: "Over 90 days",
-            value: fmtMoney(Number(profile.b91_120 || 0) + Number(profile.b_over_120 || 0)),
-            icon: "tabler:alert-triangle",
-            tone: "rose" as const,
-          },
-        ]
-      : [
-          { label: "Total Outstanding (LCY)", value: fmtMoney(totalLcy), icon: "tabler:coins", tone: "emerald" as const },
-          {
-            label: "Customers",
-            value: (mode === "Summary" ? new Set(summaryData.map((r) => r.vendor_id)).size : detailedData.length).toLocaleString("en-GB"),
-            icon: "tabler:user",
-            tone: "teal" as const,
-          },
-          { label: "Open Documents", value: detailStats.docs.toLocaleString("en-GB"), icon: "tabler:file-invoice", tone: "amber" as const },
-          { label: "Overdue (LCY)", value: fmtMoney(detailStats.overdue), icon: "tabler:alert-triangle", tone: "rose" as const },
-        ];
+  const subtitleText = [
+    companyName,
+    `As at ${asOfText}`,
+    mode === "Detailed" ? "Detailed" : "Summary",
+    currencyFilter === "all" ? "All currencies" : currencyFilter,
+    display === "both" ? `Original currency + ${BASE_CODE} equivalent` : display === "gbp" ? `${BASE_CODE} equivalent` : "Original currency",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const fileBase = `Customer_Ageing_${mode}_${generated ? format(generated.asOf, "yyyyMMdd") : format(new Date(), "yyyyMMdd")}`;
+
+  const exportToExcel = () => {
+    const t = exportTable();
+    const aoa: Cell[][] = [
+      [`Customer Ageing Report – ${mode}`],
+      [subtitleText],
+      [],
+      t.headers,
+      ...t.rows.map((r) => (r.kind === "group" ? [r.cells[0]] : r.cells)),
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = t.headers.map((h, i) => ({ wch: i < t.lead ? (i === 1 && mode === "Summary" ? 34 : 16) : Math.max(13, h.length + 2) }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, mode === "Summary" ? "Ageing Summary" : "Ageing Detailed");
+    XLSX.writeFile(wb, `${fileBase}.xlsx`);
+  };
+
+  const exportToPdf = async () => {
+    const t = exportTable();
+    try {
+      setPdfBusy(true);
+      const isAmount = (i: number) => i > t.lead;
+      await downloadTablePdf(
+        {
+          title: `Customer Ageing Report – ${mode}`,
+          subtitle: subtitleText,
+          figures: kpiCards.map((k) => ({ label: k.label.replace("–", "-"), value: `${BASE_CODE} ${fmtNum(k.amount)}` })),
+          columns: t.headers.map((h, i) => ({
+            header: h,
+            width: i < t.lead ? (mode === "Summary" ? (i === 1 ? 2.6 : 1.1) : i === 1 ? 1.1 : 1) : i === t.lead ? 0.7 : 1.15,
+            align: isAmount(i) ? "right" : i === t.lead ? "center" : "left",
+          })),
+          rows: t.rows.map((r) => ({
+            kind: r.kind,
+            cells: r.cells.map((c) => (c === null ? "" : typeof c === "number" ? fmtNum(c) : c)),
+            red: r.cells.flatMap((c, i) => (typeof c === "number" && c < -0.004 ? [i] : [])),
+          })),
+          note: `Ages run from the posting date to ${asOfText}. Amounts customers owe are positive; credit balances (overpayments or credit notes) show in brackets.`,
+        },
+        fileBase,
+      );
+    } catch (err) {
+      console.error(err);
+      setLoadError("The PDF could not be created. Please try again.");
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
+  /* ---------------- On-screen table pieces ---------------- */
+
+  const colCount = 4 + BUCKET_KEYS.length + (showBoth ? 1 : 0);
+  const lastPad = (i: number) => (!showBoth && i === BUCKET_KEYS.length - 1 ? "pr-5" : "");
+
+  /** Total + age columns (+ GBP) for a row of totals in the chosen display. */
+  const amountTds = (code: string, fcy: Totals, gbpTotal: number, lcy: Totals | undefined, cls: string, totalCls = "font-semibold") => {
+    const src = inGbp && lcy ? lcy : fcy;
+    const c = inGbp ? BASE_CODE : code;
+    return (
+      <>
+        <td className={`whitespace-nowrap px-3 ${cls} text-right tabular-nums ${totalCls} ${neg(src.total)}`}>{fmtCur(src.total, c)}</td>
+        {BUCKET_KEYS.map((k, i) => (
+          <td key={k} className={`whitespace-nowrap px-3 ${cls} text-right tabular-nums ${neg(src[k])} ${lastPad(i)}`}>
+            {fmtCur(src[k], c)}
+          </td>
+        ))}
+        {showBoth && <td className={`whitespace-nowrap px-3 ${cls} pr-5 text-right tabular-nums font-semibold ${neg(gbpTotal)}`}>{fmtCur(gbpTotal, BASE_CODE)}</td>}
+      </>
+    );
+  };
+
+  const tableFoot = (
+    <tfoot>
+      {!inGbp &&
+        summaryCalc.currencies.map((c, idx) => (
+          <tr
+            key={c.code}
+            className={`text-slate-900 dark:text-white ${idx === 0 ? "border-t-2 border-slate-300 dark:border-slate-600" : "border-t border-slate-100 dark:border-slate-800"}`}
+          >
+            <td colSpan={2} className="px-3 py-2.5 pl-5 font-bold">
+              Total ({c.code})
+            </td>
+            <td className="px-3 py-2.5">{c.code}</td>
+            {amountTds(c.code, c.fcy, c.gbp, undefined, "py-2.5")}
+          </tr>
+        ))}
+      <tr className="border-t-2 border-emerald-200 bg-emerald-100/70 text-[14px] font-extrabold text-slate-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-white">
+        <td colSpan={2} className="px-3 py-3.5 pl-5">
+          Grand Total ({BASE_CODE} Equivalent)
+        </td>
+        <td className="px-3 py-3.5 text-center">–</td>
+        {amountTds(BASE_CODE, summaryCalc.gbp, summaryCalc.gbp.total, summaryCalc.gbp, "py-3.5", "")}
+      </tr>
+    </tfoot>
+  );
+
+  const tableHead = (first: string, second: string) => (
+    <thead className="sticky top-0 z-10">
+      <tr className="bg-emerald-800 text-white dark:bg-emerald-900">
+        <th className="px-3 py-3 pl-5 font-semibold">{first}</th>
+        <th className="px-3 py-3 font-semibold">{second}</th>
+        <th className="px-3 py-3 font-semibold">Currency</th>
+        <th className="px-3 py-3 text-right font-semibold">Total</th>
+        {BUCKET_HEADS.map((h, i) => (
+          <th key={h} className={`px-3 py-3 text-right font-semibold ${lastPad(i)}`}>
+            {h}
+          </th>
+        ))}
+        {showBoth && <th className="px-3 py-3 pr-5 text-right font-semibold">{BASE_CODE} Equivalent</th>}
+      </tr>
+    </thead>
+  );
+
+  const currencySelect = (
+    <select value={currencyFilter} onChange={(e) => setCurrencyFilter(e.target.value)} className={rkInput}>
+      <option value="all">All</option>
+      {[...new Set([...currencyCodes, ...(currencyFilter !== "all" ? [currencyFilter] : [])])].map((c) => (
+        <option key={c} value={c}>
+          {c}
+        </option>
+      ))}
+    </select>
+  );
+  const displaySelect = (
+    <select value={display} onChange={(e) => setDisplay(e.target.value as DisplayMode)} className={rkInput}>
+      <option value="both">Original Currency + {BASE_CODE} Equivalent</option>
+      <option value="original">Original Currency only</option>
+      <option value="gbp">{BASE_CODE} Equivalent only</option>
+    </select>
+  );
+
+  const emptyForCurrency = mode === "Summary" ? visibleRows.length === 0 : visibleBlocks.length === 0;
 
   return (
     <div className="w-full space-y-5">
@@ -447,54 +620,13 @@ export default function CustomerAgeingReport() {
             ]}
           />
         </Field>
-        {viewMode === "Summary" && (
-          <>
-            <Field label="Currency">
-              <select value={currencyFilter} onChange={(e) => setCurrencyFilter(e.target.value)} className={rkInput}>
-                <option value="all">All</option>
-                {[...new Set([...currencyCodes, ...(currencyFilter !== "all" ? [currencyFilter] : [])])].map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Display" wide>
-              <select value={display} onChange={(e) => setDisplay(e.target.value as DisplayMode)} className={rkInput}>
-                <option value="both">Original Currency + {BASE_CODE} Equivalent</option>
-                <option value="original">Original Currency only</option>
-                <option value="gbp">{BASE_CODE} Equivalent only</option>
-              </select>
-            </Field>
-          </>
-        )}
+        <Field label="Currency">{currencySelect}</Field>
+        <Field label="Display" wide>
+          {displaySelect}
+        </Field>
       </FilterCard>
 
       <ErrorBanner message={loadError} />
-
-      {hasData && generated && (
-        <div className="hidden print:block">
-          <h1 className="text-xl font-bold">Customer Ageing Report – {mode}</h1>
-          <p className="text-sm">
-            {companyName} · As at {asOfText}
-          </p>
-        </div>
-      )}
-
-      {hasData && mode === "Summary" ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <SummaryKpi primary label="Total Receivables" value={fmtCur(summaryCalc.gbp.total, BASE_CODE)} icon="tabler:coins" />
-          <SummaryKpi label="Current (0–30 Days)" value={fmtCur(summaryCalc.gbp.b0_30, BASE_CODE)} icon="tabler:calendar" />
-          <SummaryKpi label="31–60 Days" value={fmtCur(summaryCalc.gbp.b31_60, BASE_CODE)} icon="tabler:calendar-event" />
-          <SummaryKpi
-            label="Over 60 Days"
-            value={fmtCur(summaryCalc.gbp.b61_90 + summaryCalc.gbp.b91_120 + summaryCalc.gbp.b_over_120, BASE_CODE)}
-            icon="tabler:alert-triangle"
-          />
-        </div>
-      ) : hasData ? (
-        <KpiTiles items={kpis} />
-      ) : null}
 
       {loading ? (
         <ReportLoading text="Calculating aged balances..." />
@@ -504,229 +636,152 @@ export default function CustomerAgeingReport() {
           hint={
             generated
               ? `Nothing outstanding as at ${asOfText}. Try another date or fewer customers.`
-              : "Balances are split into 0–30, 31–60, 61–90, 91–120 and over 120 days."
+              : "Results open in a pop-up, with PDF and Excel downloads. Balances are split into 0–30, 31–60, 61–90, 91–120 and over 120 days."
           }
         />
-      ) : mode === "Summary" ? (
+      ) : (
+        <section className={`${rkCard} flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between`}>
+          <div className="flex items-center gap-3.5">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-300 dark:ring-emerald-800">
+              <Icon icon="tabler:report-analytics" className="h-6 w-6" />
+            </span>
+            <div>
+              <p className="text-sm font-bold text-slate-900 dark:text-white">Customer Ageing Report – {mode} is ready</p>
+              <p className="text-xs text-slate-500">
+                As at {asOfText} · {customerCount} {customerCount === 1 ? "customer" : "customers"} · Total receivables {fmtCur(summaryCalc.gbp.total, BASE_CODE)}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setResultsOpen(true)}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900"
+          >
+            <Icon icon="tabler:eye" className="h-5 w-5" />
+            View Results
+          </button>
+        </section>
+      )}
+
+      <ReportResultsModal
+        open={resultsOpen && hasData}
+        icon="tabler:hourglass"
+        title={`Customer Ageing Report – ${mode}`}
+        subtitle={subtitleText}
+        onClose={() => setResultsOpen(false)}
+        onPdf={() => void exportToPdf()}
+        onExcel={exportToExcel}
+        pdfBusy={pdfBusy}
+        toolbar={
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-40">
+              <p className="mb-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400">Currency</p>
+              {currencySelect}
+            </div>
+            <div className="w-80 max-w-full">
+              <p className="mb-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400">Display</p>
+              {displaySelect}
+            </div>
+          </div>
+        }
+      >
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {kpiCards.map((card, index) => (
+            <KpiCard
+              key={card.label}
+              tone={KPI_TONE_ORDER[index % KPI_TONE_ORDER.length]}
+              icon={card.icon}
+              label={card.label}
+              value={card.value}
+              aside={card.aside}
+            />
+          ))}
+        </div>
+
         <section className={`${rkCard} overflow-hidden`}>
-          {visibleRows.length === 0 ? (
+          {emptyForCurrency ? (
             <p className="px-5 py-10 text-center text-sm text-slate-500">No customers in {currencyFilter} for this date.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1080px] border-collapse text-left text-[13px]">
-                <thead>
-                  <tr className="bg-emerald-800 text-white dark:bg-emerald-900">
-                    <th className="px-3 py-3 pl-5 font-semibold">Customer No.</th>
-                    <th className="px-3 py-3 font-semibold">Customer Name</th>
-                    <th className="px-3 py-3 font-semibold">Currency</th>
-                    <th className="px-3 py-3 text-right font-semibold">Total</th>
-                    {BUCKET_HEADS.map((h, i) => (
-                      <th
-                        key={h}
-                        className={`px-3 py-3 text-right font-semibold ${display !== "both" && i === BUCKET_HEADS.length - 1 ? "pr-5" : ""}`}
-                      >
-                        {h}
-                      </th>
-                    ))}
-                    {display === "both" && <th className="px-3 py-3 pr-5 text-right font-semibold">{BASE_CODE} Equivalent</th>}
-                  </tr>
-                </thead>
+                {mode === "Summary" ? tableHead("Customer No.", "Customer Name") : tableHead("Document No.", "Type · Posting · Due")}
                 <tbody className="divide-y divide-slate-100 text-slate-800 dark:divide-slate-800 dark:text-slate-200">
-                  {visibleRows.map((row) => {
-                    const inGbp = display === "gbp";
-                    const code = inGbp ? BASE_CODE : row.currency_code;
-                    const amount = (k: (typeof BUCKET_KEYS)[number]) => (inGbp ? Number(row[k]) : Number(row[FCY_KEY[k]]));
-                    const neg = (v: number) => (v < -0.004 ? "text-rose-600 dark:text-rose-400" : "");
-                    const total = inGbp ? row.total : row.total_fcy;
-                    return (
-                      <tr key={`${row.vendor_id}-${row.currency_code}`} className="transition hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20">
-                        <td className="whitespace-nowrap px-3 py-2 pl-5 font-medium">{row.vendor_no}</td>
-                        <td className="min-w-[200px] px-3 py-2">{row.vendor_name}</td>
-                        <td className="px-3 py-2">{row.currency_code}</td>
-                        <td className={`whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums ${neg(total)}`}>{fmtCur(total, code)}</td>
-                        {BUCKET_KEYS.map((k, i) => (
-                          <td
-                            key={k}
-                            className={`whitespace-nowrap px-3 py-2 text-right tabular-nums ${neg(amount(k))} ${
-                              display !== "both" && i === BUCKET_KEYS.length - 1 ? "pr-5" : ""
-                            }`}
-                          >
-                            {fmtCur(amount(k), code)}
-                          </td>
-                        ))}
-                        {display === "both" && (
-                          <td className={`whitespace-nowrap px-3 py-2 pr-5 text-right tabular-nums ${neg(row.total)}`}>
-                            {fmtCur(row.total, BASE_CODE)}
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })}
+                  {mode === "Summary"
+                    ? visibleRows.map((row) => (
+                        <tr key={`${row.vendor_id}-${row.currency_code}`} className="transition hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20">
+                          <td className="whitespace-nowrap px-3 py-2 pl-5 font-medium">{row.vendor_no}</td>
+                          <td className="min-w-[200px] px-3 py-2">{row.vendor_name}</td>
+                          <td className="px-3 py-2">{row.currency_code}</td>
+                          {amountTds(row.currency_code, rowTotals(row, false), row.total, rowTotals(row, true), "py-2")}
+                        </tr>
+                      ))
+                    : visibleBlocks.map((b) => (
+                        <Fragment key={b.key}>
+                          <tr className="bg-emerald-50/80 dark:bg-emerald-950/30">
+                            <td colSpan={colCount} className="px-3 py-2.5 pl-5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Icon icon="tabler:user" className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                                <span className="font-mono font-bold text-emerald-800 dark:text-emerald-400">{b.row.vendor_no || "—"}</span>
+                                <span className="font-bold text-slate-900 dark:text-white">{b.row.vendor_name}</span>
+                                <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
+                                  {b.row.currency_code}
+                                </span>
+                                <span className="text-xs text-slate-500">
+                                  {b.docs.length} open {b.docs.length === 1 ? "document" : "documents"}
+                                </span>
+                              </div>
+                            </td>
+                          </tr>
+                          {b.docs.map((d) => {
+                            const code = inGbp ? BASE_CODE : d.currency_code;
+                            const amt = inGbp ? d.lcy : d.fcy;
+                            return (
+                              <tr key={d.id} className="transition hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20">
+                                <td className="whitespace-nowrap px-3 py-2 pl-8 font-mono font-semibold text-emerald-800 dark:text-emerald-400">{d.document_no || "—"}</td>
+                                <td className="whitespace-nowrap px-3 py-2">
+                                  <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                    {docLabel(d.document_type)}
+                                  </span>
+                                  <span className="ml-2 text-xs">{fmtDate(d.posting_date)}</span>
+                                  {d.due_date && <span className="ml-1.5 text-xs text-slate-500">· due {fmtDate(d.due_date)}</span>}
+                                </td>
+                                <td className="px-3 py-2">{d.currency_code}</td>
+                                <td className={`whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums ${neg(amt)}`}>{fmtCur(amt, code)}</td>
+                                {BUCKET_KEYS.map((k, i) => (
+                                  <td key={k} className={`whitespace-nowrap px-3 py-2 text-right tabular-nums ${lastPad(i)}`}>
+                                    {d.bucket === k ? (
+                                      <span className={neg(amt)} title={`${d.age} ${d.age === 1 ? "day" : "days"} old`}>
+                                        {fmtCur(amt, code)}
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-300 dark:text-slate-700">–</span>
+                                    )}
+                                  </td>
+                                ))}
+                                {showBoth && <td className={`whitespace-nowrap px-3 py-2 pr-5 text-right tabular-nums ${neg(d.lcy)}`}>{fmtCur(d.lcy, BASE_CODE)}</td>}
+                              </tr>
+                            );
+                          })}
+                          <tr className="border-t border-slate-200 bg-slate-50/70 font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-900/40 dark:text-white">
+                            <td colSpan={2} className="px-3 py-2.5 pl-8">
+                              Customer Total
+                            </td>
+                            <td className="px-3 py-2.5">{inGbp ? BASE_CODE : b.row.currency_code}</td>
+                            {amountTds(b.row.currency_code, rowTotals(b.row, false), b.row.total, rowTotals(b.row, true), "py-2.5")}
+                          </tr>
+                        </Fragment>
+                      ))}
                 </tbody>
-                <tfoot>
-                  {display !== "gbp" &&
-                    summaryCalc.currencies.map((c, idx) => (
-                      <tr
-                        key={c.code}
-                        className={`text-slate-900 dark:text-white ${idx === 0 ? "border-t-2 border-slate-300 dark:border-slate-600" : "border-t border-slate-100 dark:border-slate-800"}`}
-                      >
-                        <td colSpan={2} className="px-3 py-2.5 pl-5 font-bold">
-                          Total ({c.code})
-                        </td>
-                        <td className="px-3 py-2.5">{c.code}</td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums">{fmtCur(c.fcy.total, c.code)}</td>
-                        {BUCKET_KEYS.map((k, i) => (
-                          <td
-                            key={k}
-                            className={`whitespace-nowrap px-3 py-2.5 text-right tabular-nums ${display !== "both" && i === BUCKET_KEYS.length - 1 ? "pr-5" : ""}`}
-                          >
-                            {fmtCur(c.fcy[k], c.code)}
-                          </td>
-                        ))}
-                        {display === "both" && (
-                          <td className="whitespace-nowrap px-3 py-2.5 pr-5 text-right font-semibold tabular-nums">{fmtCur(c.gbp, BASE_CODE)}</td>
-                        )}
-                      </tr>
-                    ))}
-                  <tr className="border-t-2 border-emerald-200 bg-emerald-100/70 text-[14px] font-extrabold text-slate-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-white">
-                    <td colSpan={2} className="px-3 py-3.5 pl-5">
-                      Grand Total ({BASE_CODE} Equivalent)
-                    </td>
-                    <td className="px-3 py-3.5 text-center">–</td>
-                    <td className="whitespace-nowrap px-3 py-3.5 text-right tabular-nums">{fmtCur(summaryCalc.gbp.total, BASE_CODE)}</td>
-                    {BUCKET_KEYS.map((k, i) => (
-                      <td
-                        key={k}
-                        className={`whitespace-nowrap px-3 py-3.5 text-right tabular-nums ${display !== "both" && i === BUCKET_KEYS.length - 1 ? "pr-5" : ""}`}
-                      >
-                        {fmtCur(summaryCalc.gbp[k], BASE_CODE)}
-                      </td>
-                    ))}
-                    {display === "both" && (
-                      <td className="whitespace-nowrap px-3 py-3.5 pr-5 text-right tabular-nums">{fmtCur(summaryCalc.gbp.total, BASE_CODE)}</td>
-                    )}
-                  </tr>
-                </tfoot>
+                {tableFoot}
               </table>
             </div>
           )}
           <p className="border-t border-slate-100 px-5 py-2.5 text-[11px] text-slate-500 dark:border-slate-800">
-            As at {asOfText} · amounts customers owe you are positive; credit balances (overpayments or credit notes) show in brackets.
+            As at {asOfText} · ages run from the posting date · amounts customers owe you are positive; credit balances (overpayments or credit notes) show in brackets.
             {companyName ? ` · ${companyName}` : ""}
           </p>
         </section>
-      ) : (
-        <div className="space-y-4">
-          {detailedData.map((group) => {
-            const key = `${group.vendor_id}-${group.currency_code}`;
-            const isCollapsed = Boolean(collapsed[key]);
-            return (
-              <GroupCard
-                key={key}
-                icon="tabler:user"
-                title={
-                  <>
-                    <span className="font-mono text-emerald-800 dark:text-emerald-400">{group.vendor_no}</span>
-                    <span className="mx-1.5 text-slate-300">·</span>
-                    {group.vendor_name}
-                  </>
-                }
-                subtitle={`As at ${asOfText} · ${group.entries.length} open ${group.entries.length === 1 ? "document" : "documents"}`}
-                chips={[
-                  { text: group.currency_code, tone: "teal" },
-                  { text: `LCY ${fmtMoney(group.total_lcy)}`, tone: "amber" },
-                  { text: `Balance ${fmtMoney(group.total_fcy)}`, tone: "solid" },
-                ]}
-                collapsed={isCollapsed}
-                onToggle={() => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }))}
-              >
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr className={rkHeadRow}>
-                      <th className={`${rkTh} pl-5`}>Posting Date</th>
-                      <th className={rkTh}>Document Type</th>
-                      <th className={rkTh}>Document No.</th>
-                      <th className={rkTh}>Due Date</th>
-                      <th className={`${rkTh} text-center`}>Cur.</th>
-                      <th className={`${rkTh} text-right`}>Outstanding</th>
-                      <th className={`${rkTh} ${rkHeadStrong} text-right`}>Outstanding (LCY)</th>
-                      <th className={`${rkTh} pr-5 text-right`}>Balance</th>
-                    </tr>
-                  </thead>
-                  <tbody className={rkBody}>
-                    {group.entries.map((e) => {
-                      const daysOver =
-                        e.due_date && generated
-                          ? Math.floor((generated.asOf.getTime() - new Date(e.due_date).getTime()) / 86_400_000)
-                          : 0;
-                      return (
-                        <tr key={e.id} className={rkRow}>
-                          <td className="whitespace-nowrap px-3 py-2 pl-5">{fmtDate(e.posting_date)}</td>
-                          <td className="whitespace-nowrap px-3 py-2">
-                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                              {docLabel(e.document_type)}
-                            </span>
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2 font-mono font-semibold text-emerald-800 dark:text-emerald-400">
-                            {e.document_no || "—"}
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2">
-                            {fmtDate(e.due_date)}
-                            {daysOver > 0 && (
-                              <span
-                                className={`ml-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                                  daysOver > 90
-                                    ? "bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
-                                    : "bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
-                                }`}
-                              >
-                                {daysOver}d over
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-center">
-                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                              {e.currency_code}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(e.outstanding_fcy)}</td>
-                          <td className="bg-emerald-100/40 px-3 py-2 text-right font-bold tabular-nums text-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-400">
-                            {fmtMoney(e.outstanding_lcy)}
-                          </td>
-                          <td className="px-3 py-2 pr-5 text-right font-semibold tabular-nums">{fmtMoney(e.running_balance_fcy)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className={rkFootRow}>
-                      <td colSpan={5} className="px-3 py-2.5 pl-5 text-right">
-                        Customer Total
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{fmtMoney(group.total_fcy)}</td>
-                      <td className="bg-emerald-700 px-3 py-2.5 text-right tabular-nums text-white">{fmtMoney(group.total_lcy)}</td>
-                      <td className="px-3 py-2.5 pr-5" />
-                    </tr>
-                  </tfoot>
-                </table>
-              </GroupCard>
-            );
-          })}
-
-          <GrandTotalPanel
-            title={`Total outstanding as at ${asOfText}`}
-            items={[
-              { label: "All customers (LCY)", value: fmtMoney(totalLcy) },
-              { label: "Overdue (LCY)", value: fmtMoney(detailStats.overdue), tone: "text-amber-200" },
-              ...(summaryTotals?.currencies ?? []).map((c) => ({
-                label: `In ${c.currency_code}`,
-                value: fmtMoney(c.total),
-                tone: "text-emerald-100",
-              })),
-            ]}
-          />
-        </div>
-      )}
+      </ReportResultsModal>
 
       {customerModalOpen && (
         <CustomerLookupModal

@@ -563,7 +563,7 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
               className="inline-flex h-10 items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 dark:border-emerald-900 dark:bg-slate-900 dark:text-emerald-300"
             >
               <Icon icon="tabler:route" className="h-4.5 w-4.5" />
-              Posted Entries
+              Navigate
             </button>
           )}
         </div>
