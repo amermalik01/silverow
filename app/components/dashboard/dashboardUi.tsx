@@ -13,7 +13,11 @@ import { cn } from "@/lib/utils";
 export const cardClass =
   "rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]";
 
-export function makeMoney(currency: string) {
+/** Shown in place of an amount while figures are hidden. */
+const MASK = "*****";
+
+/** Money formatters. With `masked`, amounts show as the currency symbol and "*****". */
+export function makeMoney(currency: string, masked = false) {
   const whole = new Intl.NumberFormat("en-GB", { style: "currency", currency, maximumFractionDigits: 0 });
   const exact = new Intl.NumberFormat("en-GB", { style: "currency", currency, minimumFractionDigits: 2 });
   const compact = new Intl.NumberFormat("en-GB", {
@@ -29,6 +33,16 @@ export function makeMoney(currency: string) {
       return n.toLocaleString();
     }
   };
+  if (masked) {
+    let symbol = "";
+    try {
+      symbol = whole.formatToParts(0).find((p) => p.type === "currency")?.value ?? "";
+    } catch {
+      symbol = "";
+    }
+    const hide = () => `${symbol}${MASK}`;
+    return { whole: hide, exact: hide, compact: hide };
+  }
   return { whole: safe(whole), exact: safe(exact), compact: safe(compact) };
 }
 

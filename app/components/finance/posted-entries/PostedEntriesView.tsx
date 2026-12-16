@@ -48,6 +48,27 @@ type Props = {
 const money = (n: number) =>
   n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+/** The company's base currency code, read once from the currency setup and shared by every modal. */
+let baseCodeCache: string | null = null;
+let baseCodeRequest: Promise<string> | null = null;
+function loadBaseCurrencyCode(): Promise<string> {
+  if (baseCodeCache) return Promise.resolve(baseCodeCache);
+  if (!baseCodeRequest) {
+    baseCodeRequest = fetch("/api/parties/currencies")
+      .then((res) => (res.ok ? res.json() : []))
+      .then((list: { code?: string; is_base?: boolean }[]) => {
+        const base = Array.isArray(list) ? list.find((c) => c.is_base)?.code : undefined;
+        baseCodeCache = (base || "GBP").toUpperCase();
+        return baseCodeCache;
+      })
+      .catch(() => {
+        baseCodeRequest = null;
+        return "GBP";
+      });
+  }
+  return baseCodeRequest;
+}
+
 export function formatPostingDate(value?: string | null): string {
   if (!value) return "—";
   const v = String(value);
@@ -56,9 +77,6 @@ export function formatPostingDate(value?: string | null): string {
   if (Number.isNaN(d.getTime())) return v;
   return d.toLocaleDateString("en-GB");
 }
-
-const prettyType = (t?: string | null) =>
-  t ? t.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (s) => s.toUpperCase()) : "";
 
 export default function PostedEntriesView({
   isOpen,
@@ -74,6 +92,19 @@ export default function PostedEntriesView({
   showFcy = false,
 }: Props) {
   const [search, setSearch] = useState("");
+  const [baseCode, setBaseCode] = useState<string>(baseCodeCache || "GBP");
+
+  // Entries in the base currency carry no code: show the company's base currency code for them.
+  useEffect(() => {
+    if (!isOpen || !showFcy) return;
+    let alive = true;
+    void loadBaseCurrencyCode().then((code) => {
+      if (alive) setBaseCode(code);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isOpen, showFcy]);
 
   // Close on Escape.
   useEffect(() => {
@@ -157,18 +188,23 @@ export default function PostedEntriesView({
     },
   ];
 
-  const columns: { label: string; sub?: string; align: "left" | "right" | "center"; width: string }[] = [
-    { label: "Posting Date", sub: "Entry No.", align: "left", width: "w-[108px]" },
-    { label: "Document", sub: "Type", align: "left", width: "w-[160px]" },
-    { label: "G/L Account", sub: "Name", align: "left", width: "w-[240px]" },
-    { label: "Source No.", align: "left", width: "w-[120px]" },
-    ...(showFcy ? [{ label: "Cur.", align: "center" as const, width: "w-[56px]" }] : []),
-    { label: "Debit", sub: "LCY", align: "right", width: "w-[112px]" },
-    { label: "Credit", sub: "LCY", align: "right", width: "w-[112px]" },
-    { label: "Net", sub: "LCY", align: "right", width: "w-[120px]" },
-    ...(showFcy ? [{ label: "Net", sub: "FCY · Dr / Cr", align: "right" as const, width: "w-[130px]" }] : []),
-    { label: "User", align: "left", width: "w-[120px]" },
+  // Same table style as the General Journal form (emerald header), sized to fit without sideways scrolling.
+  // G/L Account Name has no fixed width: it takes the space left over.
+  const columns: { label: string; align: "left" | "right" | "center"; width: string }[] = [
+    { label: "Posting Date", align: "left", width: "w-[92px]" },
+    { label: "Entry No.", align: "left", width: "w-[76px]" },
+    { label: "Document No.", align: "left", width: "w-[122px]" },
+    { label: "G/L Account No.", align: "left", width: "w-[104px]" },
+    { label: "G/L Account Name", align: "left", width: "" },
+    { label: "Source No.", align: "left", width: "w-[96px]" },
+    ...(showFcy ? [{ label: "Currency", align: "center" as const, width: "w-[68px]" }] : []),
+    { label: "Debit (LCY)", align: "right", width: "w-[104px]" },
+    { label: "Credit (LCY)", align: "right", width: "w-[104px]" },
+    { label: "Net (LCY)", align: "right", width: "w-[108px]" },
+    ...(showFcy ? [{ label: "Net (FCY)", align: "right" as const, width: "w-[112px]" }] : []),
+    { label: "User", align: "left", width: "w-[104px]" },
   ];
+  const leadCols = showFcy ? 7 : 6;
   const alignClass = (a: "left" | "right" | "center") =>
     a === "right" ? "text-right" : a === "center" ? "text-center" : "text-left";
 
@@ -183,19 +219,19 @@ export default function PostedEntriesView({
         role="dialog"
         aria-modal="true"
         aria-labelledby="posted-entries-title"
-        className="flex max-h-[90vh] w-full max-w-[95vw] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white text-slate-800 shadow-2xl xl:max-w-7xl dark:border-slate-800 dark:bg-[#11161D] dark:text-slate-100"
+        className="flex max-h-[90vh] w-full max-w-[95vw] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white text-slate-800 shadow-2xl xl:max-w-[1440px] dark:border-slate-800 dark:bg-[#11161D] dark:text-slate-100"
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b-2 border-emerald px-5 py-3.5">{/* bg-gradient-to-r from-[#0a3d22] via-[#0f5130] to-[#14663c] */}
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200/90 px-5 py-4 dark:border-slate-800">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald border border-emerald ring-1 ring-emerald/15">
-              <Icon icon="tabler:file-analytics" className="h-5 w-5 text-emerald" />
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:ring-emerald-900">
+              <Icon icon="tabler:file-analytics" className="h-5 w-5" />
             </span>
             <div className="min-w-0">
-              <p className="text-[12px] font-semibold tracking-[0.14em] text-emerald">Accounting Entries</p>
-              <h2 id="posted-entries-title" className="flex items-center gap-2 truncate text-base font-bold text-emerald">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Accounting Entries</p>
+              <h2 id="posted-entries-title" className="flex items-center gap-2 truncate text-base font-bold text-slate-900 dark:text-white">
                 <span className="truncate">{documentTitle}</span>
-                <span className="rounded-md bg-emerald/10 px-1.5 py-0.5 font-mono text-sm text-emerald ring-1 ring-emerald/15">
+                <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900">
                   {documentNo || "Draft"}
                 </span>
               </h2>
@@ -206,9 +242,9 @@ export default function PostedEntriesView({
             onClick={onClose}
             title="Close"
             aria-label="Close"
-            className="rounded-lg p-1.5 text-emerald transition-colors hover:bg-emerald/10 hover:text-emerald"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"
           >
-            <Icon icon="tabler:x" className="h-5 w-5 text-emerald" />
+            <Icon icon="tabler:x" className="h-5 w-5" />
           </button>
         </div>
 
@@ -241,7 +277,7 @@ export default function PostedEntriesView({
               placeholder="Search G/L no., account, document, source…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
             {search && (
               <button
@@ -272,27 +308,26 @@ export default function PostedEntriesView({
 
         {/* Table */}
         <div className="min-h-[220px] flex-1 overflow-auto">
-          <table className="w-full min-w-[1000px] table-fixed border-collapse text-xs">
+          <table className={`w-full ${showFcy ? "min-w-[1180px]" : "min-w-[1000px]"} table-fixed border-collapse text-[12.5px]`}>
             <thead className="sticky top-0 z-10">
-              <tr className="bg-emerald-800 text-emerald-50 dark:bg-emerald-900">
-                {columns.map((col) => (
+              <tr className="bg-emerald-800 text-xs font-semibold text-white dark:bg-emerald-900">
+                {columns.map((col, i) => (
                   <th
-                    key={`${col.label}-${col.sub ?? ""}`}
-                    className={`${col.width} border-r border-emerald-700/60 px-2.5 py-2 font-semibold last:border-r-0 ${alignClass(col.align)}`}
+                    key={col.label}
+                    className={`${col.width} whitespace-nowrap px-2 py-2.5 font-semibold ${i === 0 ? "pl-4" : ""} ${i === columns.length - 1 ? "pr-4" : ""} ${alignClass(col.align)}`}
                   >
-                    <span className="block text-[11px] tracking-wide">{col.label}</span>
-                    {col.sub && <span className="block text-[10px] font-normal text-emerald-200/80">{col.sub}</span>}
+                    {col.label}
                   </th>
                 ))}
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-slate-100 font-mono text-[11px] dark:divide-slate-800/70">
+            <tbody className="divide-y divide-slate-100 text-slate-900 dark:divide-slate-800/70 dark:text-slate-100">
               {loading && rows.length === 0 ? (
                 Array.from({ length: 6 }).map((_, i) => (
                   <tr key={`sk-${i}`} className="animate-pulse">
                     {columns.map((col) => (
-                      <td key={col.label + (col.sub ?? "")} className="px-3 py-3">
+                      <td key={col.label} className="px-2 py-2.5">
                         <div className="h-3 rounded bg-slate-200/80 dark:bg-slate-800" />
                       </td>
                     ))}
@@ -301,7 +336,7 @@ export default function PostedEntriesView({
               ) : error ? (
                 <tr>
                   <td colSpan={columns.length} className="py-14">
-                    <div className="flex flex-col items-center gap-2 font-sans text-sm">
+                    <div className="flex flex-col items-center gap-2 text-sm">
                       <Icon icon="tabler:alert-circle" className="h-7 w-7 text-rose-500" />
                       <p className="font-medium text-rose-600 dark:text-rose-400">{error}</p>
                       {onRetry && (
@@ -320,7 +355,7 @@ export default function PostedEntriesView({
               ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={columns.length} className="py-14">
-                    <div className="flex flex-col items-center gap-2 font-sans text-sm text-slate-500 dark:text-slate-400">
+                    <div className="flex flex-col items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
                       <Icon icon="tabler:database-search" className="h-8 w-8 text-slate-300 dark:text-slate-600" />
                       {search ? "No entries match your search." : "No posted entries found for this document."}
                       {search && (
@@ -343,54 +378,39 @@ export default function PostedEntriesView({
                     <tr
                       key={row.key}
                       className={`transition-colors hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20 ${
-                        index % 2 === 1 ? "bg-slate-50/50 dark:bg-slate-900/30" : ""
+                        // Even rows (2nd, 4th, ...) light gray like the list tables, odd rows white; hover unchanged.
+                        index % 2 === 1 ? "bg-slate-50/70 dark:bg-slate-900/40" : "bg-white dark:bg-transparent"
                       }`}
                     >
-                      <td className="px-2.5 py-2 align-top">
-                        <span className="block whitespace-nowrap text-slate-800 dark:text-slate-200">
-                          {formatPostingDate(row.postingDate)}
-                        </span>
-                        {row.entryNo !== null && row.entryNo !== undefined && row.entryNo !== "" && (
-                          <span className="block truncate text-[10px] text-slate-400">#{row.entryNo}</span>
-                        )}
+                      <td className="whitespace-nowrap px-2 py-2 pl-4">{formatPostingDate(row.postingDate)}</td>
+                      <td className="truncate px-2 py-2 tabular-nums text-slate-700 dark:text-slate-300">
+                        {row.entryNo !== null && row.entryNo !== undefined && row.entryNo !== "" ? row.entryNo : "—"}
                       </td>
-
-                      <td className="px-2.5 py-2 align-top">
-                        <span className="block break-all font-semibold text-emerald-800 dark:text-emerald-300">
-                          {row.documentNo || documentNo || "—"}
-                        </span>
-                        {row.documentType && (
-                          <span className="mt-0.5 inline-flex max-w-full truncate rounded border border-slate-200 bg-slate-50 px-1 py-px font-sans text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                            {prettyType(row.documentType)}
-                          </span>
-                        )}
+                      <td className="truncate px-2 py-2 font-semibold text-emerald-800 dark:text-emerald-300" title={row.documentNo || documentNo || ""}>
+                        {row.documentNo || documentNo || "—"}
                       </td>
-
-                      <td className="px-2.5 py-2 align-top">
-                        <span className="block font-semibold text-slate-900 dark:text-slate-100">{row.glNo || "—"}</span>
-                        <span className="line-clamp-2 break-words font-sans leading-snug text-slate-600 dark:text-slate-300" title={row.name ?? ""}>
-                          {row.name || "—"}
-                        </span>
+                      <td className="truncate px-2 py-2 font-semibold">{row.glNo || "—"}</td>
+                      <td className="truncate px-2 py-2 text-slate-700 dark:text-slate-300" title={row.name ?? ""}>
+                        {row.name || "—"}
                       </td>
-
-                      <td className="truncate px-2.5 py-2 align-top text-slate-700 dark:text-slate-300">{row.sourceNo || "—"}</td>
+                      <td className="truncate px-2 py-2 text-slate-700 dark:text-slate-300">{row.sourceNo || "—"}</td>
 
                       {showFcy && (
-                        <td className="px-2.5 py-2 text-center align-top">
-                          <span className="rounded bg-slate-100 px-1 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                            {row.currencyCode || "LCY"}
+                        <td className="px-2 py-2 text-center">
+                          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            {row.currencyCode && row.currencyCode.toUpperCase() !== "LCY" ? row.currencyCode : baseCode}
                           </span>
                         </td>
                       )}
 
-                      <td className="px-2.5 py-2 text-right align-top tabular-nums text-teal-700 dark:text-teal-400">
+                      <td className="px-2 py-2 text-right tabular-nums">
                         {Number(row.debitLcy) > 0 ? money(Number(row.debitLcy)) : "—"}
                       </td>
-                      <td className="px-2.5 py-2 text-right align-top tabular-nums text-violet-700 dark:text-violet-400">
+                      <td className="px-2 py-2 text-right tabular-nums">
                         {Number(row.creditLcy) > 0 ? money(Number(row.creditLcy)) : "—"}
                       </td>
                       <td
-                        className={`px-2.5 py-2 text-right align-top font-semibold tabular-nums ${
+                        className={`px-2 py-2 text-right font-semibold tabular-nums ${
                           net >= 0 ? "text-slate-900 dark:text-slate-100" : "text-rose-600 dark:text-rose-400"
                         }`}
                       >
@@ -398,7 +418,7 @@ export default function PostedEntriesView({
                       </td>
 
                       {showFcy && (
-                        <td className="px-2.5 py-2 text-right align-top tabular-nums">
+                        <td className="px-2 py-2 text-right tabular-nums">
                           <span
                             className={`block font-semibold ${
                               netFcy >= 0 ? "text-slate-700 dark:text-slate-300" : "text-rose-600/80 dark:text-rose-400/80"
@@ -407,7 +427,7 @@ export default function PostedEntriesView({
                             {netFcy < 0 ? `(${money(Math.abs(netFcy))})` : money(netFcy)}
                           </span>
                           {(Number(row.debitFcy) > 0 || Number(row.creditFcy) > 0) && (
-                            <span className="block text-[10px] text-slate-400">
+                            <span className="block text-[11px] text-slate-400">
                               {Number(row.debitFcy) > 0
                                 ? `Dr ${money(Number(row.debitFcy))}`
                                 : `Cr ${money(Number(row.creditFcy))}`}
@@ -416,7 +436,7 @@ export default function PostedEntriesView({
                         </td>
                       )}
 
-                      <td className="truncate px-2.5 py-2 align-top font-sans text-slate-700 dark:text-slate-300" title={row.user ?? ""}>
+                      <td className="truncate px-2 py-2 pr-4 text-slate-700 dark:text-slate-300" title={row.user ?? ""}>
                         {row.user || "—"}
                       </td>
                     </tr>
@@ -427,17 +447,17 @@ export default function PostedEntriesView({
 
             {!loading && !error && filtered.length > 0 && (
               <tfoot className="sticky bottom-0">
-                <tr className="border-t-2 border-emerald-200 bg-emerald-50 font-mono text-[11px] font-bold dark:border-emerald-900 dark:bg-emerald-950/60">
-                  <td colSpan={showFcy ? 5 : 4} className="px-2.5 py-2 text-right font-sans text-slate-700 dark:text-slate-200">
+                <tr className="border-t-2 border-emerald-200 bg-emerald-50 text-[13px] font-bold text-slate-900 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-white">
+                  <td colSpan={leadCols} className="px-2 py-2.5 text-right">
                     {search ? "Totals (shown rows)" : "Totals"}
                   </td>
-                  <td className="px-2.5 py-2 text-right tabular-nums text-teal-800 dark:text-teal-300">
+                  <td className="px-2 py-2.5 text-right tabular-nums">
                     {money(filtered.reduce((s, r) => s + (Number(r.debitLcy) || 0), 0))}
                   </td>
-                  <td className="px-2.5 py-2 text-right tabular-nums text-violet-800 dark:text-violet-300">
+                  <td className="px-2 py-2.5 text-right tabular-nums">
                     {money(filtered.reduce((s, r) => s + (Number(r.creditLcy) || 0), 0))}
                   </td>
-                  <td className="px-2.5 py-2 text-right tabular-nums text-slate-900 dark:text-slate-100">
+                  <td className="px-2 py-2.5 text-right tabular-nums">
                     {money(filtered.reduce((s, r) => s + (Number(r.netLcy) || 0), 0))}
                   </td>
                   <td colSpan={showFcy ? 2 : 1} />

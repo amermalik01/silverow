@@ -217,8 +217,11 @@ function shortDate(iso: string): string {
 export default function CompanyDashboard({
   slug,
   period,
+  hideAmounts = false,
 }: {
   slug: string;
+  /** Show every amount as "*****" (the eye button on the home page). */
+  hideAmounts?: boolean;
   /** Chosen in the page header (DashboardHome), next to the view tabs. */
   period: PeriodKey;
 }) {
@@ -253,8 +256,8 @@ export default function CompanyDashboard({
 
   const data = main.data;
   const money = useMemo(
-    () => makeMoney(data?.currencyCode || "GBP"),
-    [data?.currencyCode],
+    () => makeMoney(data?.currencyCode || "GBP", hideAmounts),
+    [data?.currencyCode, hideAmounts],
   );
   const loading = !data && !main.error;
 

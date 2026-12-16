@@ -34,9 +34,13 @@ function toGeneralLines(body: { entry_date?: string; lines?: IncomingJournalLine
   }));
 }
 
-function checkGeneralJournal(body: { entry_date?: string; description?: string; lines?: IncomingJournalLine[] }) {
+function checkGeneralJournal(body: { entry_date?: string; description?: string; reference?: string; lines?: IncomingJournalLine[] }) {
   if (!body.entry_date || !/^\d{4}-\d{2}-\d{2}$/.test(body.entry_date)) return "Please choose the journal date.";
-  if (!body.description || !String(body.description).trim()) return "Please enter a description for the journal.";
+  // The form has no header description: use the first line's description, the reference, or a plain label.
+  if (!body.description || !String(body.description).trim()) {
+    const firstLine = (body.lines || []).map((l) => String((l as { description?: string }).description ?? "").trim()).find(Boolean);
+    body.description = firstLine || String(body.reference ?? "").trim() || "General Journal";
+  }
   const lines = body.lines || [];
   if (lines.length < 2) return "A journal needs at least two lines.";
   if (lines.some((l) => !l.account_id)) return "Choose an account on every line.";

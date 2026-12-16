@@ -2,7 +2,7 @@
 // General Journal entry screen (create / edit draft / view posted).
 // Its own component: customer and supplier journals keep using JournalForm.
 //
-// Layout: header · journal details (date, reference, description) · journal lines
+// Layout: header · journal details (date, reference) · journal lines
 // (account from the G/L lookup, description, currency, rate, debit, credit, amount in
 // base currency) with totals · notes, and a side column with
 // the debit/credit summary and attachments · footer with Cancel / Save Draft / Post.
@@ -356,7 +356,6 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
 
   const validate = (): string | null => {
     if (!journalDate) return "Please choose the journal date.";
-    if (!description.trim()) return "Please enter a description for the journal.";
     if (usedLines.length < 2) return "A journal needs at least two lines.";
     const bad = usedLines.map(lineProblem).find(Boolean);
     if (bad) return `${bad} on every line.`;
@@ -374,17 +373,20 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
     }
 
     setSaving(post ? "post" : "draft");
+    // No description field on the form: use the first line's description, else the journal's earlier one, the reference, or a plain label.
+    const journalDescription =
+      usedLines.map((l) => l.description.trim()).find(Boolean) || description.trim() || reference.trim() || "General Journal";
     try {
       const payload = {
         entry_date: ymdLocal(journalDate as Date),
         reference: reference.trim(),
-        description: description.trim(),
+        description: journalDescription,
         notes,
         is_posted: post,
         lines: usedLines.map((l) => ({
           transaction_type: "gl_no",
           account_id: l.account_id,
-          description: l.description.trim() || description.trim(),
+          description: l.description.trim() || journalDescription,
           debit: round2(toNum(l.debit)),
           credit: round2(toNum(l.credit)),
           currency_id: l.currency_id || undefined,
@@ -578,7 +580,7 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
             {/* Main column */}
             <div className="min-w-0 space-y-5">
               {/* Details */}
-              <section className={`${card} grid gap-4 p-5 md:grid-cols-3`}>
+              <section className={`${card} grid gap-4 p-5 md:grid-cols-2`}>
                 <div>
                   <label className={labelCls}>
                     Journal Date <span className="text-rose-500">*</span>
@@ -603,20 +605,6 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
                     placeholder={entryNo || "Journal number, given on save"}
                     maxLength={100}
                     className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="gj-description" className={labelCls}>
-                    Description <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    id="gj-description"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    disabled={readOnly}
-                    placeholder="e.g. Period Adjustment – Nov 2026"
-                    maxLength={250}
-                    className={`${inputCls} ${submitted && !description.trim() ? "border-rose-400" : ""}`}
                   />
                 </div>
               </section>
@@ -663,7 +651,7 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
                         const foreign = Boolean(l.currency_id);
                         const conv = lcy(l);
                         return (
-                          <tr key={l.key} className="align-top">
+                          <tr key={l.key} className="align-top even:bg-slate-50/70 dark:even:bg-slate-900/40">
                             <td className="w-[24%] px-2 pb-1 pt-2.5 pl-2">
                               <button
                                 type="button"
@@ -684,7 +672,7 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
                                 value={l.description}
                                 onChange={(e) => updateLine(l.key, { description: e.target.value })}
                                 disabled={readOnly}
-                                placeholder={description || "Line description"}
+                                placeholder="Line description"
                                 maxLength={250}
                                 className={inputCls}
                               />
@@ -995,7 +983,7 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
 
       <SaveTemplateModal
         open={saveTemplateOpen}
-        defaultName={description.trim()}
+        defaultName={description.trim() || reference.trim()}
         data={templateData()}
         onClose={() => setSaveTemplateOpen(false)}
       />
