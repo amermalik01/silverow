@@ -14,6 +14,9 @@ import FullLogo from "../shared/logo/FullLogo";
 
 import SidebarSvgIcon from "@/app/components/layout/sidebar/components/SidebarSvgIcon";
 
+/** Set at build time from version.json (next.config.ts). */
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "1.0.0";
+
 interface SidebarItemType {
   heading?: string;
   id?: number | string;
@@ -445,6 +448,28 @@ const CompanySidebar = ({
           ))}
         </div>
       </SimpleBar>
+
+      {/* =========================================
+        App version (raised on every build, see scripts/bump-version.mjs)
+    ========================================= */}
+      <div
+        className={`relative z-10 shrink-0 border-t border-white/10 py-2.5 ${
+          collapsed ? "px-1.5 text-center" : "px-4"
+        }`}
+        title={`Version ${APP_VERSION}`}
+      >
+        {collapsed ? (
+          <span className="block text-[10px] font-semibold tracking-wide text-white/60">v{APP_VERSION}</span>
+        ) : (
+          <div className="flex items-center gap-2 text-[11px] text-white/60">
+            <Icon icon="tabler:git-commit" width={16} height={16} className="shrink-0 text-white/50" />
+            <span>Version</span>
+            <span className="ml-auto rounded-md bg-white/10 px-2 py-0.5 font-semibold tabular-nums tracking-wide text-white/90 ring-1 ring-white/15">
+              {APP_VERSION}
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

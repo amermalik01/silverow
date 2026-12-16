@@ -1,15 +1,16 @@
 // app/components/energy/sites/SitesList.tsx
-
+// Energy Sites: dashboard by default, full listing with ?view=list (same pattern as Items).
 
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@iconify/react";
 
-import { Button } from "@/components/ui/button";
 import { DataTable } from "@/app/components/DataTable/DataTable";
 import Breadcrumbs from "../../layout/shared/breadcrumb/BreadcrumbComp";
+import { PeriodSelect, type PeriodKey } from "@/app/components/parties/dashboard/PartyDashboard";
 
 import type {
   ColumnConfig,
@@ -20,6 +21,7 @@ import type {
 
 import type { SitesListRow } from "@/types/sites";
 import { getSitesCellRenderers } from "./SitesCellRenderers";
+import SiteDashboard from "./dashboard/SiteDashboard";
 
 interface Props {
   slug: string;
@@ -114,6 +116,25 @@ const fetchSites = async (
 };
 
 export default function SitesList({ slug }: Props) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  /* ?view=list shows the full-page listing; otherwise the dashboard */
+  const view = searchParams.get("view") === "list" ? "list" : "dashboard";
+  const [period, setPeriod] = useState<PeriodKey>("this_year");
+
+  const changeView = useCallback(
+    (next: "list" | "dashboard") => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (next === "list") params.set("view", "list");
+      else params.delete("view");
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+
   const cellRenderers = useMemo(
     () => getSitesCellRenderers(slug),
     [slug],
@@ -129,48 +150,74 @@ export default function SitesList({ slug }: Props) {
     [cellRenderers],
   );
 
+  const isList = view === "list";
+
+  const outlineButton =
+    "flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-800 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Breadcrumbs
-        items={[
-          { label: "Energy" },
-          { label: "Sites" },
-        ]}
+        items={
+          isList
+            ? [{ label: "Energy" }, { label: "Sites", href: pathname }, { label: "List" }]
+            : [{ label: "Energy" }, { label: "Sites" }]
+        }
       />
 
-      <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 shadow-sm dark:border-slate-800 dark:bg-slate-800/80 sm:flex-row sm:items-center">
+      {/* Header */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2 className="text-xl font-semibold">
-            Energy Sites
-          </h2>
-
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Manage grid connections, meters, battery storage,
-            servicing and payments
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
+            {isList ? "Energy Sites List" : "Energy Sites Dashboard"}
+          </h1>
         </div>
 
-        <Button
-          asChild
-          size="sm"
-          className="gap-1.5 bg-emerald-700 font-semibold text-white shadow-sm hover:bg-emerald-800"
-        >
-          <Link href={`/${slug}/energy/sites/new`}>
-            <Icon icon="lucide:plus" />
-            Create
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isList ? (
+            <>
+              <button type="button" onClick={() => changeView("dashboard")} className={outlineButton} title="Back to the dashboard">
+                <Icon icon="tabler:layout-dashboard" className="h-4.5 w-4.5 text-emerald-700" />
+                Dashboard
+              </button>
+              <button type="button" onClick={() => changeView("dashboard")} className={outlineButton} title="Close the list">
+                <Icon icon="tabler:x" className="h-4.5 w-4.5" />
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              <PeriodSelect value={period} onChange={setPeriod} />
+              <button type="button" onClick={() => changeView("list")} className={outlineButton} title="Show all sites">
+                <Icon icon="tabler:list-details" className="h-4.5 w-4.5 text-emerald-700" />
+                Sites List
+              </button>
+            </>
+          )}
+
+          <Link
+            href={`/${slug}/energy/sites/new`}
+            className="flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900"
+          >
+            <Icon icon="tabler:plus" className="text-base" />
+            New Site
           </Link>
-        </Button>
+        </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <DataTable<SitesListRow>
-          moduleKey="energy_sites"
-          fetchApi={fetchSites}
-          columnsConfigApi={columnsConfigApi}
-          renderRowCell={renderRowCell}
-          rowKey="id"
-        />
-      </div>
+      {isList ? (
+        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
+          <DataTable<SitesListRow>
+            moduleKey="energy_sites"
+            fetchApi={fetchSites}
+            columnsConfigApi={columnsConfigApi}
+            renderRowCell={renderRowCell}
+            rowKey="id"
+          />
+        </div>
+      ) : (
+        <SiteDashboard slug={slug} period={period} onViewAll={() => changeView("list")} />
+      )}
     </div>
   );
 }

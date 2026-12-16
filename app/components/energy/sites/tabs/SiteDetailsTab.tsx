@@ -9,6 +9,13 @@ import NumericTextInput from "@/components/ui/NumericTextInput";
 
 import SiteMeterSection from "../components/SiteMeterSection";
 import SiteBessAllocation from "../components/SiteBessAllocation";
+import {
+  sectionIcon,
+  siteCardClass,
+  siteInputClass,
+  siteLabelClass,
+  SiteSectionTitle,
+} from "../siteStyles";
 
 interface Props {
   site: SitesFormData;
@@ -17,22 +24,13 @@ interface Props {
   isReadonly?: boolean;
 }
 
-const inputClass =
-  "w-full rounded border border-slate-200 bg-white p-2.5 " +
-  "text-xs text-slate-800 outline-none " +
-  "focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 " +
-  "disabled:cursor-not-allowed disabled:bg-slate-50 " +
-  "dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 " +
-  "dark:disabled:bg-slate-800/50";
+const inputClass = siteInputClass;
 
-const labelClass =
-  "text-xs font-medium text-slate-700 dark:text-slate-300";
+const labelClass = siteLabelClass;
 
 function SectionHeading({ children }: { children: React.ReactNode }) {
   return (
-    <h3 className="mb-3 border-b border-slate-200 pb-2 text-sm font-semibold text-slate-700 dark:border-slate-800 dark:text-slate-300">
-      {children}
-    </h3>
+    <SiteSectionTitle icon={sectionIcon(typeof children === "string" ? children : "")}>{children}</SiteSectionTitle>
   );
 }
 
@@ -56,7 +54,7 @@ function FormField({
       <div className="sm:col-span-2">
         {children}
         {error && (
-          <p className="mt-1 text-[10px] text-red-500">{error}</p>
+          <p className="mt-1 text-[11px] text-red-500">{error}</p>
         )}
       </div>
     </div>
@@ -77,12 +75,12 @@ export default function SiteDetailsTab({
   };
 
   return (
-    <div className="space-y-8 pt-2">
-      <section>
+    <div className="space-y-4">
+      <section className={siteCardClass}>
         <SectionHeading>Site Information</SectionHeading>
 
-        <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2">
-          <div className="space-y-2">
+        <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
+          <div className="space-y-3">
             <FormField
               label="Site No."
               required
@@ -125,7 +123,7 @@ export default function SiteDetailsTab({
             </FormField>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-3">
             <FormField label="Distribution Network Operator">
               <input
                 type="text"
@@ -156,11 +154,11 @@ export default function SiteDetailsTab({
         </div>
       </section>
 
-      <section>
+      <section className={siteCardClass}>
         <SectionHeading>Grid Connection</SectionHeading>
 
-        <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2">
-          <div className="space-y-2">
+        <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
+          <div className="space-y-3">
             <FormField
               label="Connection Size"
               error={errors.connection_size}
@@ -196,7 +194,7 @@ export default function SiteDetailsTab({
             </FormField>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-3">
             <FormField label="Connection Unit">
               <select
                 value={site.connection_size_unit}
@@ -226,11 +224,11 @@ export default function SiteDetailsTab({
         isReadonly={isReadonly}
       />
 
-      <section>
+      <section className={siteCardClass}>
         <SectionHeading>Battery Energy Storage System</SectionHeading>
 
-        <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2">
-          <div className="space-y-2">
+        <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
+          <div className="space-y-3">
             <FormField label="BESS Brand / Model">
               <input
                 type="text"
@@ -264,7 +262,7 @@ export default function SiteDetailsTab({
             </FormField>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-3">
             <FormField label="Trading Configuration">
               <input
                 type="text"

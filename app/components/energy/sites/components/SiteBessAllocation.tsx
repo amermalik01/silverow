@@ -7,6 +7,14 @@ import type { Dispatch, SetStateAction } from "react";
 import type { SitesFormData, SiteBessUnit } from "@/types/sites";
 import NumericTextInput from "@/components/ui/NumericTextInput";
 import { Icon } from "@iconify/react";
+import {
+  siteAddButtonClass,
+  siteCardClass,
+  siteCellInputClass,
+  SiteSectionTitle,
+  siteTableWrapClass,
+  siteTheadClass,
+} from "../siteStyles";
 
 interface Props {
   site: SitesFormData;
@@ -15,12 +23,7 @@ interface Props {
   isReadonly?: boolean;
 }
 
-const inputClass =
-  "w-full rounded border border-slate-200 bg-white p-2 " +
-  "text-xs text-slate-800 outline-none focus:border-emerald-500 " +
-  "disabled:cursor-not-allowed disabled:bg-slate-50 " +
-  "dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 " +
-  "dark:disabled:bg-slate-800/50";
+const inputClass = siteCellInputClass;
 
 const cellClass =
   "border-t border-slate-100 p-2 dark:border-slate-800/60";
@@ -68,17 +71,15 @@ export default function SiteBessAllocation({
   };
 
   return (
-    <section className="space-y-3">
+    <section className={`${siteCardClass} space-y-3`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-          BESS Allocation
-        </h3>
+        <SiteSectionTitle className="mb-0">BESS Allocation</SiteSectionTitle>
 
         {!isReadonly && (
           <button
             type="button"
             onClick={addUnit}
-            className="inline-flex items-center gap-1.5 rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            className={siteAddButtonClass}
           >
             <Icon icon="lucide:plus" />
             Allocate BESS
@@ -86,9 +87,9 @@ export default function SiteBessAllocation({
         )}
       </div>
 
-      <div className="overflow-x-auto rounded border border-slate-200 dark:border-slate-800">
-        <table className="w-full min-w-[1100px] table-fixed text-left text-xs">
-          <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+      <div className={siteTableWrapClass}>
+        <table className="w-full min-w-[1100px] table-fixed text-left text-[13px]">
+          <thead className={siteTheadClass}>
             <tr>
               <th className="w-16 p-3">#</th>
               <th className="w-[13%] p-3">Brand</th>
@@ -136,7 +137,7 @@ export default function SiteBessAllocation({
                       className={inputClass}
                     />
                     {errors[`bess_units.${index}.brand`] && (
-                      <p className="mt-1 text-[10px] text-red-500">
+                      <p className="mt-1 text-[11px] text-red-500">
                         {errors[`bess_units.${index}.brand`]}
                       </p>
                     )}
@@ -153,7 +154,7 @@ export default function SiteBessAllocation({
                       className={inputClass}
                     />
                     {errors[`bess_units.${index}.model`] && (
-                      <p className="mt-1 text-[10px] text-red-500">
+                      <p className="mt-1 text-[11px] text-red-500">
                         {errors[`bess_units.${index}.model`]}
                       </p>
                     )}
@@ -172,7 +173,7 @@ export default function SiteBessAllocation({
                       className={inputClass}
                     />
                     {errors[`bess_units.${index}.serial_no`] && (
-                      <p className="mt-1 text-[10px] text-red-500">
+                      <p className="mt-1 text-[11px] text-red-500">
                         {errors[`bess_units.${index}.serial_no`]}
                       </p>
                     )}

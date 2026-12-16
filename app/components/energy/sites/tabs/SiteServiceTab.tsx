@@ -7,6 +7,12 @@ import type { SitesFormData } from "@/types/sites";
 
 import NumericTextInput from "@/components/ui/NumericTextInput";
 import SiteServiceHistory from "../components/SiteServiceHistory";
+import {
+  siteCardClass,
+  siteInputClass,
+  siteLabelClass,
+  SiteSectionTitle,
+} from "../siteStyles";
 
 interface Props {
   site: SitesFormData;
@@ -15,15 +21,9 @@ interface Props {
   isReadonly?: boolean;
 }
 
-const inputClass =
-  "w-full rounded border border-slate-200 bg-white p-2.5 " +
-  "text-xs text-slate-800 outline-none " +
-  "focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 " +
-  "disabled:cursor-not-allowed disabled:bg-slate-50 " +
-  "dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 " +
-  "dark:disabled:bg-slate-800/50";
+const inputClass = siteInputClass;
 
-const labelClass = "text-xs font-medium text-slate-700 dark:text-slate-300";
+const labelClass = siteLabelClass;
 
 interface FormFieldProps {
   label: string;
@@ -51,7 +51,7 @@ function FormField({
       <div className="col-span-2">
         {children}
 
-        {error && <p className="mt-1 text-[10px] text-red-500">{error}</p>}
+        {error && <p className="mt-1 text-[11px] text-red-500">{error}</p>}
       </div>
     </div>
   );
@@ -82,16 +82,14 @@ export default function SiteServiceTab({
   ).length;
 
   return (
-    <div className="space-y-8 pt-2">
+    <div className="space-y-4">
       {/* Service Configuration */}
-      <section>
-        <h3 className="mb-3 border-b border-slate-200 pb-2 text-sm font-semibold text-slate-700 dark:border-slate-800 dark:text-slate-300">
-          Service Configuration
-        </h3>
+      <section className={siteCardClass}>
+        <SiteSectionTitle>Service Configuration</SiteSectionTitle>
 
-        <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
           {/* Left Column */}
-          <div className="space-y-2">
+          <div className="space-y-3">
             <FormField
               label="Service Interval (Months)"
               error={errors.service_interval_months}
@@ -121,7 +119,7 @@ export default function SiteServiceTab({
           </div>
 
           {/* Right Column */}
-          <div className="space-y-2">
+          <div className="space-y-3">
             <FormField label="Service Start Date">
               <input
                 type="date"
@@ -138,19 +136,17 @@ export default function SiteServiceTab({
       </section>
 
       {/* Service Summary */}
-      <section>
-        <h3 className="mb-3 border-b border-slate-200 pb-2 text-sm font-semibold text-slate-700 dark:border-slate-800 dark:text-slate-300">
-          Service Summary
-        </h3>
+      <section className={siteCardClass}>
+        <SiteSectionTitle>Service Summary</SiteSectionTitle>
 
-        <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2">
-          <div className="space-y-2">
+        <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
+          <div className="space-y-3">
             <FormField label="Total Services">
               <input
                 type="text"
                 readOnly
                 value={site.services.length}
-                className={`${inputClass} bg-slate-50 text-right font-semibold tabular-nums dark:bg-slate-800/50`}
+                className={`${inputClass} text-right font-semibold tabular-nums`}
               />
             </FormField>
 
@@ -159,18 +155,18 @@ export default function SiteServiceTab({
                 type="text"
                 readOnly
                 value={completedCount}
-                className={`${inputClass} bg-slate-50 text-right font-semibold tabular-nums dark:bg-slate-800/50`}
+                className={`${inputClass} text-right font-semibold tabular-nums`}
               />
             </FormField>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-3">
             <FormField label="Scheduled Services">
               <input
                 type="text"
                 readOnly
                 value={scheduledCount}
-                className={`${inputClass} bg-slate-50 text-right font-semibold tabular-nums dark:bg-slate-800/50`}
+                className={`${inputClass} text-right font-semibold tabular-nums`}
               />
             </FormField>
           </div>

@@ -12,6 +12,16 @@ import type {
 
 import NumericTextInput from "@/components/ui/NumericTextInput";
 import { Icon } from "@iconify/react";
+import {
+  siteAddButtonClass,
+  siteCardClass,
+  siteCellInputClass,
+  siteLabelClass,
+  siteReadonlyBoxClass,
+  SiteSectionTitle,
+  siteTableWrapClass,
+  siteTheadClass,
+} from "../siteStyles";
 
 interface Props {
   site: SitesFormData;
@@ -20,13 +30,7 @@ interface Props {
   isReadonly?: boolean;
 }
 
-const inputClass =
-  "w-full rounded border border-slate-200 bg-white p-2.5 " +
-  "text-xs text-slate-800 outline-none " +
-  "focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 " +
-  "disabled:cursor-not-allowed disabled:bg-slate-50 " +
-  "dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 " +
-  "dark:disabled:bg-slate-800/50";
+const inputClass = siteCellInputClass;
 
 const cellClass =
   "border-t border-slate-100 p-2 dark:border-slate-800/60";
@@ -102,14 +106,12 @@ export default function SitePaymentSchedule({
     }).format(amount);
 
   return (
-    <section className="space-y-4">
+    <section className={`${siteCardClass} space-y-4`}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-            Payment Schedule
-          </h3>
-          <p className="mt-1 text-[11px] text-slate-500">
+          <SiteSectionTitle className="mb-0">Payment Schedule</SiteSectionTitle>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Manage scheduled payments, receipts and outstanding balances.
           </p>
         </div>
@@ -118,7 +120,7 @@ export default function SitePaymentSchedule({
           <button
             type="button"
             onClick={addPayment}
-            className="inline-flex items-center gap-1.5 rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+            className={siteAddButtonClass}
           >
             <Icon icon="lucide:plus" />
             Add Payment
@@ -127,7 +129,7 @@ export default function SitePaymentSchedule({
       </div>
 
       {/* Compact Financial Summary */}
-      <div className="grid grid-cols-1 items-start gap-x-12 gap-y-3 lg:grid-cols-3">
+      <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-3">
         {[
           { label: "Total Scheduled", value: totalScheduled },
           { label: "Total Paid", value: totalPaid },
@@ -137,11 +139,11 @@ export default function SitePaymentSchedule({
             key={summary.label}
             className="grid grid-cols-3 items-center gap-2"
           >
-            <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            <label className={siteLabelClass}>
               {summary.label}
             </label>
             <div className="col-span-2">
-              <div className="w-full rounded border border-slate-200 bg-slate-50 p-2.5 text-right text-xs font-semibold tabular-nums text-slate-800 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-100">
+              <div className={siteReadonlyBoxClass}>
                 {formatMoney(summary.value)}
               </div>
             </div>
@@ -150,9 +152,9 @@ export default function SitePaymentSchedule({
       </div>
 
       {/* Payment Grid */}
-      <div className="overflow-x-auto rounded border border-slate-200 dark:border-slate-800">
-        <table className="w-full min-w-[1250px] table-fixed text-left text-xs">
-          <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+      <div className={siteTableWrapClass}>
+        <table className="w-full min-w-[1250px] table-fixed text-left text-[13px]">
+          <thead className={siteTheadClass}>
             <tr>
               <th className="w-12 p-3">#</th>
               <th className="w-[15%] p-3">Description</th>
@@ -224,7 +226,7 @@ export default function SitePaymentSchedule({
                         className={inputClass}
                       />
                       {errors[`payment_schedules.${index}.due_date`] && (
-                        <p className="mt-1 text-[10px] text-red-500">
+                        <p className="mt-1 text-[11px] text-red-500">
                           {errors[`payment_schedules.${index}.due_date`]}
                         </p>
                       )}
@@ -243,7 +245,7 @@ export default function SitePaymentSchedule({
                         className={inputClass}
                       />
                       {errors[`payment_schedules.${index}.amount`] && (
-                        <p className="mt-1 text-[10px] text-red-500">
+                        <p className="mt-1 text-[11px] text-red-500">
                           {errors[`payment_schedules.${index}.amount`]}
                         </p>
                       )}
@@ -263,14 +265,14 @@ export default function SitePaymentSchedule({
                         className={inputClass}
                       />
                       {errors[`payment_schedules.${index}.paid_amount`] && (
-                        <p className="mt-1 text-[10px] text-red-500">
+                        <p className="mt-1 text-[11px] text-red-500">
                           {errors[`payment_schedules.${index}.paid_amount`]}
                         </p>
                       )}
                     </td>
 
                     <td className={cellClass}>
-                      <div className="rounded border border-slate-200 bg-slate-50 p-2.5 text-right font-semibold tabular-nums text-slate-700 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-200">
+                      <div className="rounded-lg border border-slate-200 bg-slate-100/80 px-2 py-1.5 text-right font-semibold tabular-nums text-black dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-200">
                         {formatMoney(outstanding)}
                       </div>
                     </td>

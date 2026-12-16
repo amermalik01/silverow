@@ -6,6 +6,14 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { SitesFormData, SiteMeter, MeterType } from "@/types/sites";
 import { Icon } from "@iconify/react";
+import {
+  siteAddButtonClass,
+  siteCardClass,
+  siteCellInputClass,
+  SiteSectionTitle,
+  siteTableWrapClass,
+  siteTheadClass,
+} from "../siteStyles";
 
 interface Props {
   site: SitesFormData;
@@ -22,12 +30,7 @@ const meterTypes: { value: MeterType; label: string }[] = [
   { value: "OTHER", label: "Other" },
 ];
 
-const inputClass =
-  "w-full rounded border border-slate-200 bg-white p-2 " +
-  "text-xs text-slate-800 outline-none focus:border-emerald-500 " +
-  "disabled:cursor-not-allowed disabled:bg-slate-50 " +
-  "dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 " +
-  "dark:disabled:bg-slate-800/50";
+const inputClass = siteCellInputClass;
 
 const cellClass =
   "border-t border-slate-100 p-2 dark:border-slate-800/60";
@@ -88,18 +91,16 @@ export default function SiteMeterSection({
   };
 
   return (
-    <section className="space-y-3">
+    <section className={`${siteCardClass} space-y-3`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-          Meter Information
-        </h3>
+        <SiteSectionTitle className="mb-0">Meter Information</SiteSectionTitle>
 
         {!isReadonly && (
           <button
             type="button"
             onClick={addMeter}
             disabled={site.meters.length >= 2}
-            className="inline-flex items-center gap-1.5 rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            className={siteAddButtonClass}
           >
             <Icon icon="lucide:plus" />
             Add Meter
@@ -107,9 +108,9 @@ export default function SiteMeterSection({
         )}
       </div>
 
-      <div className="overflow-x-auto rounded border border-slate-200 dark:border-slate-800">
-        <table className="w-full min-w-[760px] table-fixed text-left text-xs">
-          <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+      <div className={siteTableWrapClass}>
+        <table className="w-full min-w-[760px] table-fixed text-left text-[13px]">
+          <thead className={siteTheadClass}>
             <tr>
               <th className="w-20 p-3">Meter</th>
               <th className="w-[24%] p-3">
@@ -162,7 +163,7 @@ export default function SiteMeterSection({
                       className={inputClass}
                     />
                     {errors[`meters.${index}.mpan_no`] && (
-                      <p className="mt-1 text-[10px] text-red-500">
+                      <p className="mt-1 text-[11px] text-red-500">
                         {errors[`meters.${index}.mpan_no`]}
                       </p>
                     )}

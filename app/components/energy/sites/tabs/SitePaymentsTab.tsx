@@ -8,6 +8,13 @@ import type { SitesFormData, PaymentFrequency } from "@/types/sites";
 
 import NumericTextInput from "@/components/ui/NumericTextInput";
 import SitePaymentSchedule from "../components/SitePaymentSchedule";
+import {
+  siteCardClass,
+  siteInputClass,
+  siteLabelClass,
+  SiteSectionTitle,
+  siteReadonlyBoxClass,
+} from "../siteStyles";
 
 interface Props {
   site: SitesFormData;
@@ -16,16 +23,9 @@ interface Props {
   isReadonly?: boolean;
 }
 
-const inputClass =
-  "w-full rounded border border-slate-200 bg-white p-2.5 " +
-  "text-xs text-slate-800 outline-none " +
-  "focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 " +
-  "disabled:cursor-not-allowed disabled:bg-slate-50 " +
-  "dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 " +
-  "dark:disabled:bg-slate-800/50";
+const inputClass = siteInputClass;
 
-const labelClass =
-  "text-xs font-medium text-slate-700 dark:text-slate-300";
+const labelClass = siteLabelClass;
 
 interface FormFieldProps {
   label: string;
@@ -54,7 +54,7 @@ function FormField({
         {children}
 
         {error && (
-          <p className="mt-1 text-[10px] text-red-500">
+          <p className="mt-1 text-[11px] text-red-500">
             {error}
           </p>
         )}
@@ -98,16 +98,14 @@ export default function SitePaymentsTab({
     }).format(value);
 
   return (
-    <div className="space-y-8 pt-2">
+    <div className="space-y-4">
       {/* Payment Configuration */}
-      <section>
-        <h3 className="mb-3 border-b border-slate-200 pb-2 text-sm font-semibold text-slate-700 dark:border-slate-800 dark:text-slate-300">
-          Payment Configuration
-        </h3>
+      <section className={siteCardClass}>
+        <SiteSectionTitle>Payment Configuration</SiteSectionTitle>
 
-        <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
           {/* Left Column */}
-          <div className="space-y-2">
+          <div className="space-y-3">
             <FormField label="Payment Frequency">
               <select
                 value={site.payment_frequency}
@@ -162,7 +160,7 @@ export default function SitePaymentsTab({
           </div>
 
           {/* Right Column */}
-          <div className="space-y-2">
+          <div className="space-y-3">
             <FormField label="Payment Currency">
               <select
                 value={site.payment_currency}
@@ -201,29 +199,27 @@ export default function SitePaymentsTab({
 
       {/* Contract Schedule Coverage */}
       {contractAmount > 0 && (
-        <section>
-          <h3 className="mb-3 border-b border-slate-200 pb-2 text-sm font-semibold text-slate-700 dark:border-slate-800 dark:text-slate-300">
-            Contract Schedule Coverage
-          </h3>
+        <section className={siteCardClass}>
+          <SiteSectionTitle>Contract Schedule Coverage</SiteSectionTitle>
 
-          <div className="grid grid-cols-1 items-start gap-12 lg:grid-cols-2">
-            <div className="space-y-2">
+          <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
+            <div className="space-y-3">
               <FormField label="Contract Value">
-                <div className="rounded border border-slate-200 bg-slate-50 p-2.5 text-right text-xs font-semibold tabular-nums dark:border-slate-800 dark:bg-slate-800/50">
+                <div className={siteReadonlyBoxClass}>
                   {formatMoney(contractAmount)}
                 </div>
               </FormField>
 
               <FormField label="Scheduled Amount">
-                <div className="rounded border border-slate-200 bg-slate-50 p-2.5 text-right text-xs font-semibold tabular-nums dark:border-slate-800 dark:bg-slate-800/50">
+                <div className={siteReadonlyBoxClass}>
                   {formatMoney(scheduledTotal)}
                 </div>
               </FormField>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-3">
               <FormField label="Coverage">
-                <div className="rounded border border-slate-200 bg-slate-50 p-2.5 text-right text-xs font-semibold tabular-nums dark:border-slate-800 dark:bg-slate-800/50">
+                <div className={siteReadonlyBoxClass}>
                   {coveragePercentage.toFixed(1)}%
                 </div>
               </FormField>
