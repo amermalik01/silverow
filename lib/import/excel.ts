@@ -2,6 +2,13 @@
 // Excel help for imports: make the template, read a filled-in file, and check every row
 // in plain words before anything is sent anywhere. A template can have several tabs
 // (e.g. General, Contacts, Locations, Notes); most have one.
+//
+// Each tab is laid out as:
+//   row 1 – what each column takes, e.g. "Required · Text · max 255 characters" or "Dropdown"
+//   row 2 – the column headers
+//   row 3 – an example record, filled in like real data. It is imported like any other row,
+//           so the person types over it (or clears it).
+// Files made before row 1 existed (headers in row 1) still read: the headers row is found by its names.
 
 import * as XLSX from "xlsx";
 
@@ -24,6 +31,8 @@ const ACCEPTED_EXT = /\.(xlsx|xls|csv)$/i;
 const HELP_SHEET = "How to fill it in";
 const LISTS_SHEET = "Lists";
 const FIX_COLUMN = "What to fix";
+/** Row the headers are on; row 1 above them says what each column takes. */
+const HEADER_ROW = 2;
 /** Dropdowns cover this many rows under the headers: as many as one import takes. */
 const DROPDOWN_ROWS = 5000;
 
@@ -45,12 +54,43 @@ function dropdownOf(column: ImportColumn, lists: ImportLists): readonly string[]
   return null;
 }
 
+/** Row 1 of a tab: what the column takes, e.g. "Required · Email · max 255 characters" or "Optional · Dropdown: Yes / No". */
+export function columnTypeText(column: ImportColumn, lists: ImportLists = {}): string {
+  const values = dropdownOf(column, lists);
+  const shortList = values && values.length <= 4 && values.join(" / ").length <= 40 ? `: ${values.join(" / ")}` : "";
+  const kind =
+    column.options || column.kind === "yesno" ? `Dropdown${shortList}`
+    : column.list ? "Dropdown"
+    : column.kind === "number" ? "Number"
+    : column.kind === "date" ? "Date (yyyy-mm-dd)"
+    : column.kind === "email" ? "Email"
+    : "Text";
+  const max = column.maxLength ?? MAX_CELL_LENGTH;
+  const length = !values && column.kind !== "number" && column.kind !== "date" && max < MAX_CELL_LENGTH ? `max ${max} characters` : "";
+  return [column.required ? "Required" : "Optional", kind, length].filter(Boolean).join(" · ");
+}
+
 /**
- * The template as an .xlsx file: a tab per sheet with its headers, a tab explaining each column,
- * and dropdowns on every column with set values (`lists` fills the ones taken from Setup).
- * `rows` can put rows under a tab's headers (tab name → cells in column order), e.g. for sample files.
+ * Row 3 of a tab: its example record. A dropdown's example is swapped for the company's own first
+ * value when theirs doesn't have it, so the example imports as it stands.
  */
-export function buildTemplateFile(template: ImportTemplate, lists: ImportLists = {}, rows: Record<string, string[][]> = {}): Uint8Array {
+function exampleRow(sheet: ImportSheet, lists: ImportLists): string[] {
+  return sheet.columns.map((c) => {
+    const example = c.example ?? "";
+    const values = dropdownOf(c, lists);
+    if (c.list && !values) return "";
+    if (!values || !example || values.some((v) => v.toLowerCase() === example.toLowerCase())) return example;
+    return values[0];
+  });
+}
+
+/**
+ * The template as an .xlsx file: a tab per sheet (types row, headers row, then rows), a tab explaining
+ * each column, and dropdowns on every column with set values (`lists` fills the ones taken from Setup).
+ * Without `rows` each tab gets its example record; `rows` puts these rows there instead
+ * (tab name → cells in column order, tabs not named stay empty), e.g. for sample files.
+ */
+export function buildTemplateFile(template: ImportTemplate, lists: ImportLists = {}, rows?: Record<string, string[][]>): Uint8Array {
   const book = XLSX.utils.book_new();
   const tabs = hasTabs(template);
 
@@ -70,15 +110,17 @@ export function buildTemplateFile(template: ImportTemplate, lists: ImportLists =
   const validations: { sheetIndex: number; items: { sqref: string; formula: string; label: string }[] }[] = [];
 
   template.sheets.forEach((sheet, sheetIndex) => {
-    const data = XLSX.utils.aoa_to_sheet([sheet.columns.map((c) => c.label), ...(rows[sheet.name] ?? [])]);
-    data["!cols"] = sheet.columns.map((c) => ({ wch: Math.max(14, c.label.length + 4, (c.example ?? "").length + 2) }));
+    const body = rows ? (rows[sheet.name] ?? []) : [exampleRow(sheet, lists)];
+    const types = sheet.columns.map((c) => columnTypeText(c, lists));
+    const data = XLSX.utils.aoa_to_sheet([types, sheet.columns.map((c) => c.label), ...body]);
+    data["!cols"] = sheet.columns.map((c, i) => ({ wch: Math.min(40, Math.max(14, c.label.length + 4, (c.example ?? "").length + 2, types[i].length + 1)) }));
     XLSX.utils.book_append_sheet(book, data, sheet.name);
 
     const items = sheet.columns.flatMap((c, i) => {
       const values = dropdownOf(c, lists);
       if (!values) return [];
       const letter = XLSX.utils.encode_col(i);
-      return [{ sqref: `${letter}2:${letter}${DROPDOWN_ROWS + 1}`, formula: refFor(values), label: c.label }];
+      return [{ sqref: `${letter}${HEADER_ROW + 1}:${letter}${DROPDOWN_ROWS + HEADER_ROW}`, formula: refFor(values), label: c.label }];
     });
     validations.push({ sheetIndex, items });
   });
@@ -94,8 +136,9 @@ export function buildTemplateFile(template: ImportTemplate, lists: ImportLists =
     [],
     ["Tips"],
     ...(template.tips ?? []).map((t) => [t]),
-    [tabs ? "Fill in one row per record on each tab, starting on row 2. Leave a tab empty if you have nothing for it." : "Fill in the first sheet only, one row per record, starting on row 2."],
-    ["Don't change or move the headers in row 1, or rename the tabs."],
+    ["Row 1 says what each column takes. Row 2 has the headers: don't change or move them, or rename the tabs."],
+    ["Row 3 is an example, filled in like a real record. It is imported too, so type your own data over it, or clear it."],
+    [tabs ? "Fill in one row per record on each tab, from row 3 down. Leave a tab empty if you have nothing for it." : "Fill in the first sheet only, one row per record, from row 3 down."],
     ["Columns with a small arrow have a dropdown: pick from it."],
     ["Dates: write them as year-month-day, e.g. 2026-03-14, or as 14/03/2026."],
   ];
@@ -134,11 +177,11 @@ export function downloadTemplate(template: ImportTemplate, lists: ImportLists = 
 const escapeXml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** Keeps row 1 in view while scrolling. */
+/** Keeps the types and headers rows in view while scrolling. */
 function freezeHeader(xml: string): string {
   return xml.replace(
     /<sheetView([^>]*?)\/>/,
-    '<sheetView$1><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView>',
+    `<sheetView$1><pane ySplit="${HEADER_ROW}" topLeftCell="A${HEADER_ROW + 1}" activePane="bottomLeft" state="frozen"/></sheetView>`,
   );
 }
 
@@ -259,6 +302,24 @@ export async function readImportFile(file: File, template: ImportTemplate): Prom
   return { ok: true, rows, missingColumns, ignoredColumns, ignoredSheets };
 }
 
+/**
+ * The headers row: of the first few rows, the one with the most of the tab's column names (row 2 in
+ * our templates, row 1 in older files). Falls back to the first row with anything in it; -1 when empty.
+ */
+function findHeaderRow(grid: unknown[][], sheet: ImportSheet): number {
+  const labels = new Set(sheet.columns.map((c) => normalise(c.label)));
+  let best = -1;
+  let bestCount = 0;
+  grid.slice(0, 5).forEach((r, i) => {
+    const count = r.filter((cell) => labels.has(normalise(String(cell)))).length;
+    if (count > bestCount) {
+      best = i;
+      bestCount = count;
+    }
+  });
+  return best >= 0 ? best : grid.findIndex((r) => r.some((cell) => String(cell).trim() !== ""));
+}
+
 /** One tab: its rows, required columns it lacks, and columns that won't be read. Null when the tab is empty. */
 function readSheet(
   fileSheet: XLSX.WorkSheet | undefined,
@@ -266,7 +327,7 @@ function readSheet(
 ): { rows: ImportRow[]; missing: string[]; ignoredColumns: IgnoredColumn[] } | null {
   if (!fileSheet) return null;
   const grid = XLSX.utils.sheet_to_json<unknown[]>(fileSheet, { header: 1, raw: false, dateNF: "yyyy-mm-dd", defval: "" });
-  const headerIndex = grid.findIndex((r) => r.some((cell) => String(cell).trim() !== ""));
+  const headerIndex = findHeaderRow(grid, sheet);
   if (headerIndex < 0) return null;
 
   const headers = grid[headerIndex].map((h) => String(h).trim());
@@ -345,7 +406,9 @@ export function downloadRowsToFix(template: ImportTemplate, rows: ImportRow[], p
     const sheetRows = rows.filter((r) => sheetOf(template, r.sheet) === sheet);
     if (hasTabs(template) && !sheetRows.length) return;
     const labels = sheet.columns.map((c) => c.label);
+    // Same layout as the template (types row, headers row), so rows keep their numbers.
     const data = XLSX.utils.aoa_to_sheet([
+      [...sheet.columns.map((c) => columnTypeText(c)), "Read only: what to change on this row"],
       [...labels, FIX_COLUMN],
       ...sheetRows.map((r) => [...labels.map((l) => r.values[l] ?? ""), byRow.get(rowKey(r)) ?? ""]),
     ]);

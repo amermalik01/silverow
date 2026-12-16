@@ -95,12 +95,26 @@ const SETUP_LIST_SQL: Record<ImportListKey, string> = {
                  JOIN company_currencies cc ON cc.currency_id = c.id AND cc.company_id = $1 AND cc.status = 1
                 WHERE c.status = 1`,
   vat_business_groups: `SELECT id, name AS key FROM vat_business_posting_groups WHERE company_id = $1 AND is_active = TRUE`,
-  // Same tables the customer import matches against (PartyLookups / customer Lookups).
-  employees: `SELECT id, COALESCE(NULLIF(TRIM(employee_code), ''), TRIM(CONCAT_WS(' ', first_name, last_name))) AS key
-                FROM employees WHERE company_id = $1`,
-  sales_payment_terms: `SELECT id, name AS key FROM payment_terms WHERE company_id = $1 AND module_type = 'sales'`,
-  sales_payment_methods: `SELECT id, name AS key FROM payment_method WHERE company_id = $1 AND module_type = 'sales'`,
+  employees: `SELECT id, TRIM(CONCAT_WS(' ', first_name, last_name)) AS key
+                FROM employees WHERE company_id = $1 AND COALESCE(LOWER(status), 'active') = 'active'`,
+  sales_payment_terms: `SELECT id, name AS key FROM payment_terms
+                          WHERE company_id = $1 AND module_type = 'sales' AND COALESCE(is_active, TRUE)`,
+  sales_payment_methods: `SELECT id, name AS key FROM payment_method
+                            WHERE company_id = $1 AND module_type = 'sales' AND COALESCE(is_active, TRUE)`,
   sales_posting_groups: `SELECT id, name AS key FROM sales_posting_groups WHERE company_id = $1`,
+  uoms: `SELECT id, name AS key FROM uoms WHERE company_id = $1 AND COALESCE(status::text, '1') = '1'`,
+  item_categories: `SELECT id, name AS key FROM item_categories WHERE company_id = $1 AND COALESCE(status::text, '1') = '1'`,
+  item_brands: `SELECT id, name AS key FROM item_brands WHERE company_id = $1 AND COALESCE(status::text, '1') = '1'`,
+  vat_product_groups: `SELECT id, name AS key FROM vat_product_posting_groups WHERE company_id = $1 AND is_active = TRUE`,
+  purchase_payment_terms: `SELECT id, name AS key FROM payment_terms
+                             WHERE company_id = $1 AND module_type = 'purchases' AND COALESCE(is_active, TRUE)`,
+  purchase_payment_methods: `SELECT id, name AS key FROM payment_method
+                               WHERE company_id = $1 AND module_type = 'purchases' AND COALESCE(is_active, TRUE)`,
+  purchase_posting_groups: `SELECT id, name AS key FROM purchase_posting_groups WHERE company_id = $1`,
+  bank_accounts: `SELECT id, TRIM(account_name) AS key FROM bank_accounts WHERE company_id = $1`,
+  // Shown as "2510 - Trade Payables"; the import also accepts just the code or the name.
+  gl_posting_accounts: `SELECT id, code || ' - ' || name AS key FROM chart_of_accounts
+                          WHERE company_id = $1 AND COALESCE(is_active, TRUE) AND gl_account_type = 'Posting'`,
 };
 
 /** Values for template dropdowns, sorted, without blanks or repeats. */
@@ -309,4 +323,44 @@ export async function runAllOrNothing(
   } finally {
     client.release();
   }
+}
+
+/* ------------------------------------------------- main contact and address on a General tab */
+
+/** General-tab columns for the main contact, and the Contacts-tab column each one stands for. */
+const MAIN_CONTACT_COLUMNS: [string, string][] = [
+  ["Contact Name", "Contact Name"],
+  ["Contact Job Title", "Job Title"],
+  ["Contact Email", "Email"],
+  ["Contact Phone", "Phone"],
+  ["Contact Mobile", "Mobile"],
+];
+/** General-tab columns for the main address; they have the same names as on the Locations tab. */
+const MAIN_ADDRESS_COLUMNS = ["Location Name", "Address Line 1", "Address Line 2", "City", "County", "Postcode", "Country"];
+/** Name the main address gets when Location Name is left empty. */
+export const DEFAULT_LOCATION_NAME = "Head Office";
+
+/**
+ * The main contact and main address typed on a General row, as a Contacts row and a Locations row
+ * (null when those columns are empty), so a simple file needs only the General tab.
+ * `addressFlags` says what else the main address is, e.g. { "Billing Address": "Yes" }.
+ */
+export function mainContactAndAddress(values: Values, addressFlags: Values = {}): { contact: Values | null; address: Values | null } {
+  const filled = (labels: string[]) => labels.some((l) => text(values[l]));
+
+  let contact: Values | null = null;
+  if (filled(MAIN_CONTACT_COLUMNS.map(([label]) => label))) {
+    if (!text(values["Contact Name"])) throw new RowError("Contact Name is empty. Fill it in, or clear the other Contact columns.");
+    contact = Object.fromEntries(MAIN_CONTACT_COLUMNS.map(([from, to]) => [to, values[from] ?? ""]));
+    contact["Primary Contact"] = "Yes";
+  }
+
+  let address: Values | null = null;
+  if (filled(MAIN_ADDRESS_COLUMNS)) {
+    address = Object.fromEntries(MAIN_ADDRESS_COLUMNS.map((label) => [label, values[label] ?? ""]));
+    address["Location Name"] = text(values["Location Name"]) ?? DEFAULT_LOCATION_NAME;
+    address["Main Address"] = "Yes";
+    Object.assign(address, addressFlags);
+  }
+  return { contact, address };
 }

@@ -1,13 +1,18 @@
 // lib/services/data-migration/supplier-import.service.ts
-// Data Migration → Supplier and Supplier Prospects (SRM). Both are vendors with the same details:
-// saves rows from the General, Contact, Location, Contact Location Mapping, Finance and Notes
-// templates into the records the supplier and SRM screens use (parties with is_supplier or
+// Data Migration → Supplier and Supplier Prospects (SRM). Both are vendors with the same details,
+// saved into the records the supplier and SRM screens use (parties with is_supplier or
 // is_srm_vendor, party_contacts, party_addresses, party_address_contacts, notes).
 //
+// Each comes in one file with tabs: suppliers have General, Contacts, Locations, Contact Locations,
+// Finance and Notes; supplier prospects have General, Contacts, Locations and Notes, like CRM prospects.
+// A supplier is known by its email (one per supplier in a company). A supplier prospect is known by its
+// Previous Code, its code in the system the company is moving from. New ones get their number
+// (SU0001…, SRM0001…) from their number series, and the other tabs find their vendor by that email or code.
+//
 // All-or-nothing (see shared.ts). Importing the same file again is safe:
-//   General          – matched on Supplier/Vendor Code, updates that vendor
-//   Contact          – matched on the code + Contact Name, updates that contact
-//   Location         – matched on the code + Location Name, updates that address
+//   General          – matched on Supplier Email / Previous Code, updates that vendor
+//   Contact          – matched on the email or code + Contact Name, updates that contact
+//   Location         – matched on the email or code + Location Name, updates that address
 //   Contact Location – a link that already exists is left as it is
 //   Finance          – updates the supplier's finance details
 //   Notes            – an identical note on the same day is not added twice
@@ -15,6 +20,8 @@
 
 import type { PoolClient } from "pg";
 
+import { CUSTOMER_STATUSES } from "@/lib/data-migration/catalog";
+import { normalise } from "@/lib/import/check";
 import { text } from "@/lib/import/values";
 import {
   checkNameFree,
@@ -23,13 +30,13 @@ import {
   saveContact,
   saveContactLocation,
   saveLocation,
+  saveMainContactAndAddress,
   saveNote,
   type PartyRole,
 } from "@/lib/services/data-migration/party-import";
 import {
   amount,
   email,
-  moveNumberSeriesPast,
   oneOf,
   required,
   RowError,
@@ -41,63 +48,70 @@ import {
 } from "@/lib/services/data-migration/shared";
 import type { ImportResult, ImportRow } from "@/types/import";
 
-export const SUPPLIER_IMPORT_TARGETS = [
-  "supplier_general",
-  "supplier_contact",
-  "supplier_location",
-  "supplier_contact_location",
-  "supplier_finance",
-  "supplier_notes",
-] as const;
+export const SUPPLIER_IMPORT_TARGETS = ["suppliers"] as const;
 export type SupplierImportTarget = (typeof SUPPLIER_IMPORT_TARGETS)[number];
 
-export const SRM_IMPORT_TARGETS = [
-  "srm_general",
-  "srm_contact",
-  "srm_location",
-  "srm_contact_location",
-  "srm_finance",
-  "srm_notes",
-] as const;
+export const SRM_IMPORT_TARGETS = ["srm"] as const;
 export type SrmImportTarget = (typeof SRM_IMPORT_TARGETS)[number];
 
 type Part = "general" | "contact" | "location" | "contact_location" | "finance" | "notes";
 
-const STATUSES = ["Active", "Inactive", "Suspended"] as const;
+const STATUSES = CUSTOMER_STATUSES;
+
+/** The file's tabs, in the order they are saved, and the part each one is. */
+const VENDOR_TABS: [string, Part][] = [
+  ["General", "general"],
+  ["Contacts", "contact"],
+  ["Locations", "location"],
+  ["Contact Locations", "contact_location"],
+  ["Finance", "finance"],
+  ["Notes", "notes"],
+];
+const partOf = (row: ImportRow): Part => VENDOR_TABS.find(([tab]) => normalise(tab) === normalise(row.sheet))?.[1] ?? "notes";
+const tabOrder = (row: ImportRow) => VENDOR_TABS.findIndex(([, part]) => part === partOf(row));
 
 interface VendorRole extends PartyRole {
   /** Column header with the vendor's name. */
   nameLabel: string;
-  /** Number series the vendor codes come from, and other prefixes its screen numbers with. */
-  series: { module: string; otherPrefixes: string[] };
+  /**
+   * Number series new vendors get their code from. `prefix`, when set, replaces the series' own prefix:
+   * the SRM screen numbers vendors SRM0001, SRM0002… even where the series prefix is SR.
+   */
+  series: { module: string; prefix?: string };
 }
+
+/** A vendor's main address on the General tab is also where their invoices come from. */
+const VENDOR_MAIN_ADDRESS = { "Billing Address": "Yes" };
 
 // Both notes screens keep the text in note and description, the title in subject.
 const vendorNote = (title: string, body: string) => ({ note: body, subject: title, description: body });
 
 const SUPPLIER: VendorRole = {
-  codeLabel: "Supplier Code",
+  codeLabel: "Supplier Email",
   nameLabel: "Supplier Name",
   codeColumn: "supplier_code",
+  linkByEmail: true,
+  tabbed: true,
   flag: "is_supplier",
   noun: "supplier",
   notesModule: "supplier",
   noteColumns: vendorNote,
   defaultNoteTitle: "Untitled note",
-  series: { module: "supplier", otherPrefixes: [] },
+  series: { module: "supplier" },
 };
 
 const SRM: VendorRole = {
-  codeLabel: "Vendor Code",
+  codeLabel: "Previous Code",
   nameLabel: "Vendor Name",
   codeColumn: "srm_code",
+  linkByPreviousCode: true,
+  tabbed: true,
   flag: "is_srm_vendor",
   noun: "supplier prospect",
   notesModule: "srm",
   noteColumns: vendorNote,
   defaultNoteTitle: "Untitled note",
-  // The SRM series prefix is SR, but its screen numbers vendors SRM0001, SRM0002…
-  series: { module: "srm_vendor", otherPrefixes: ["SRM"] },
+  series: { module: "srm_vendor", prefix: "SRM" },
 };
 
 class Lookups extends PartyLookups {
@@ -129,11 +143,11 @@ class Lookups extends PartyLookups {
     );
   }
 
-  /** A ledger account by its code (e.g. 2510) or exact name. */
+  /** A ledger account by its code (e.g. 2510), exact name, or both as the dropdown shows them ("2510 - Trade Payables"). */
   async ledgerAccount(value: string): Promise<string> {
     const { rows } = await this.client.query<{ id: string }>(
       `SELECT id FROM chart_of_accounts
-        WHERE company_id = $1 AND (code = $2 OR LOWER(name) = LOWER($2))
+        WHERE company_id = $1 AND (code = $2 OR LOWER(name) = LOWER($2) OR LOWER(code || ' - ' || name) = LOWER($2))
         ORDER BY (code = $2) DESC LIMIT 1`,
       [this.companyId, value.trim()],
     );
@@ -146,9 +160,37 @@ class Lookups extends PartyLookups {
 
 /* --------------------------------------------------------------------- General */
 
-async function saveGeneral(client: PoolClient, lookups: Lookups, user: ImportUser, values: Values): Promise<string> {
-  const { codeLabel, nameLabel, codeColumn, flag } = lookups.role;
-  const code = required(values, codeLabel);
+/** The next free number from the vendor's series, as its screen gives new vendors. */
+async function nextVendorCode(client: PoolClient, companyId: string, role: VendorRole): Promise<string> {
+  // Skips a number already taken, in case the series was set back after vendors were added.
+  for (let tries = 0; tries < 1000; tries++) {
+    const { rows } = await client.query<{ code: string | null }>(`SELECT get_next_sequence($1, $2) AS code`, [companyId, role.series.module]);
+    const next = rows[0]?.code;
+    if (!next) throw new RowError(`${role.noun[0].toUpperCase()}${role.noun.slice(1)} numbering isn't set up. Add a number series in Setup › Number Series.`);
+    const code = role.series.prefix ? next.replace(/^\D*/, role.series.prefix) : next;
+    const taken = await client.query(
+      `SELECT 1 FROM parties WHERE company_id = $1 AND UPPER(${role.codeColumn}) = UPPER($2) LIMIT 1`,
+      [companyId, code],
+    );
+    if (!taken.rowCount) return code;
+  }
+  throw new RowError(`Couldn't find a free ${role.noun} number. Check the number series in Setup.`);
+}
+
+/**
+ * `key` is how the file knows the vendor: a supplier's email (also saved as their email), or a supplier
+ * prospect's Previous Code (saved as previous_code; their email has its own column). Their code comes from the series.
+ */
+async function saveGeneral(client: PoolClient, lookups: Lookups, user: ImportUser, row: ImportRow, seen: Map<string, number>) {
+  const values = row.values;
+  const { codeLabel, nameLabel, codeColumn, flag, noun, linkByEmail } = lookups.role;
+  const key = required(values, codeLabel);
+  if (linkByEmail) email(values, codeLabel);
+  const earlier = seen.get(key.toUpperCase());
+  if (earlier !== undefined && earlier !== row.rowNumber) {
+    throw new RowError(`${codeLabel} ${key} is already on General row ${earlier}. Each ${noun} needs its own ${linkByEmail ? "email" : "code"}.`);
+  }
+  seen.set(key.toUpperCase(), row.rowNumber);
   const name = required(values, nameLabel);
   const status = oneOf(text(values["Status"]), STATUSES, "Status")?.toLowerCase() ?? null;
 
@@ -157,7 +199,7 @@ async function saveGeneral(client: PoolClient, lookups: Lookups, user: ImportUse
   const companyRegNo = text(values["Company Reg No"]);
 
   const fields = [
-    email(values, "Email"),
+    linkByEmail ? key : email(values, "Email"),
     text(values["Phone"]),
     text(values["Mobile"]),
     website(values, "Website"),
@@ -166,29 +208,30 @@ async function saveGeneral(client: PoolClient, lookups: Lookups, user: ImportUse
     text(values["Additional Information"]),
   ];
 
-  const existingId = await lookups.party(code);
+  const existingId = await lookups.party(key);
   await checkNameFree(client, lookups, user.companyId, name, existingId);
 
   if (!existingId) {
+    const code = await nextVendorCode(client, user.companyId, lookups.role);
     const { rows } = await client.query<{ id: string }>(
       `INSERT INTO parties (
          company_id, name, status,
          is_crm_lead, is_customer, is_supplier, is_srm_vendor, ${codeColumn},
          email, phone, mobile, website, supplier_vat_no, comp_reg_no, company_reg_no,
-         additional_information, currency_id, created_at, updated_at
+         additional_information, currency_id, previous_code, created_at, updated_at
        ) VALUES (
          $1, $2, $3,
          FALSE, FALSE, $4, $5, $6,
          $7, $8, $9, $10, $11, $12, $12,
-         $13, $14, NOW(), NOW()
+         $13, $14, $15, NOW(), NOW()
        ) RETURNING id`,
       [
         user.companyId, name, status ?? "active", flag === "is_supplier", flag === "is_srm_vendor", code,
-        ...fields, currencyId ?? (await lookups.ownCurrency()),
+        ...fields, currencyId ?? (await lookups.ownCurrency()), linkByEmail ? null : key,
       ],
     );
-    lookups.remember(code, rows[0].id);
-    return code;
+    lookups.remember(key, rows[0].id);
+    return;
   }
 
   await client.query(
@@ -208,7 +251,6 @@ async function saveGeneral(client: PoolClient, lookups: Lookups, user: ImportUse
      WHERE id = $1 AND company_id = $2`,
     [existingId, user.companyId, name, status, ...fields, currencyId],
   );
-  return code;
 }
 
 /* --------------------------------------------------------------------- Finance */
@@ -261,42 +303,38 @@ async function saveFinance(client: PoolClient, lookups: Lookups, values: Values)
 
 /* --------------------------------------------------------------------- run */
 
-/** Saves the whole file: every row, or none (see shared.ts). */
-function importVendorRows(
-  role: VendorRole,
-  target: string,
-  part: Part,
-  rows: ImportRow[],
-  user: ImportUser,
-  events: ImportRunEvents,
-): Promise<ImportResult> {
-  return runAllOrNothing(target, rows, events, (client) => {
+/** Saves the whole file, every tab: every row, or none (see shared.ts). */
+function importVendorFile(role: VendorRole, target: string, rows: ImportRow[], user: ImportUser, events: ImportRunEvents): Promise<ImportResult> {
+  // General first, then the tabs that point at it; rows keep their order within a tab.
+  const ordered = [...rows].sort((a, b) => tabOrder(a) - tabOrder(b));
+
+  return runAllOrNothing(target, ordered, events, (client) => {
     const lookups = new Lookups(client, user.companyId, role);
-    const savedCodes: string[] = [];
+    /** Vendor email → General row it is on. */
+    const seen = new Map<string, number>();
     return {
-      save: async ({ values }) => {
-        switch (part) {
+      save: async (row) => {
+        switch (partOf(row)) {
           case "general":
-            savedCodes.push(await saveGeneral(client, lookups, user, values));
-            break;
+            await saveGeneral(client, lookups, user, row, seen);
+            return saveMainContactAndAddress(client, lookups, row.values, VENDOR_MAIN_ADDRESS);
           case "contact":
-            return saveContact(client, lookups, values);
+            return saveContact(client, lookups, row.values);
           case "location":
-            return saveLocation(client, lookups, values);
+            return saveLocation(client, lookups, row.values);
           case "contact_location":
-            return saveContactLocation(client, lookups, values);
+            return saveContactLocation(client, lookups, row.values);
           case "finance":
-            return saveFinance(client, lookups, values);
+            return saveFinance(client, lookups, row.values);
           case "notes":
-            return saveNote(client, lookups, user, values);
+            return saveNote(client, lookups, user, row.values);
         }
       },
-      // A failed General row may have been remembered as saved; forget it so later rows look it up again.
+      // A failed General row may have been remembered as saved; forget it so later rows explain why.
       rowFailed: (row) => {
-        const code = part === "general" ? text(row.values[role.codeLabel]) : null;
-        if (code) lookups.forget(code);
+        const key = partOf(row) === "general" ? text(row.values[role.codeLabel]) : null;
+        if (key) lookups.markFailed(key);
       },
-      finish: () => moveNumberSeriesPast(client, user.companyId, role.series.module, savedCodes, role.series.otherPrefixes),
     };
   });
 }
@@ -307,14 +345,9 @@ export function importSupplierRows(
   user: ImportUser,
   events: ImportRunEvents,
 ): Promise<ImportResult> {
-  return importVendorRows(SUPPLIER, target, target.slice("supplier_".length) as Part, rows, user, events);
+  return importVendorFile(SUPPLIER, target, rows, user, events);
 }
 
-export function importSrmRows(
-  target: SrmImportTarget,
-  rows: ImportRow[],
-  user: ImportUser,
-  events: ImportRunEvents,
-): Promise<ImportResult> {
-  return importVendorRows(SRM, target, target.slice("srm_".length) as Part, rows, user, events);
+export function importSrmRows(target: SrmImportTarget, rows: ImportRow[], user: ImportUser, events: ImportRunEvents): Promise<ImportResult> {
+  return importVendorFile(SRM, target, rows, user, events);
 }

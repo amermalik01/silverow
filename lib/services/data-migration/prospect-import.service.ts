@@ -22,6 +22,7 @@ import {
   amount,
   date,
   email,
+  mainContactAndAddress,
   oneOf,
   optionalYesNo,
   required,
@@ -340,7 +341,16 @@ export function importProspectRows(
     return {
       save: async (row) => {
         const tab = tabOf(row);
-        if (tab === "General") return saveGeneral(client, lookups, general, user, row);
+        if (tab === "General") {
+          await saveGeneral(client, lookups, general, user, row);
+          // The main contact and address typed on the General row, saved as the other tabs would.
+          const { contact, address } = mainContactAndAddress(row.values, { "Billing Address": "Yes", "Delivery Address": "Yes" });
+          if (!contact && !address) return;
+          const prospect = await findProspect(lookups, general, row.values);
+          if (contact) await saveContact(client, prospect, user, contact);
+          if (address) await saveLocation(client, prospect, user, address);
+          return;
+        }
         const prospect = await findProspect(lookups, general, row.values);
         if (tab === "Contacts") return saveContact(client, prospect, user, row.values);
         if (tab === "Locations") return saveLocation(client, prospect, user, row.values);

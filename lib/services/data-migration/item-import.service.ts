@@ -1,23 +1,27 @@
 // lib/services/data-migration/item-import.service.ts
-// Data Migration → Items: saves rows from the Item, Units of Measure, Sales Price and Warehouse
-// templates into the records the item screens use (items, item_uoms, price_lists +
-// price_list_items, item_warehouses).
+// Data Migration → Items: one file with the item form's three tabs – General, Purchase and Sales –
+// saved into the same `items` row the item form saves.
+//
+// Item Code works like the form's Auto box: type your own code, or leave it empty and the item gets
+// the next number from the product number series (IT0018…). Each code is used once per company.
+// The Purchase and Sales tabs find their item by its Item Name, so they work for auto-numbered items
+// too; that is why each item needs its own name.
 //
 // All-or-nothing (see shared.ts). Importing the same file again is safe:
-//   Item       – matched on Item Code, updates that item
-//   Units      – matched on Item Code + Unit, updates that unit
-//   Sales      – price list matched on Customer + Price List Name + dates; item price on item + unit
-//   Warehouse  – matched on Item Code + Warehouse + Location, updates that row
+//   General  – matched on Item Code when it is filled in, otherwise on Item Name; updates that item
+//   Purchase – updates the item's purchase unit and price
+//   Sales    – updates the item's sales unit and prices
 // Empty cells never wipe a value that is already saved.
+// Supplier and customer price offers aren't imported here.
 
 import type { PoolClient } from "pg";
 
+import { ITEM_TYPES } from "@/lib/data-migration/catalog";
+import { normalise } from "@/lib/import/check";
 import { text } from "@/lib/import/values";
 import {
   amount,
-  date,
   oneOf,
-  optionalYesNo,
   required,
   RowError,
   runAllOrNothing,
@@ -28,31 +32,44 @@ import {
 } from "@/lib/services/data-migration/shared";
 import type { ImportResult, ImportRow } from "@/types/import";
 
-export const ITEM_IMPORT_TARGETS = ["items", "item_uoms", "item_sales_prices", "item_warehouses"] as const;
+export const ITEM_IMPORT_TARGETS = ["items"] as const;
 export type ItemImportTarget = (typeof ITEM_IMPORT_TARGETS)[number];
 
-const STATUSES = ["Active", "Inactive"] as const;
-const COSTING_METHODS = { FIFO: "FIFO", LIFO: "LIFO", "Weighted Average": "WEIGHTED_AVERAGE", Standard: "STANDARD" } as const;
-type CostingLabel = keyof typeof COSTING_METHODS;
-const FIXED_PRICE = "Fixed Price";
+/** Tabs in the order they are saved: items first, then what points at them. */
+const TABS = ["General", "Purchase", "Sales"] as const;
+type Tab = (typeof TABS)[number];
 
-interface Item {
+const tabOf = (row: ImportRow): Tab | undefined => TABS.find((t) => normalise(t) === normalise(row.sheet));
+
+interface ItemRef {
   id: string;
+  code: string | null;
   baseUomId: string;
-  purchaseUomId: string | null;
-  salesUomId: string | null;
   standardSalesPrice: number | null;
 }
 
-interface Customer {
+interface ItemRow {
   id: string;
-  currencyId: string | null;
+  item_code: string | null;
+  base_uom_id: string;
+  standard_sales_price: string | null;
 }
+
+const toRef = (r: ItemRow): ItemRef => ({
+  id: r.id,
+  code: r.item_code,
+  baseUomId: r.base_uom_id,
+  standardSalesPrice: r.standard_sales_price === null ? null : Number(r.standard_sales_price),
+});
+
+const key = (value: string) => value.trim().toUpperCase();
 
 /** Lookups loaded once per import. */
 class Lookups extends SetupLookups {
-  private items = new Map<string, Item | null>();
-  private baseCurrency?: string | null;
+  private byName = new Map<string, ItemRef | null>();
+  /** Item Names whose General row couldn't be saved in this run. */
+  private failed = new Set<string>();
+  private postingGroup?: string | null;
 
   /** A setup list matched by its code or its name. */
   private byCodeOrName(list: string, table: string, label: string, value: string, where: string): Promise<string> {
@@ -67,465 +84,313 @@ class Lookups extends SetupLookups {
     );
   }
 
-  unit(value: string, label = "Unit"): Promise<string> {
-    return this.byCodeOrName("uoms", "uoms", label, value, "Use a unit code like PC, or add it in Setup › Inventory › Units of Measure.");
+  unit(value: string, label: string): Promise<string> {
+    return this.byCodeOrName("uoms", "uoms", label, value, "Pick one from the list, or add it in Setup › Inventory › Units of Measure.");
   }
 
   category(value: string): Promise<string> {
-    return this.byCodeOrName("categories", "item_categories", "Category", value, "Use its code or name, or leave it empty.");
+    return this.byCodeOrName("categories", "item_categories", "Category", value, "Pick one from the list, or leave it empty.");
   }
 
   brand(value: string): Promise<string> {
-    return this.byCodeOrName("brands", "item_brands", "Brand", value, "Use its code or name, or leave it empty.");
+    return this.byCodeOrName("brands", "item_brands", "Brand", value, "Pick one from the list, or leave it empty.");
   }
 
-  warehouse(value: string): Promise<string> {
-    return this.byCodeOrName("warehouses", "warehouses", "Warehouse", value, "Use its code, e.g. WRH0001.");
-  }
-
-  vatProductGroup(name: string): Promise<string> {
+  vatRate(name: string): Promise<string> {
     return this.find(
       "vat_product",
       `SELECT id, name AS key FROM vat_product_posting_groups WHERE company_id = $1 AND is_active = TRUE`,
       [this.companyId],
       name,
-      `VAT Product Group "${name}" isn't set up. Check the name, or leave it empty.`,
+      `VAT Rate "${name}" isn't set up. Pick one from the list, or leave it empty.`,
     );
   }
 
-  inventoryPostingGroup(name: string): Promise<string> {
-    return this.find(
-      "inventory_posting",
-      `SELECT id, name AS key FROM inventory_posting_groups WHERE company_id = $1`,
-      [this.companyId],
-      name,
-      `Inventory Posting Group "${name}" isn't set up. Check the name, or leave it empty.`,
-    );
-  }
-
-  /** "Fixed Price", or one of the sales offer methods in setup. */
-  async offerMethod(value: string): Promise<string> {
-    if (value.trim().toLowerCase() === FIXED_PRICE.toLowerCase()) return FIXED_PRICE;
-    await this.find(
-      "offer_method",
-      `SELECT id, name AS key FROM price_offer_method WHERE company_id = $1 AND module_type = 'sales' AND is_active`,
-      [this.companyId],
-      value,
-      `Offer Method "${value}" isn't set up. Use Fixed Price or one of your sales offer methods, or leave it empty.`,
-    );
-    return value.trim();
-  }
-
-  /** A storage location inside a warehouse, by its code or title. */
-  async location(warehouseId: string, value: string, warehouseLabel: string): Promise<string> {
-    const { rows } = await this.client.query<{ id: string }>(
-      `SELECT id FROM warehouse_locations
-        WHERE warehouse_id = $1 AND (LOWER(TRIM(code)) = LOWER($2) OR LOWER(TRIM(title)) = LOWER($2))
-        LIMIT 1`,
-      [warehouseId, value.trim()],
-    );
-    if (!rows.length) throw new RowError(`Warehouse ${warehouseLabel} has no location called "${value}". Leave it empty, or use one of its locations.`);
-    return rows[0].id;
-  }
-
-  async ownCurrency(): Promise<string | null> {
-    if (this.baseCurrency === undefined) {
-      const { rows } = await this.client.query<{ currency_id: string | null }>(
-        `SELECT COALESCE(
-           (SELECT cc.currency_id FROM company_currencies cc
-             WHERE cc.company_id = co.id AND cc.is_base AND cc.status = 1 LIMIT 1),
-           co.currency_id,
-           (SELECT c.id FROM currencies c WHERE UPPER(c.code) = UPPER(co.base_currency) LIMIT 1)
-         ) AS currency_id
-         FROM companies co WHERE co.id = $1`,
+  /** The posting group a new item gets, as on the item form: the company's first one. */
+  async defaultPostingGroup(): Promise<string | null> {
+    if (this.postingGroup === undefined) {
+      const { rows } = await this.client.query<{ id: string }>(
+        `SELECT id FROM inventory_posting_groups WHERE company_id = $1 ORDER BY id ASC LIMIT 1`,
         [this.companyId],
       );
-      this.baseCurrency = rows[0]?.currency_id ?? null;
+      this.postingGroup = rows[0]?.id ?? null;
     }
-    return this.baseCurrency;
-  }
-
-  async customer(code: string): Promise<Customer> {
-    const { rows } = await this.client.query<{ id: string; currency_id: string | null }>(
-      `SELECT id, currency_id FROM parties
-        WHERE company_id = $1 AND is_customer AND UPPER(customer_code) = UPPER($2) LIMIT 1`,
-      [this.companyId, code.trim()],
-    );
-    if (!rows.length) throw new RowError(`There is no customer with code ${code}. Check the code, or import the customer first.`);
-    return { id: rows[0].id, currencyId: rows[0].currency_id };
+    return this.postingGroup;
   }
 
   /** The item with this code (deleted items don't count), or null. */
-  async item(code: string): Promise<Item | null> {
-    const key = code.trim().toUpperCase();
-    if (!this.items.has(key)) {
-      const { rows } = await this.client.query<{
-        id: string;
-        base_uom_id: string;
-        purchase_uom_id: string | null;
-        sales_uom_id: string | null;
-        standard_sales_price: string | null;
-      }>(
-        `SELECT id, base_uom_id, purchase_uom_id, sales_uom_id, standard_sales_price FROM items
-          WHERE company_id = $1 AND deleted_at IS NULL AND UPPER(item_code) = $2
-          ORDER BY created_at LIMIT 1`,
-        [this.companyId, key],
+  async itemByCode(code: string): Promise<ItemRef | null> {
+    const { rows } = await this.client.query<ItemRow>(
+      `SELECT id, item_code, base_uom_id, standard_sales_price FROM items
+        WHERE company_id = $1 AND deleted_at IS NULL AND UPPER(TRIM(item_code)) = $2
+        LIMIT 1`,
+      [this.companyId, key(code)],
+    );
+    return rows[0] ? toRef(rows[0]) : null;
+  }
+
+  /** The item with this name, or null. Names saved before they had to differ may match more than one. */
+  async itemByName(name: string): Promise<ItemRef | null> {
+    const k = key(name);
+    if (!this.byName.has(k)) {
+      const { rows } = await this.client.query<ItemRow & { total: number }>(
+        `SELECT id, item_code, base_uom_id, standard_sales_price, COUNT(*) OVER ()::int AS total FROM items
+          WHERE company_id = $1 AND deleted_at IS NULL AND UPPER(TRIM(name)) = $2
+          ORDER BY item_code LIMIT 5`,
+        [this.companyId, k],
       );
-      const r = rows[0];
-      this.items.set(
-        key,
-        r
-          ? {
-              id: r.id,
-              baseUomId: r.base_uom_id,
-              purchaseUomId: r.purchase_uom_id,
-              salesUomId: r.sales_uom_id,
-              standardSalesPrice: r.standard_sales_price === null ? null : Number(r.standard_sales_price),
-            }
-          : null,
-      );
+      if (rows.length > 1) {
+        const codes = rows.map((r) => r.item_code ?? "no code").join(", ") + (rows[0].total > rows.length ? ", …" : "");
+        throw new RowError(
+          `${rows[0].total} items are already called "${name}" (${codes}). Put the Item Code of the one you mean on the General tab, ` +
+            `or give them different names on screen first.`,
+        );
+      }
+      this.byName.set(k, rows[0] ? toRef(rows[0]) : null);
     }
-    return this.items.get(key) ?? null;
+    return this.byName.get(k) ?? null;
   }
 
-  /** Forget what is cached for an item, so the next row reads it fresh. */
-  forget(code: string) {
-    this.items.delete(code.trim().toUpperCase());
+  /** Another item (not exceptId) already called this, or null. */
+  async nameTaken(name: string, exceptId: string | null): Promise<{ code: string | null } | null> {
+    const { rows } = await this.client.query<{ item_code: string | null }>(
+      `SELECT item_code FROM items
+        WHERE company_id = $1 AND deleted_at IS NULL AND UPPER(TRIM(name)) = $2 AND ($3::uuid IS NULL OR id <> $3::uuid)
+        LIMIT 1`,
+      [this.companyId, key(name), exceptId],
+    );
+    return rows[0] ? { code: rows[0].item_code } : null;
+  }
+
+  remember(name: string, item: ItemRef) {
+    this.byName.set(key(name), item);
+  }
+
+  forget(name: string) {
+    this.byName.delete(key(name));
+  }
+
+  markFailed(name: string) {
+    this.forget(name);
+    this.failed.add(key(name));
+  }
+
+  hasFailed(name: string): boolean {
+    return this.failed.has(key(name));
   }
 }
 
-async function findItem(lookups: Lookups, values: Values): Promise<Item & { code: string }> {
-  const code = required(values, "Item Code");
-  const item = await lookups.item(code);
-  if (!item) throw new RowError(`There is no item with code ${code}. Import it in Item first.`);
-  return { ...item, code };
+/** What the run knows about the General tab so far. */
+interface GeneralTab {
+  /** Item Name → General row it is on. */
+  names: Map<string, number>;
+  /** Item Code → General row it is on. */
+  codes: Map<string, number>;
 }
 
-/* --------------------------------------------------------------------- Item */
+/* --------------------------------------------------------------------- helpers */
 
-async function saveItem(client: PoolClient, lookups: Lookups, user: ImportUser, values: Values) {
-  const code = required(values, "Item Code");
+/** The item a Purchase or Sales row is for, by its Item Name. */
+async function findItem(lookups: Lookups, values: Values): Promise<ItemRef & { name: string }> {
   const name = required(values, "Item Name");
-  const statusLabel = oneOf(text(values["Status"]), STATUSES, "Status");
-  const status = statusLabel === null ? null : statusLabel === "Active" ? 1 : 0;
-  const costingLabel = oneOf(text(values["Costing Method"]), Object.keys(COSTING_METHODS) as CostingLabel[], "Costing Method");
-  const costing = costingLabel ? COSTING_METHODS[costingLabel] : null;
+  const item = await lookups.itemByName(name);
+  if (item) return { ...item, name };
+  if (lookups.hasFailed(name)) throw new RowError(`Its item ("${name}") couldn't be saved on the General tab. Fix that row first.`);
+  throw new RowError(`There is no item called "${name}". Add it on the General tab, with the same name.`);
+}
 
-  const baseUnitValue = required(values, "Base Unit");
-  const baseUom = await lookups.unit(baseUnitValue, "Base Unit");
+/** The next free item number from the product series, as the item form's Auto box does. */
+async function nextItemCode(client: PoolClient, companyId: string): Promise<string> {
+  // Skips a number already taken, e.g. one somebody typed in by hand.
+  for (let tries = 0; tries < 1000; tries++) {
+    const { rows } = await client.query<{ code: string | null }>(`SELECT get_next_sequence($1, $2) AS code`, [companyId, "product"]);
+    const code = rows[0]?.code;
+    if (!code) throw new RowError("Item numbering isn't set up. Add a product number series in Setup › Number Series, or fill in Item Code.");
+    const taken = await client.query(
+      `SELECT 1 FROM items WHERE company_id = $1 AND deleted_at IS NULL AND UPPER(TRIM(item_code)) = $2 LIMIT 1`,
+      [companyId, key(code)],
+    );
+    if (!taken.rowCount) return code;
+  }
+  throw new RowError("Couldn't find a free item number. Check the product number series in Setup, or fill in Item Code.");
+}
+
+/** Says which General row already has this value. */
+function claim(seen: Map<string, number>, value: string, row: ImportRow, what: string) {
+  const earlier = seen.get(key(value));
+  if (earlier !== undefined && earlier !== row.rowNumber) {
+    throw new RowError(`${what} ${value} is already on General row ${earlier}. Each item needs its own.`);
+  }
+  seen.set(key(value), row.rowNumber);
+}
+
+/* --------------------------------------------------------------------- General */
+
+async function saveGeneral(client: PoolClient, lookups: Lookups, general: GeneralTab, user: ImportUser, row: ImportRow) {
+  const values = row.values;
+  const name = required(values, "Item Name");
+  const code = text(values["Item Code"]);
+  claim(general.names, name, row, "Item Name");
+  if (code) claim(general.codes, code, row, "Item Code");
+
+  const typeLabel = oneOf(text(values["Item Type"]), ITEM_TYPES, "Item Type");
+  const itemType = typeLabel === null ? null : typeLabel === "Service" ? 2 : 1;
+
+  const baseUnitValue = required(values, "Base UOM");
+  const baseUom = await lookups.unit(baseUnitValue, "Base UOM");
   const categoryValue = text(values["Category"]);
   const brandValue = text(values["Brand"]);
-  const vatValue = text(values["VAT Product Group"]);
-  const postingValue = text(values["Inventory Posting Group"]);
+  const vatValue = text(values["VAT Rate"]);
   const category = categoryValue ? await lookups.category(categoryValue) : null;
   const brand = brandValue ? await lookups.brand(brandValue) : null;
-  const vat = vatValue ? await lookups.vatProductGroup(vatValue) : null;
-  const posting = postingValue ? await lookups.inventoryPostingGroup(postingValue) : null;
+  const vat = vatValue ? await lookups.vatRate(vatValue) : null;
 
-  const minimumQty = amount(values, "Minimum Qty");
-  const maximumQty = amount(values, "Maximum Qty");
-  if (minimumQty !== null && maximumQty !== null && maximumQty < minimumQty) {
-    throw new RowError("Maximum Qty can't be below Minimum Qty");
-  }
-  const minimumPrice = amount(values, "Minimum Sales Price");
-  const salesPrice = amount(values, "Standard Sales Price");
-  if (minimumPrice !== null && salesPrice !== null && minimumPrice > salesPrice) {
-    throw new RowError("Minimum Sales Price can't be above Standard Sales Price");
-  }
-
-  // $5.. in the same order for insert and update
+  // $4.. in the same order for insert and update
   const fields = [
-    text(values["Description"]),
-    text(values["Barcode"]),
-    status,
     category,
     brand,
+    itemType,
     vat,
-    posting,
-    costing,
-    salesPrice,
-    minimumPrice,
-    amount(values, "Standard Purchase Price"),
-    amount(values, "Reorder Qty"),
-    minimumQty,
-    maximumQty,
-    text(values["HS Code"]),
-    amount(values, "Weight"),
+    amount(values, "Reorder Point"),
     amount(values, "Net Weight"),
     amount(values, "Gross Weight"),
-    amount(values, "Length"),
-    amount(values, "Width"),
     amount(values, "Height"),
-    amount(values, "Volume"),
-    optionalYesNo(values, "Track Stock"),
-    optionalYesNo(values, "Allow Negative Stock"),
-    optionalYesNo(values, "Serial Numbers"),
-    optionalYesNo(values, "Batch Numbers"),
-    optionalYesNo(values, "Expiry Dates"),
+    amount(values, "Width"),
+    amount(values, "Length"),
   ];
 
-  const existing = await lookups.item(code);
-  if (existing && existing.baseUomId !== baseUom) {
-    throw new RowError(
-      `${code} already exists with a different Base Unit. The base unit can't be changed by import, because stock and prices are counted in it.`,
-    );
+  // With a code, the code says which item it is; without one, the name does.
+  const existing = code ? await lookups.itemByCode(code) : await lookups.itemByName(name);
+  if (code) {
+    const other = await lookups.nameTaken(name, existing?.id ?? null);
+    if (other) {
+      throw new RowError(
+        existing
+          ? `Another item is already called "${name}"${other.code ? ` (code ${other.code})` : ""}. Item names must be different.`
+          : `Item "${name}" already exists with code ${other.code ?? "(none)"}. Use that code, leave Item Code empty, or give this item a different name.`,
+      );
+    }
   }
 
   if (!existing) {
-    await client.query(
+    const itemCode = code ?? (await nextItemCode(client, user.companyId));
+    const { rows } = await client.query<ItemRow>(
       `INSERT INTO items (
-         company_id, item_code, name, base_uom_id, purchase_uom_id, sales_uom_id,
-         description, barcode, status, category_id, brand_id, vat_product_group_id, inventory_posting_group_id,
-         costing_method, standard_sales_price, minimum_sales_price, standard_purchase_price,
-         reorder_qty, minimum_qty, maximum_qty, hs_code,
-         weight, net_weight, gross_weight, length, width, height, volume,
-         stock_tracking, allow_negative_stock, is_serialized, is_batch_tracked, has_expiry,
-         created_by, updated_by
+         company_id, item_code, name,
+         category_id, brand_id, item_type, vat_product_group_id,
+         reorder_qty, net_weight, gross_weight, height, width, length,
+         base_uom_id, status, stock_tracking, costing_method, inventory_posting_group_id,
+         created_by, updated_by, created_at, updated_at
        ) VALUES (
-         $1, $2, $3, $4, $4, $4,
-         $5, $6, COALESCE($7, 1), $8, $9, $10, $11,
-         COALESCE($12, 'FIFO'), $13, $14, $15,
-         $16, $17, $18, $19,
-         $20, $21, $22, $23, $24, $25, $26,
-         COALESCE($27, TRUE), COALESCE($28, FALSE), COALESCE($29, FALSE), COALESCE($30, FALSE), COALESCE($31, FALSE),
-         $32, $32
-       )`,
-      [user.companyId, code, name, baseUom, ...fields, user.userId],
+         $1, $2, $3,
+         $4, $5, COALESCE($6::int, 1), $7,
+         COALESCE($8::numeric, 0), COALESCE($9::numeric, 0), COALESCE($10::numeric, 0),
+         COALESCE($11::numeric, 0), COALESCE($12::numeric, 0), COALESCE($13::numeric, 0),
+         $14, 1, TRUE,
+         COALESCE((SELECT costing_method FROM companies WHERE id = $1), 'FIFO'), $15,
+         $16, $16, NOW(), NOW()
+       ) RETURNING id, item_code, base_uom_id, standard_sales_price`,
+      [user.companyId, itemCode, name, ...fields, baseUom, await lookups.defaultPostingGroup(), user.userId],
     );
-  } else {
-    await client.query(
-      `UPDATE items SET
-         name = $3, base_uom_id = $4,
-         description = COALESCE($5, description), barcode = COALESCE($6, barcode), status = COALESCE($7, status),
-         category_id = COALESCE($8, category_id), brand_id = COALESCE($9, brand_id),
-         vat_product_group_id = COALESCE($10, vat_product_group_id),
-         inventory_posting_group_id = COALESCE($11, inventory_posting_group_id),
-         costing_method = COALESCE($12, costing_method),
-         standard_sales_price = COALESCE($13, standard_sales_price),
-         minimum_sales_price = COALESCE($14, minimum_sales_price),
-         standard_purchase_price = COALESCE($15, standard_purchase_price),
-         reorder_qty = COALESCE($16, reorder_qty), minimum_qty = COALESCE($17, minimum_qty),
-         maximum_qty = COALESCE($18, maximum_qty), hs_code = COALESCE($19, hs_code),
-         weight = COALESCE($20, weight), net_weight = COALESCE($21, net_weight), gross_weight = COALESCE($22, gross_weight),
-         length = COALESCE($23, length), width = COALESCE($24, width), height = COALESCE($25, height),
-         volume = COALESCE($26, volume),
-         stock_tracking = COALESCE($27, stock_tracking), allow_negative_stock = COALESCE($28, allow_negative_stock),
-         is_serialized = COALESCE($29, is_serialized), is_batch_tracked = COALESCE($30, is_batch_tracked),
-         has_expiry = COALESCE($31, has_expiry),
-         updated_by = $32, updated_at = NOW()
-       WHERE id = $1 AND company_id = $2`,
-      [existing.id, user.companyId, name, baseUom, ...fields, user.userId],
+    lookups.remember(name, toRef(rows[0]));
+    return;
+  }
+
+  if (existing.baseUomId !== baseUom) {
+    throw new RowError(
+      `${existing.code ?? name} already has a different Base UOM. It can't be changed by import, because stock and prices are counted in it.`,
     );
   }
-  lookups.forget(code);
+  const { rows } = await client.query<ItemRow>(
+    `UPDATE items SET
+       name = $3,
+       category_id = COALESCE($4, category_id), brand_id = COALESCE($5, brand_id),
+       item_type = COALESCE($6, item_type), vat_product_group_id = COALESCE($7, vat_product_group_id),
+       reorder_qty = COALESCE($8, reorder_qty),
+       net_weight = COALESCE($9, net_weight), gross_weight = COALESCE($10, gross_weight),
+       height = COALESCE($11, height), width = COALESCE($12, width), length = COALESCE($13, length),
+       updated_by = $14, updated_at = NOW()
+     WHERE id = $1 AND company_id = $2
+     RETURNING id, item_code, base_uom_id, standard_sales_price`,
+    [existing.id, user.companyId, name, ...fields, user.userId],
+  );
+  lookups.remember(name, toRef(rows[0]));
 }
 
-/* --------------------------------------------------------------------- Units of measure */
+/* --------------------------------------------------------------------- Purchase */
 
-async function saveUnit(client: PoolClient, lookups: Lookups, values: Values) {
+async function savePurchase(client: PoolClient, lookups: Lookups, user: ImportUser, values: Values) {
   const item = await findItem(lookups, values);
-  const unitValue = required(values, "Unit");
-  const uom = await lookups.unit(unitValue);
-  if (uom === item.baseUomId) {
-    throw new RowError(`${unitValue} is already ${item.code}'s base unit. List only its other units here, e.g. a box or a pallet.`);
-  }
-  const factor = amount(values, "Quantity in Base Unit");
-  if (factor === null) throw new RowError("Quantity in Base Unit is empty");
-  if (factor <= 0) throw new RowError("Quantity in Base Unit must be more than 0");
+  const unitValue = text(values["Purchase UOM"]);
+  const unit = unitValue ? await lookups.unit(unitValue, "Purchase UOM") : null;
 
   await client.query(
-    `INSERT INTO item_uoms (item_id, uom_id, is_base, conversion_factor, barcode, length, width, height, weight, volume)
-     VALUES ($1, $2, FALSE, $3, $4, $5, $6, $7, $8, $9)
-     ON CONFLICT (item_id, uom_id) DO UPDATE SET
-       conversion_factor = EXCLUDED.conversion_factor,
-       barcode = COALESCE(EXCLUDED.barcode, item_uoms.barcode),
-       length = COALESCE(EXCLUDED.length, item_uoms.length),
-       width = COALESCE(EXCLUDED.width, item_uoms.width),
-       height = COALESCE(EXCLUDED.height, item_uoms.height),
-       weight = COALESCE(EXCLUDED.weight, item_uoms.weight),
-       volume = COALESCE(EXCLUDED.volume, item_uoms.volume)`,
-    [
-      item.id, uom, factor, text(values["Barcode"]),
-      amount(values, "Length"), amount(values, "Width"), amount(values, "Height"), amount(values, "Weight"), amount(values, "Volume"),
-    ],
-  );
-
-  // Yes makes this the unit the item is bought/sold in; No moves it back to the base unit if it was this one.
-  const purchase = optionalYesNo(values, "Purchase Unit");
-  const sales = optionalYesNo(values, "Sales Unit");
-  const pick = (flag: boolean | null, current: string | null) =>
-    flag === true ? uom : flag === false && current === uom ? item.baseUomId : current;
-  const purchaseUom = pick(purchase, item.purchaseUomId);
-  const salesUom = pick(sales, item.salesUomId);
-  if (purchaseUom !== item.purchaseUomId || salesUom !== item.salesUomId) {
-    await client.query(`UPDATE items SET purchase_uom_id = $2, sales_uom_id = $3, updated_at = NOW() WHERE id = $1`, [
-      item.id,
-      purchaseUom,
-      salesUom,
-    ]);
-    lookups.forget(item.code);
-  }
-}
-
-/* --------------------------------------------------------------------- Sales prices */
-
-async function saveSalesPrice(client: PoolClient, lookups: Lookups, user: ImportUser, values: Values) {
-  const listName = required(values, "Price List Name");
-  const customer = await lookups.customer(required(values, "Customer Code"));
-  required(values, "Start Date");
-  required(values, "End Date");
-  const start = date(values, "Start Date");
-  const end = date(values, "End Date");
-  if (start && end && end < start) throw new RowError("End Date can't be before Start Date");
-
-  const currencyCode = text(values["Currency"]);
-  const currency = currencyCode ? await lookups.currency(currencyCode) : null;
-  const offerValue = text(values["Offer Method"]);
-  const offer = offerValue ? await lookups.offerMethod(offerValue) : null;
-
-  const item = await findItem(lookups, values);
-  const unitValue = text(values["Unit"]);
-  const uom = unitValue ? await lookups.unit(unitValue) : (item.salesUomId ?? item.baseUomId);
-  if (uom !== item.baseUomId) {
-    const known = await client.query(`SELECT 1 FROM item_uoms WHERE item_id = $1 AND uom_id = $2`, [item.id, uom]);
-    if (!known.rowCount) {
-      throw new RowError(`${item.code} isn't sold in ${unitValue ?? "that unit"}. Add the unit in Item Hierarchy of Unit of Measure first.`);
-    }
-  }
-
-  const offered = amount(values, "Offered Price");
-  if (offered === null) throw new RowError("Offered Price is empty");
-  const standard = amount(values, "Standard Price") ?? item.standardSalesPrice ?? 0;
-  const minQty = amount(values, "Minimum Order Qty") ?? 1;
-  const maxQty = amount(values, "Maximum Order Qty");
-  if (maxQty !== null && maxQty < minQty) throw new RowError("Maximum Order Qty can't be below Minimum Order Qty");
-
-  // One price list per customer + name + dates; its rows are the items on it.
-  const found = await client.query<{ id: string }>(
-    `SELECT id FROM price_lists
-      WHERE company_id = $1 AND list_type = 'SALES' AND party_id = $2 AND LOWER(TRIM(name)) = LOWER(TRIM($3))
-        AND start_date = $4::date AND end_date = $5::date
-      ORDER BY created_at LIMIT 1`,
-    [user.companyId, customer.id, listName, start, end],
-  );
-  let listId = found.rows[0]?.id;
-  if (listId) {
-    await client.query(
-      `UPDATE price_lists SET currency_id = COALESCE($2, currency_id), offer_method = COALESCE($3, offer_method),
-         updated_by = $4, updated_at = NOW()
-       WHERE id = $1`,
-      [listId, currency, offer, user.userId],
-    );
-  } else {
-    const listCurrency = currency ?? customer.currencyId ?? (await lookups.ownCurrency());
-    if (!listCurrency) throw new RowError("Currency is empty and your company has no currency set. Fill in Currency.");
-    const created = await client.query<{ id: string }>(
-      `INSERT INTO price_lists (company_id, name, list_type, party_id, offer_method, start_date, end_date, currency_id, status,
-                                created_by, updated_by, created_at, updated_at)
-       VALUES ($1, $2, 'SALES', $3, $4, $5, $6, $7, 1, $8, $8, NOW(), NOW())
-       RETURNING id`,
-      [user.companyId, listName.trim(), customer.id, offer ?? FIXED_PRICE, start, end, listCurrency, user.userId],
-    );
-    listId = created.rows[0].id;
-  }
-
-  await client.query(
-    `INSERT INTO price_list_items (price_list_id, item_id, uom_id, standard_price, offered_price, min_order_qty, max_order_qty,
-                                   has_volume_discount, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE, NOW(), NOW())
-     ON CONFLICT (price_list_id, item_id, uom_id) DO UPDATE SET
-       standard_price = EXCLUDED.standard_price,
-       offered_price = EXCLUDED.offered_price,
-       min_order_qty = EXCLUDED.min_order_qty,
-       max_order_qty = COALESCE(EXCLUDED.max_order_qty, price_list_items.max_order_qty),
-       updated_at = NOW()`,
-    [listId, item.id, uom, standard, offered, minQty, maxQty],
+    `UPDATE items SET
+       purchase_uom_id = COALESCE($2, purchase_uom_id),
+       standard_purchase_price = COALESCE($3, standard_purchase_price),
+       updated_by = $4, updated_at = NOW()
+     WHERE id = $1`,
+    [item.id, unit, amount(values, "Purchase Price"), user.userId],
   );
 }
 
-/* --------------------------------------------------------------------- Warehouses */
+/* --------------------------------------------------------------------- Sales */
 
-async function saveWarehouse(client: PoolClient, lookups: Lookups, user: ImportUser, values: Values) {
+async function saveSales(client: PoolClient, lookups: Lookups, user: ImportUser, values: Values) {
   const item = await findItem(lookups, values);
-  const warehouseValue = required(values, "Warehouse");
-  const warehouse = await lookups.warehouse(warehouseValue);
-  const locationValue = text(values["Location"]);
-  const location = locationValue ? await lookups.location(warehouse, locationValue, warehouseValue) : null;
-  const isDefault = optionalYesNo(values, "Default");
-  const currencyCode = text(values["Currency"]);
-  if (currencyCode) await lookups.currency(currencyCode);
-
-  const fields = [
-    text(values["Unit of Measure"]),
-    text(values["Cost Frequency"]),
-    currencyCode?.toUpperCase() ?? null,
-    amount(values, "Cost"),
-    date(values, "Start Date"),
-    text(values["Comments"]),
-  ];
-
-  if (isDefault) {
-    await client.query(
-      `UPDATE item_warehouses SET is_default = FALSE, updated_at = NOW()
-        WHERE item_id = $1 AND is_default
-          AND NOT (warehouse_id = $2 AND storage_location_id IS NOT DISTINCT FROM $3::uuid)`,
-      [item.id, warehouse, location],
-    );
+  const unitValue = text(values["Sales UOM"]);
+  const unit = unitValue ? await lookups.unit(unitValue, "Sales UOM") : null;
+  const standard = amount(values, "Standard Price");
+  const minimum = amount(values, "Min. Sales Price");
+  const compareWith = standard ?? item.standardSalesPrice;
+  if (minimum !== null && compareWith !== null && compareWith > 0 && minimum > compareWith) {
+    throw new RowError(`Min. Sales Price (${minimum}) can't be above the Standard Price (${compareWith}).`);
   }
 
-  const updated = await client.query(
-    `UPDATE item_warehouses SET
-       unit_of_measure = COALESCE($4, unit_of_measure), cost_frequency = COALESCE($5, cost_frequency),
-       currency = COALESCE($6, currency), cost = COALESCE($7, cost), start_date = COALESCE($8::date, start_date),
-       comments = COALESCE($9, comments), is_default = COALESCE($10, is_default), updated_at = NOW()
-     WHERE id = (SELECT id FROM item_warehouses
-                  WHERE item_id = $1 AND warehouse_id = $2 AND storage_location_id IS NOT DISTINCT FROM $3::uuid
-                  ORDER BY created_at LIMIT 1)`,
-    [item.id, warehouse, location, ...fields, isDefault],
-  );
-  if (updated.rowCount) return;
-
-  // A new row takes the warehouse's own storage terms for anything left empty (currency: yours if it has none).
   await client.query(
-    `INSERT INTO item_warehouses (company_id, item_id, warehouse_id, storage_location_id, unit_of_measure, cost_frequency,
-                                  currency, cost, start_date, comments, is_default, status)
-     SELECT $1, $2, w.id, $4,
-            COALESCE($5, w.unit_of_measure), COALESCE($6, w.cost_frequency),
-            COALESCE($7, (SELECT c.code FROM currencies c WHERE c.id = COALESCE(w.currency_id, $12::uuid))),
-            COALESCE($8, w.cost, 0), COALESCE($9::date, CURRENT_DATE), $10, COALESCE($11, FALSE), 1
-       FROM warehouses w WHERE w.id = $3`,
-    [user.companyId, item.id, warehouse, location, ...fields, isDefault, await lookups.ownCurrency()],
+    `UPDATE items SET
+       sales_uom_id = COALESCE($2, sales_uom_id),
+       standard_sales_price = COALESCE($3, standard_sales_price),
+       minimum_sales_price = COALESCE($4, minimum_sales_price),
+       updated_by = $5, updated_at = NOW()
+     WHERE id = $1`,
+    [item.id, unit, standard, minimum, user.userId],
   );
+  if (standard !== null) lookups.remember(item.name, { ...item, standardSalesPrice: standard });
 }
 
 /* --------------------------------------------------------------------- run */
 
-/** Saves the whole file: every row, or none (see shared.ts). */
+/** Saves the whole file, every tab: every row, or none (see shared.ts). */
 export function importItemRows(
   target: ItemImportTarget,
   rows: ImportRow[],
   user: ImportUser,
   events: ImportRunEvents,
 ): Promise<ImportResult> {
-  return runAllOrNothing(target, rows, events, (client) => {
+  // General first, then the tabs that point at it; rows keep their order within a tab.
+  const ordered = [...rows].sort((a, b) => TABS.indexOf(tabOf(a) ?? "Sales") - TABS.indexOf(tabOf(b) ?? "Sales"));
+
+  return runAllOrNothing(target, ordered, events, (client) => {
     const lookups = new Lookups(client, user.companyId);
+    const general: GeneralTab = { names: new Map(), codes: new Map() };
     return {
-      save: ({ values }) => {
-        switch (target) {
-          case "items":
-            return saveItem(client, lookups, user, values);
-          case "item_uoms":
-            return saveUnit(client, lookups, values);
-          case "item_sales_prices":
-            return saveSalesPrice(client, lookups, user, values);
-          case "item_warehouses":
-            return saveWarehouse(client, lookups, user, values);
+      save: async (row) => {
+        switch (tabOf(row)) {
+          case "General":
+            return saveGeneral(client, lookups, general, user, row);
+          case "Purchase":
+            return savePurchase(client, lookups, user, row.values);
+          default:
+            return saveSales(client, lookups, user, row.values);
         }
       },
-      // A failed row may have left a cached item that its rollback undid; read it fresh next time.
+      // A failed row may have left a cached item that its rollback undid; later rows explain why.
       rowFailed: (row) => {
-        const code = text(row.values["Item Code"]);
-        if (code) lookups.forget(code);
+        const name = text(row.values["Item Name"]);
+        if (!name) return;
+        if (tabOf(row) === "General") lookups.markFailed(name);
+        else lookups.forget(name);
       },
     };
   });

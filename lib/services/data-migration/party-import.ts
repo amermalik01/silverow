@@ -9,6 +9,7 @@ import { text } from "@/lib/import/values";
 import {
   date,
   email,
+  mainContactAndAddress,
   optionalYesNo,
   required,
   RowError,
@@ -19,10 +20,16 @@ import {
 
 /** Which kind of party an import is for. Only these fixed values are ever put into SQL. */
 export interface PartyRole {
-  /** Column header with the party's code, e.g. "Customer Code". */
+  /** Column header the rows use to find their party, e.g. "Supplier Code" or "Customer Email". */
   codeLabel: string;
-  /** parties column holding that code. */
+  /** parties column with the party's own code, e.g. CU0001. */
   codeColumn: "customer_code" | "supplier_code" | "srm_code";
+  /** Rows find their party by its email (one per party in a company) instead of by its code. */
+  linkByEmail?: boolean;
+  /** Rows find their party by its Previous Code: its code in the system the company is moving from. */
+  linkByPreviousCode?: boolean;
+  /** One file with General, Contacts, Locations… tabs: messages name the tab to fix. */
+  tabbed?: boolean;
   /** parties flag marking the role. */
   flag: "is_customer" | "is_supplier" | "is_srm_vendor";
   /** Word used in messages: "customer" or "supplier". */
@@ -43,6 +50,8 @@ export interface Employee {
 /** Lookups loaded once per import. */
 export class PartyLookups extends SetupLookups {
   private parties = new Map<string, string | null>();
+  /** Codes whose General row couldn't be saved in this run. */
+  private failed = new Set<string>();
   private employees?: Map<string, Employee>;
   private baseCurrency?: string | null;
 
@@ -111,19 +120,30 @@ export class PartyLookups extends SetupLookups {
       }
     }
     const found = this.employees.get(value.trim().toLowerCase());
-    if (!found) throw new RowError(`${label} "${value}" isn't one of your employees. Use their employee code, or leave it empty.`);
+    if (!found) throw new RowError(`${label} "${value}" isn't one of your employees. Use their name or employee code, or leave it empty.`);
     return found;
   }
 
-  /** The party with this code, or null. */
+  /** The party whose codeLabel value is this code, or null. */
   async party(code: string): Promise<string | null> {
     const key = code.toUpperCase();
     if (!this.parties.has(key)) {
-      const { rows } = await this.client.query<{ id: string }>(
-        `SELECT id FROM parties
-          WHERE company_id = $1 AND ${this.role.flag} AND UPPER(${this.role.codeColumn}) = $2 LIMIT 1`,
-        [this.companyId, key],
+      const { flag, codeColumn, linkByEmail, linkByPreviousCode, noun } = this.role;
+      const linkColumn = linkByEmail ? "email" : linkByPreviousCode ? "previous_code" : codeColumn;
+      const { rows } = await this.client.query<{ id: string; code: string | null; total: number }>(
+        `SELECT id, ${codeColumn} AS code, COUNT(*) OVER ()::int AS total FROM parties
+          WHERE company_id = $1 AND ${flag} AND UPPER(TRIM(${linkColumn})) = $2
+          ORDER BY ${codeColumn} LIMIT 5`,
+        [this.companyId, key.trim()],
       );
+      if (rows.length > 1) {
+        // Saved before emails had to be different: say which ones, so they can be told apart first.
+        const total = rows[0].total;
+        const codes = rows.map((r) => r.code ?? "no code").join(", ") + (total > rows.length ? ", …" : "");
+        throw new RowError(
+          `${total} ${noun}s already have the email ${code} (${codes}). Each ${noun} needs its own email, so change theirs on screen first.`,
+        );
+      }
       this.parties.set(key, rows[0]?.id ?? null);
     }
     return this.parties.get(key) ?? null;
@@ -136,14 +156,31 @@ export class PartyLookups extends SetupLookups {
   forget(code: string) {
     this.parties.delete(code.toUpperCase());
   }
+
+  /** Its General row failed: later rows for this code say so instead of "not found". */
+  markFailed(code: string) {
+    this.forget(code);
+    this.failed.add(code.toUpperCase());
+  }
+
+  hasFailed(code: string): boolean {
+    return this.failed.has(code.toUpperCase());
+  }
 }
+
+const capital = (word: string) => `${word[0].toUpperCase()}${word.slice(1)}`;
 
 /** The party a Contact/Location/Finance/Notes row belongs to. */
 export async function findParty(lookups: PartyLookups, values: Values): Promise<{ id: string; code: string }> {
-  const code = required(values, lookups.role.codeLabel);
+  const { codeLabel, noun, tabbed } = lookups.role;
+  const code = required(values, codeLabel);
   const id = await lookups.party(code);
-  if (!id) throw new RowError(`There is no ${lookups.role.noun} with code ${code}. Import it in General first.`);
-  return { id, code };
+  if (id) return { id, code };
+  if (!tabbed) throw new RowError(`There is no ${noun} with code ${code}. Import it in General first.`);
+  if (lookups.hasFailed(code)) {
+    throw new RowError(`Its ${noun} (${codeLabel} ${code}) couldn't be saved on the General tab. Fix that row first.`);
+  }
+  throw new RowError(`There is no ${noun} with ${codeLabel} ${code}. Add it on the General tab.`);
 }
 
 /** Names must be different within a role; says which party already has the name. */
@@ -164,9 +201,7 @@ export async function checkNameFree(
   );
   if (clash.rows.length) {
     const other = clash.rows[0].code;
-    throw new RowError(
-      `Another ${noun} is already called "${name}"${other ? ` (code ${other})` : ""}. ${noun[0].toUpperCase()}${noun.slice(1)} names must be different.`,
-    );
+    throw new RowError(`Another ${noun} is already called "${name}"${other ? ` (code ${other})` : ""}. ${capital(noun)} names must be different.`);
   }
 }
 
@@ -277,15 +312,24 @@ export async function saveContactLocation(client: PoolClient, lookups: PartyLook
     `SELECT id FROM party_contacts WHERE party_id = $1 AND LOWER(COALESCE(name, '')) = LOWER($2) ORDER BY created_at LIMIT 1`,
     [party.id, contactName],
   );
+  const { noun, tabbed } = lookups.role;
   if (!contact.rows.length) {
-    throw new RowError(`${party.code} has no contact called "${contactName}". Import it in Contact first.`);
+    throw new RowError(
+      tabbed
+        ? `${capital(noun)} ${party.code} has no contact called "${contactName}". Add it on the Contacts tab.`
+        : `${party.code} has no contact called "${contactName}". Import it in Contact first.`,
+    );
   }
   const address = await client.query<{ id: string }>(
     `SELECT id FROM party_addresses WHERE party_id = $1 AND LOWER(COALESCE(label, '')) = LOWER($2) ORDER BY created_at LIMIT 1`,
     [party.id, locationName],
   );
   if (!address.rows.length) {
-    throw new RowError(`${party.code} has no location called "${locationName}". Import it in Location first.`);
+    throw new RowError(
+      tabbed
+        ? `${capital(noun)} ${party.code} has no location called "${locationName}". Add it on the Locations tab.`
+        : `${party.code} has no location called "${locationName}". Import it in Location first.`,
+    );
   }
 
   await client.query(
@@ -294,6 +338,22 @@ export async function saveContactLocation(client: PoolClient, lookups: PartyLook
       WHERE NOT EXISTS (SELECT 1 FROM party_address_contacts WHERE address_id = $1 AND contact_id = $2)`,
     [address.rows[0].id, contact.rows[0].id],
   );
+}
+
+/* ---------------------------------------------- main contact and address on the General tab */
+
+/**
+ * The main contact and address typed on a General row, saved as a Contacts row and a Locations row
+ * would be (the contact as primary, the address as main) and linked to each other.
+ */
+export async function saveMainContactAndAddress(client: PoolClient, lookups: PartyLookups, values: Values, addressFlags: Values) {
+  const { contact, address } = mainContactAndAddress(values, addressFlags);
+  const key: Values = { [lookups.role.codeLabel]: values[lookups.role.codeLabel] ?? "" };
+  if (contact) await saveContact(client, lookups, { ...key, ...contact });
+  if (address) await saveLocation(client, lookups, { ...key, ...address });
+  if (contact && address) {
+    await saveContactLocation(client, lookups, { ...key, "Contact Name": contact["Contact Name"], "Location Name": address["Location Name"] });
+  }
 }
 
 /* --------------------------------------------------------------------- Notes */
