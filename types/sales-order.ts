@@ -190,6 +190,11 @@ export interface SalesOrderLine {
   line_amount?: number;
   line_total?: number;
 
+  /* Linked energy site (Energy > Sites) */
+  energy_site_id?: string | null;
+  energy_site_no?: string | null;
+  energy_client_site_no?: string | null;
+
   purchase_gl_id?: string;
   sales_gl_id?: string;
   inventory_gl_id?: string;

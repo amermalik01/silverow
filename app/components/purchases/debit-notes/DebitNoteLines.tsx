@@ -22,6 +22,10 @@ import StockDeAllocationModal, {
   StockDeAllocationRecord,
 } from "../../shared/modals/StockDeAllocationModal";
 
+import EnergySiteLookupModal, {
+  EnergySiteLookupRecord,
+} from "@/app/components/shared/modals/EnergySiteLookupModal";
+
 import NumericTextInput from "@/components/ui/NumericTextInput";
 
 type VatPostingOption = {
@@ -57,6 +61,9 @@ export default function DebitNoteLines({
   const [vatOptions, setVatOptions] = useState<VatPostingOption[]>([]);
 
   const [isDeAllocModalOpen, setIsDeAllocModalOpen] = useState(false);
+
+  // Energy site link: the line (by key) whose site is being picked
+  const [siteLineKey, setSiteLineKey] = useState<string | null>(null);
 
   const [activeDeAllocationLineKey, setActiveDeAllocationLineKey] = useState<
     string | null
@@ -249,6 +256,26 @@ export default function DebitNoteLines({
     setLines(updated);
   };
 
+  /** Links (or with null, unlinks) an energy site on the line with this key. */
+  const setLineSite = (
+    lineKey: string | null,
+    site: EnergySiteLookupRecord | null,
+  ) => {
+    if (!lineKey) return;
+    setLines((prev) =>
+      prev.map((line) =>
+        getLineKey(line) !== lineKey
+          ? line
+          : {
+              ...line,
+              energy_site_id: site?.id ?? null,
+              energy_site_no: site?.site_no ?? null,
+              energy_client_site_no: site?.client_site_no || null,
+            },
+      ),
+    );
+  };
+
   const handleSaveDeAllocations = (
     deAllocationsData: StockDeAllocationRecord[],
   ) => {
@@ -373,7 +400,7 @@ export default function DebitNoteLines({
                 Total Amount
               </th>
               <th className="p-2 text-right w-[80px] wrap-break-word">VAT</th>
-              <th className="p-2 text-center w-[80px]">Action</th>
+              <th className="p-2 text-center w-[112px]">Action</th>
             </tr>
           </thead>
 
@@ -664,6 +691,28 @@ export default function DebitNoteLines({
                         <div className="w-4 h-4" />
                       )}
 
+                      {/* Energy site link: green once a site is linked */}
+                      <button
+                        type="button"
+                        disabled={(isReadonly && !line.energy_site_id) || !getLineKey(line)}
+                        onClick={() => {
+                          if (isReadonly) return;
+                          setSiteLineKey(getLineKey(line));
+                        }}
+                        className={`flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white transition-all hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800 ${
+                          line.energy_site_id ? "text-emerald-500" : "text-slate-400"
+                        } ${isReadonly ? "cursor-default" : ""}`}
+                        title={
+                          line.energy_site_id
+                            ? `Energy Site: ${line.energy_site_no || "Linked"}${
+                                line.energy_client_site_no ? ` (Client Site No. ${line.energy_client_site_no})` : ""
+                              }${isReadonly ? "" : " · click to change"}`
+                            : "Link an energy site"
+                        }
+                      >
+                        <Icon icon="tabler:building-factory-2" className="h-4 w-4" />
+                      </button>
+
                       {!isStockReturned ? (
                         <button
                           type="button"
@@ -789,6 +838,18 @@ export default function DebitNoteLines({
         // onSelect={() => {}}
         onSelect={(account) => handleMultipleGLSelect([account])}
         onSelectMultiple={handleMultipleGLSelect}
+      />
+
+      <EnergySiteLookupModal
+        open={Boolean(siteLineKey)}
+        onClose={() => setSiteLineKey(null)}
+        selectedId={
+          siteLineKey
+            ? lines.find((l) => getLineKey(l) === siteLineKey)?.energy_site_id ?? null
+            : null
+        }
+        onSelect={(site: EnergySiteLookupRecord) => setLineSite(siteLineKey, site)}
+        onClear={() => setLineSite(siteLineKey, null)}
       />
 
       <WarehouseLookupModal

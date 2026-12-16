@@ -14,6 +14,27 @@ import { InventoryAllocationService } from "@/lib/services/inventory/inventory-a
 import { SalesOrderStatusService } from "./sales-order-status.service";
 import { SO_StockAllocationRecord } from "@/app/components/shared/modals/SO_StockAllocationModal";
 
+/* ------------------------------------------------------------ energy site link */
+
+let ensureSoLineSiteColumnReady = false;
+
+/**
+ * sales_order_lines.energy_site_id links a line to an energy site (Energy > Sites).
+ * Also added by scripts/sql/2026-12-16_sales_line_energy_site.sql; checked here (without locking the table)
+ * so the screen works before that script has been run.
+ */
+async function ensureSoLineSiteColumn(db: Pick<PoolClient, "query"> = pool): Promise<void> {
+  if (ensureSoLineSiteColumnReady) return;
+  const { rows } = await db.query(
+    `SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'sales_order_lines' AND column_name = 'energy_site_id'`,
+  );
+  if (!rows.length) {
+    await db.query(`ALTER TABLE sales_order_lines ADD COLUMN IF NOT EXISTS energy_site_id uuid`);
+  }
+  ensureSoLineSiteColumnReady = true;
+}
+
 export class SalesOrderService {
   static async list(companyId: string): Promise<SalesOrder[]> {
     const result = await pool.query(
@@ -270,6 +291,7 @@ export class SalesOrderService {
   }
 
   static async get(companyId: string, id: string) {
+    await ensureSoLineSiteColumn();
     const orderResult = await pool.query(
       `
       SELECT so.*,
@@ -307,7 +329,10 @@ export class SalesOrderService {
         wl.code AS location_code,
         wl.title AS location_name,
 
-        u.name AS uom_name
+        u.name AS uom_name,
+
+        es.site_no AS energy_site_no,
+        (to_jsonb(es)->>'client_site_no') AS energy_client_site_no
 
       FROM sales_order_lines sol
       LEFT JOIN items i ON sol.item_id = i.id AND i.company_id = $2
@@ -315,6 +340,7 @@ export class SalesOrderService {
       LEFT JOIN warehouses w ON sol.warehouse_id = w.id AND w.company_id = $2
       LEFT JOIN warehouse_locations wl ON sol.warehouse_id = wl.warehouse_id AND sol.warehouse_location_id = wl.id AND w.company_id = $2
       LEFT JOIN uoms u ON sol.uom_id = u.id AND u.company_id = $2
+      LEFT JOIN energy_sites es ON es.id = sol.energy_site_id AND es.company_id = $2
 
       WHERE sol.sales_order_id = $1 AND sol.is_deleted = false
       ORDER BY sol.line_no
@@ -470,6 +496,7 @@ export class SalesOrderService {
     const payload = SalesOrderPayloadSchema.parse(
       rawPayload,
     ) as SalesOrderPayload;
+    await ensureSoLineSiteColumn(client);
     // const client = await pool.connect();
 
     // try {
@@ -692,6 +719,7 @@ export class SalesOrderService {
     const payload = SalesOrderPayloadSchema.parse(
       rawPayload,
     ) as SalesOrderPayload;
+    await ensureSoLineSiteColumn(client);
 
     const order = payload.order;
 
@@ -871,7 +899,7 @@ export class SalesOrderService {
               warehouse_id = $5, uom_id = $6, quantity = $7,
               unit_price = $8, discount_type = $9, discount_value = $10, discount_amount = $11,
               vat_percent = $12, vat_amount = $13, net_amount = $14, gross_amount = $15,
-              line_no = $16, updated_at = NOW()
+              line_no = $16, energy_site_id = $18, updated_at = NOW()
             WHERE id = $17
             `,
           [
@@ -892,6 +920,7 @@ export class SalesOrderService {
             line.gross_amount,
             lineNo,
             line.id,
+            line.energy_site_id || null,
           ],
         );
       } else {
@@ -1035,6 +1064,8 @@ export class SalesOrderService {
       net_amount,
       gross_amount,
 
+      energy_site_id,
+
       is_deleted,
 
       created_at
@@ -1044,7 +1075,7 @@ export class SalesOrderService {
       $5,$6,$7,$8,
       $9,$10,$11,$12,
       $13,$14,$15,$16,
-      $17,$18,$19,
+      $17,$18,$19,$20,
       false,
       NOW()
     )
@@ -1069,6 +1100,7 @@ export class SalesOrderService {
         line.vat_amount || 0,
         line.net_amount || 0,
         line.gross_amount || 0,
+        line.energy_site_id || null,
       ],
     );
   }

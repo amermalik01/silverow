@@ -14,6 +14,27 @@ import { DebitNotePayloadSchema } from "@/lib/validations/debit-note.schema";
 import { StockDeAllocationRecord } from "@/app/components/shared/modals/StockDeAllocationModal";
 import { StockDeAllocationValidationService } from "./stock-deallocation-validation.service";
 
+/* ------------------------------------------------------------ energy site link */
+
+let dnLineSiteColumnReady = false;
+
+/**
+ * debit_note_lines.energy_site_id links a line to an energy site (Energy > Sites).
+ * Also added by scripts/sql/2026-12-16_debit_note_line_energy_site.sql; checked here
+ * (without locking the table) so the screen works before that script has been run.
+ */
+async function ensureDnLineSiteColumn(db: Pick<PoolClient, "query"> = pool): Promise<void> {
+  if (dnLineSiteColumnReady) return;
+  const { rows } = await db.query(
+    `SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'debit_note_lines' AND column_name = 'energy_site_id'`,
+  );
+  if (!rows.length) {
+    await db.query(`ALTER TABLE debit_note_lines ADD COLUMN IF NOT EXISTS energy_site_id uuid`);
+  }
+  dnLineSiteColumnReady = true;
+}
+
 export class DebitNoteService {
   static async list(companyId: string): Promise<DebitNote[]> {
     const result = await pool.query(
@@ -196,6 +217,7 @@ export class DebitNoteService {
   }
 
   static async get(companyId: string, id: string) {
+    await ensureDnLineSiteColumn();
     const orderResult = await pool.query(
       `
       SELECT dn.*,
@@ -240,7 +262,10 @@ export class DebitNoteService {
         wl.code AS location_code,
         wl.title AS location_name,
 
-        u.name AS uom_name
+        u.name AS uom_name,
+
+        es.site_no AS energy_site_no,
+        (to_jsonb(es)->>'client_site_no') AS energy_client_site_no
 
       FROM debit_note_lines dnl
 
@@ -253,6 +278,8 @@ export class DebitNoteService {
       LEFT JOIN warehouse_locations wl ON dnl.warehouse_id = wl.warehouse_id AND dnl.warehouse_location_id = wl.id AND w.company_id = $2
 
       LEFT JOIN uoms u ON dnl.uom_id = u.id AND u.company_id = $2
+
+      LEFT JOIN energy_sites es ON es.id = dnl.energy_site_id AND es.company_id = $2
 
       WHERE dnl.debit_note_id = $1 AND dnl.company_id = $2 AND dnl.is_deleted = false
       ORDER BY dnl.line_no
@@ -420,6 +447,7 @@ export class DebitNoteService {
     ) as DebitNotePayload;
 
     this.validatePayload(payload);
+    await ensureDnLineSiteColumn(client);
 
     // const client = await pool.connect();
 
@@ -651,6 +679,7 @@ export class DebitNoteService {
     ) as DebitNotePayload;
 
     this.validatePayload(payload);
+    await ensureDnLineSiteColumn(client);
 
     const existingResult = await client.query(
       `SELECT status, is_posted FROM debit_notes WHERE id = $1 AND company_id = $2 FOR UPDATE`,
@@ -835,7 +864,7 @@ export class DebitNoteService {
             warehouse_id = $7, warehouse_location_id = $8, uom_id = $9, quantity = $10,
             unit_cost = $11, discount_type = $12, discount_value = $13, discount_amount = $14,
             vat_percent = $15, vat_amount = $16, net_amount = $17, gross_amount = $18,
-            line_no = $19, updated_at = now()
+            line_no = $19, energy_site_id = $23, updated_at = now()
           WHERE id = $20
               AND debit_note_id = $21
               AND company_id = $22
@@ -875,6 +904,7 @@ export class DebitNoteService {
             line.id,
             id,
             companyId,
+            line.energy_site_id || null,
           ],
         );
 
@@ -995,11 +1025,12 @@ export class DebitNoteService {
         warehouse_location_id, uom_id, quantity, unit_cost,
         discount_type, discount_value, discount_amount,
         vat_percent, vat_amount, net_amount, gross_amount,
+        energy_site_id,
         is_deleted, created_at
       )
       VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 
-        $13, $14, $15, $16, $17, $18, $19, $20, $21, false, now()
+        $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, false, now()
       )
       RETURNING *
       `,
@@ -1034,6 +1065,7 @@ export class DebitNoteService {
 
         line.net_amount || 0,
         line.gross_amount || 0,
+        line.energy_site_id || null,
       ],
     );
     return res.rows[0];

@@ -102,6 +102,11 @@ export const SalesOrderLineSchema = z
     net_amount: looseNumber,
     gross_amount: looseNumber,
     line_amount: looseNumber,
+
+    // Optional link to an energy site (Energy > Sites)
+    energy_site_id: z.string().uuid().optional().nullable(),
+    energy_site_no: z.string().optional().nullable(),
+    energy_client_site_no: z.string().optional().nullable(),
   })
   .superRefine((line, ctx) => {
     if (line.line_type === "ITEM") {

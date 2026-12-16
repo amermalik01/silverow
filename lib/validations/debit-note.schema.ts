@@ -97,6 +97,12 @@ export const DebitNoteLineSchema = z
     vat_amount: looseNumber,
     net_amount: looseNumber,
     gross_amount: looseNumber,
+
+    // Optional link to an energy site (Energy > Sites)
+    energy_site_id: z.string().uuid().optional().nullable(),
+    energy_site_no: z.string().optional().nullable(),
+    energy_client_site_no: z.string().optional().nullable(),
+
     allocations: z
       .array(
         z

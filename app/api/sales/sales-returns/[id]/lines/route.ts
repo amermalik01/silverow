@@ -27,6 +27,9 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
         u.name AS uom_name,
         u.code AS uom_code,
 
+        es.site_no AS energy_site_no,
+        (to_jsonb(es)->>'client_site_no') AS energy_client_site_no,
+
         COALESCE(
           (
             SELECT json_agg(
@@ -62,6 +65,9 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
       LEFT JOIN items i ON i.id = cnl.item_id AND i.company_id = $1
       LEFT JOIN warehouses w ON w.id = cnl.warehouse_id AND w.company_id = $1
       LEFT JOIN uoms u ON u.id = cnl.uom_id AND u.company_id = $1
+      -- Linked energy site (read through jsonb so this works before the column exists)
+      LEFT JOIN energy_sites es
+        ON es.id::text = (to_jsonb(cnl)->>'energy_site_id') AND es.company_id = $1
 
       WHERE cnl.company_id = $1 
         AND cnl.credit_note_id = $2 

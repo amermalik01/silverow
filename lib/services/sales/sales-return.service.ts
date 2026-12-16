@@ -42,6 +42,27 @@ type ReturnedAllocationRow = {
   returned_quantity: number | string | null;
 };
 
+/* ------------------------------------------------------------ energy site link */
+
+let ensureCnLineSiteColumnReady = false;
+
+/**
+ * credit_note_lines.energy_site_id links a line to an energy site (Energy > Sites).
+ * Also added by scripts/sql/2026-12-16_sales_line_energy_site.sql; checked here (without locking the table)
+ * so the screen works before that script has been run.
+ */
+async function ensureCnLineSiteColumn(db: Pick<PoolClient, "query"> = pool): Promise<void> {
+  if (ensureCnLineSiteColumnReady) return;
+  const { rows } = await db.query(
+    `SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'credit_note_lines' AND column_name = 'energy_site_id'`,
+  );
+  if (!rows.length) {
+    await db.query(`ALTER TABLE credit_note_lines ADD COLUMN IF NOT EXISTS energy_site_id uuid`);
+  }
+  ensureCnLineSiteColumnReady = true;
+}
+
 export class SalesReturnService {
   /**
    * List paginated Sales Returns (Credit Notes)
@@ -272,6 +293,7 @@ export class SalesReturnService {
    * Get a single Credit Note with lines and addresses
    */
   static async get(companyId: string, id: string) {
+    await ensureCnLineSiteColumn();
     const returnHeaderResult = await pool.query(
       `
       SELECT cn.*,
@@ -311,6 +333,9 @@ export class SalesReturnService {
 
         u.name AS uom_name,
 
+        es.site_no AS energy_site_no,
+        (to_jsonb(es)->>'client_site_no') AS energy_client_site_no,
+
         COALESCE(
           (
             SELECT json_agg(
@@ -346,6 +371,7 @@ export class SalesReturnService {
       LEFT JOIN warehouses w ON cnl.warehouse_id = w.id AND w.company_id = $2
       LEFT JOIN warehouse_locations wl ON cnl.warehouse_id = wl.warehouse_id AND cnl.warehouse_location_id = wl.id AND w.company_id = $2
       LEFT JOIN uoms u ON cnl.uom_id = u.id AND u.company_id = $2
+      LEFT JOIN energy_sites es ON es.id = cnl.energy_site_id AND es.company_id = $2
 
       WHERE cnl.credit_note_id = $1 AND cnl.company_id = $2 AND COALESCE(cnl.is_deleted, false) = false
       ORDER BY cnl.line_no
@@ -395,6 +421,7 @@ export class SalesReturnService {
     rawPayload: unknown,
   ): Promise<SalesReturn> {
     const payload = rawPayload as SalesReturnPayload;
+    await ensureCnLineSiteColumn();
     const client = await pool.connect();
 
     try {
@@ -631,6 +658,7 @@ export class SalesReturnService {
   > {
     const payload = rawPayload as SalesReturnPayload;
     const returnDoc = payload.returnOrder;
+    await ensureCnLineSiteColumn(client);
 
     const existingResult = await client.query(
       `SELECT status, is_posted FROM credit_notes WHERE id = $1 AND company_id = $2`,
@@ -834,6 +862,7 @@ export class SalesReturnService {
             gross_amount = $20,
             line_amount = $21,
             line_no = $22,
+            energy_site_id = $24,
             updated_at = NOW()
           WHERE id = $23
           `,
@@ -861,6 +890,7 @@ export class SalesReturnService {
             line.line_amount || line.net_amount || 0,
             lineNo,
             line.id,
+            line.energy_site_id || null,
           ],
         );
       } else {
@@ -995,6 +1025,8 @@ export class SalesReturnService {
         gross_amount,
         line_amount,
 
+        energy_site_id,
+
         is_deleted,
 
         created_at
@@ -1005,7 +1037,7 @@ export class SalesReturnService {
         $11, $12, $13, $14, $15,
         $16, $17, $18, $19, $20,
         $21, $22, $23, $24, $25,
-        $26,
+        $26, $27,
         false,
         NOW()
       )
@@ -1046,6 +1078,7 @@ export class SalesReturnService {
         line.net_amount || 0,
         line.gross_amount || 0,
         line.line_amount || line.net_amount || 0,
+        line.energy_site_id || null,
       ],
     );
   }
