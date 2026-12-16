@@ -88,6 +88,27 @@ const getTrackingCode = (allocation: POAllocationInput): string | null => {
   return value || null;
 };
 
+/* ------------------------------------------------------------ energy site link */
+
+let poLineSiteColumnReady = false;
+
+/**
+ * purchase_order_lines.energy_site_id links a line to an energy site (Energy > Sites).
+ * Also added by scripts/sql/2026-12-16_po_line_energy_site.sql; checked here (cheaply,
+ * without locking the table) so the screen works before that script has been run.
+ */
+async function ensurePoLineSiteColumn(db: Pick<PoolClient, "query"> = pool): Promise<void> {
+  if (poLineSiteColumnReady) return;
+  const { rows } = await db.query(
+    `SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'purchase_order_lines' AND column_name = 'energy_site_id'`,
+  );
+  if (!rows.length) {
+    await db.query(`ALTER TABLE purchase_order_lines ADD COLUMN IF NOT EXISTS energy_site_id uuid`);
+  }
+  poLineSiteColumnReady = true;
+}
+
 export class PurchaseOrderService {
   static async list(companyId: string): Promise<PurchaseOrder[]> {
     const result = await pool.query(
@@ -315,6 +336,7 @@ export class PurchaseOrderService {
   // LEFT JOIN parties p ON p.id = po.supplier_id
 
   static async get(companyId: string, id: string) {
+    await ensurePoLineSiteColumn();
     const orderResult = await pool.query(
       `
       SELECT po.*,      
@@ -352,7 +374,10 @@ export class PurchaseOrderService {
         wl.code AS location_code,
         wl.title AS location_name,
 
-        u.name AS uom_name
+        u.name AS uom_name,
+
+        es.site_no AS energy_site_no,
+        (to_jsonb(es)->>'client_site_no') AS energy_client_site_no
 
       FROM purchase_order_lines pol
       LEFT JOIN items i ON pol.item_id = i.id AND i.company_id = $2
@@ -360,6 +385,7 @@ export class PurchaseOrderService {
       LEFT JOIN warehouses w ON pol.warehouse_id = w.id AND w.company_id = $2
       LEFT JOIN warehouse_locations wl ON pol.warehouse_id = wl.warehouse_id AND pol.warehouse_location_id = wl.id AND w.company_id = $2
       LEFT JOIN uoms u ON pol.uom_id = u.id AND u.company_id = $2
+      LEFT JOIN energy_sites es ON es.id = pol.energy_site_id AND es.company_id = $2
 
       WHERE pol.purchase_order_id = $1 AND pol.is_deleted = false
       ORDER BY pol.line_no
@@ -462,6 +488,7 @@ export class PurchaseOrderService {
     const payload = PurchaseOrderPayloadSchema.parse(
       rawPayload,
     ) as PurchaseOrderPayload;
+    await ensurePoLineSiteColumn();
     const client = await pool.connect();
 
     try {
@@ -721,6 +748,8 @@ export class PurchaseOrderService {
 
     const order = payload.order;
     const incomingLines = payload.lines as PurchaseOrderLineInput[];
+
+    await ensurePoLineSiteColumn(client);
 
     // 1. Lock and validate the PO header.
     const existingOrderResult = await client.query<{
@@ -1265,6 +1294,7 @@ export class PurchaseOrderService {
               net_amount = $14,
               gross_amount = $15,
               line_no = $16,
+              energy_site_id = $20,
               updated_at = NOW()
             WHERE id = $17
               AND purchase_order_id = $18
@@ -1292,6 +1322,7 @@ export class PurchaseOrderService {
               line.id,
               id,
               companyId,
+              line.energy_site_id || null,
             ],
           );
 
@@ -1493,6 +1524,7 @@ export class PurchaseOrderService {
         vat_amount,
         net_amount,
         gross_amount,
+        energy_site_id,
         is_deleted,
         created_at
       )
@@ -1501,7 +1533,7 @@ export class PurchaseOrderService {
         $5,$6,$7,$8,
         $9,$10,$11,$12,
         $13,$14,$15,$16,
-        $17,$18,$19,
+        $17,$18,$19,$20,
         false,
         NOW()
       )
@@ -1527,6 +1559,7 @@ export class PurchaseOrderService {
         line.vat_amount || 0,
         line.net_amount || 0,
         line.gross_amount || 0,
+        line.energy_site_id || null,
       ],
     );
 

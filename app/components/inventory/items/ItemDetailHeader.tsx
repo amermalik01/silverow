@@ -374,7 +374,13 @@ export default function ItemDetailHeader({
                 </div>
               )}
 
-              <div className="mt-1 flex flex-wrap items-center gap-2">
+              {item.item_code && (
+                <span className="text-xs font-semibold text-slate-500">
+                  {item.item_code || (item.id ? "—" : "Auto")}
+                </span>
+              )}
+
+              {/* <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
                   Item No. {item.item_code || (item.id ? "—" : "Auto")}
                 </span>
@@ -384,7 +390,7 @@ export default function ItemDetailHeader({
                     {categoryName}
                   </span>
                 )}
-              </div>
+              </div> */}
             </div>
 
             {item.id && (

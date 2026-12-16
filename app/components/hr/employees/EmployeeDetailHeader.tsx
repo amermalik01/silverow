@@ -262,7 +262,7 @@ export default function EmployeeDetailHeader({
                   </span>
                 )}
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2">
+              {/* <div className="mt-1 flex flex-wrap items-center gap-2"> */}
                 {/* <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
                   Employee No. {employeeCode || (isNew ? "Auto" : "Not assigned")}
                 </span> */}
@@ -271,7 +271,7 @@ export default function EmployeeDetailHeader({
                     {employeeCode || (isNew ? "Auto" : "Not assigned")}
                   </span>
                 )}
-              </div>
+              {/* </div> */}
             </div>
 
             {!isNew && (

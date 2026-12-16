@@ -207,6 +207,11 @@ export interface PurchaseOrderLine {
   deleted_by?: string;
   updated_at?: string;
 
+  /* Linked energy site (Energy > Sites) */
+  energy_site_id?: string | null;
+  energy_site_no?: string | null;
+  energy_client_site_no?: string | null;
+
   // Stock allocation data
   allocations?: PO_StockAllocationRecord[];
   initialAllocations?: PO_StockAllocationRecord[];
