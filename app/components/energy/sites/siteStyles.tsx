@@ -4,6 +4,7 @@
 
 import type { ReactNode } from "react";
 import { Icon } from "@iconify/react";
+import { format, isValid, parseISO } from "date-fns";
 
 export const siteCardClass =
   "rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#11161D] p-4 shadow-2xs transition-colors";
@@ -78,4 +79,16 @@ export function SiteSectionTitle({
       {children}
     </h3>
   );
+}
+
+/** "yyyy-MM-dd" (or an ISO timestamp) from the form, as a Date for the DatePicker. */
+export function toPickerDate(value?: string | null): Date | undefined {
+  if (!value) return undefined;
+  const d = parseISO(String(value).slice(0, 10));
+  return isValid(d) ? d : undefined;
+}
+
+/** DatePicker's Date back to the form's "yyyy-MM-dd" (empty when cleared). */
+export function fromPickerDate(date: Date | undefined): string {
+  return date ? format(date, "yyyy-MM-dd") : "";
 }

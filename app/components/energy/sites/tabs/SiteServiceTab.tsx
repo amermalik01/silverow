@@ -12,7 +12,10 @@ import {
   siteInputClass,
   siteLabelClass,
   SiteSectionTitle,
+  fromPickerDate,
+  toPickerDate,
 } from "../siteStyles";
+import { DatePicker } from "@/components/ui/date-picker";
 
 interface Props {
   site: SitesFormData;
@@ -121,12 +124,11 @@ export default function SiteServiceTab({
           {/* Right Column */}
           <div className="space-y-3">
             <FormField label="Service Start Date">
-              <input
-                type="date"
-                value={site.service_start_date}
+              <DatePicker
+                value={toPickerDate(site.service_start_date)}
                 disabled={isReadonly}
-                onChange={(e) =>
-                  updateSite("service_start_date", e.target.value)
+                onChange={(date) =>
+                  updateSite("service_start_date", fromPickerDate(date))
                 }
                 className={inputClass}
               />

@@ -21,7 +21,10 @@ import {
   SiteSectionTitle,
   siteTableWrapClass,
   siteTheadClass,
+  fromPickerDate,
+  toPickerDate,
 } from "../siteStyles";
+import { DatePicker } from "@/components/ui/date-picker";
 
 interface Props {
   site: SitesFormData;
@@ -214,13 +217,12 @@ export default function SitePaymentSchedule({
                     </td>
 
                     <td className={cellClass}>
-                      <input
-                        type="date"
-                        value={payment.due_date}
+                      <DatePicker
+                        value={toPickerDate(payment.due_date)}
                         disabled={isReadonly}
-                        onChange={(e) =>
+                        onChange={(date) =>
                           updatePayment(index, {
-                            due_date: e.target.value,
+                            due_date: fromPickerDate(date),
                           })
                         }
                         className={inputClass}
@@ -278,13 +280,12 @@ export default function SitePaymentSchedule({
                     </td>
 
                     <td className={cellClass}>
-                      <input
-                        type="date"
-                        value={payment.paid_date}
+                      <DatePicker
+                        value={toPickerDate(payment.paid_date)}
                         disabled={isReadonly}
-                        onChange={(e) =>
+                        onChange={(date) =>
                           updatePayment(index, {
-                            paid_date: e.target.value,
+                            paid_date: fromPickerDate(date),
                           })
                         }
                         className={inputClass}

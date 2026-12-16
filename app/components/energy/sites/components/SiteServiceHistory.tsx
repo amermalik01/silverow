@@ -21,7 +21,10 @@ import {
   SiteSectionTitle,
   siteTableWrapClass,
   siteTheadClass,
+  fromPickerDate,
+  toPickerDate,
 } from "../siteStyles";
+import { DatePicker } from "@/components/ui/date-picker";
 
 interface Props {
   site: SitesFormData;
@@ -176,13 +179,12 @@ export default function SiteServiceHistory({
                   </td>
 
                   <td className={cellClass}>
-                    <input
-                      type="date"
-                      value={service.service_date}
+                    <DatePicker
+                      value={toPickerDate(service.service_date)}
                       disabled={isReadonly}
-                      onChange={(e) =>
+                      onChange={(date) =>
                         updateService(index, {
-                          service_date: e.target.value,
+                          service_date: fromPickerDate(date),
                         })
                       }
                       className={inputClass}
@@ -195,13 +197,12 @@ export default function SiteServiceHistory({
                   </td>
 
                   <td className={cellClass}>
-                    <input
-                      type="date"
-                      value={service.next_service_date}
+                    <DatePicker
+                      value={toPickerDate(service.next_service_date)}
                       disabled={isReadonly}
-                      onChange={(e) =>
+                      onChange={(date) =>
                         updateService(index, {
-                          next_service_date: e.target.value,
+                          next_service_date: fromPickerDate(date),
                         })
                       }
                       className={inputClass}

@@ -14,7 +14,10 @@ import {
   SiteSectionTitle,
   siteTableWrapClass,
   siteTheadClass,
+  fromPickerDate,
+  toPickerDate,
 } from "../siteStyles";
+import { DatePicker } from "@/components/ui/date-picker";
 
 interface Props {
   site: SitesFormData;
@@ -212,13 +215,12 @@ export default function SiteBessAllocation({
                   </td>
 
                   <td className={cellClass}>
-                    <input
-                      type="date"
-                      value={unit.allocation_date}
+                    <DatePicker
+                      value={toPickerDate(unit.allocation_date)}
                       disabled={isReadonly}
-                      onChange={(e) =>
+                      onChange={(date) =>
                         updateUnit(index, {
-                          allocation_date: e.target.value,
+                          allocation_date: fromPickerDate(date),
                         })
                       }
                       className={inputClass}
