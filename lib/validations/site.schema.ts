@@ -78,7 +78,9 @@ export const SiteSchema = z
     id: z.string().uuid().optional(),
     company_id: z.string().uuid().optional(),
 
-    site_no: z.string().trim().min(1, "Site number is required").max(50),
+    // Site No. is generated on save (number series "energy_site", prefix PE)
+    site_no: z.string().trim().max(50).default(""),
+    client_site_no: z.string().trim().max(50, "Client Site No. can be at most 50 characters").default(""),
 
     site_name: optionalText,
     gsp_uk: optionalText,

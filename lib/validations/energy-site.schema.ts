@@ -92,7 +92,9 @@ export const EnergyPaymentSchema = z
 
 export const EnergySiteFieldsSchema = z.object({
   id: optionalId,
-  site_no: z.string().trim().min(1).max(60),
+  // Generated from the number series on create; kept as is on update.
+  site_no: z.string().trim().max(60).default(""),
+  client_site_no: z.string().trim().max(60).default(""),
   site_name: text,
   gsp_uk: text,
   distributor_network_operator: text,

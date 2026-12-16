@@ -16,6 +16,48 @@ export class SiteServiceError extends Error {
   }
 }
 
+/* ---------------------------------------------------------------- site numbers */
+
+/** Number series used for Site No. (Setup → Module Codes, prefix PE). */
+const SITE_SEQUENCE = "energy_site";
+
+let clientSiteNoColumn: Promise<void> | null = null;
+
+/**
+ * The client's own site number lives in client_site_no (Site No. is generated).
+ * Added here as well as in scripts/sql/2026-12-16_energy_site_numbers.sql, so the
+ * screens work before the script has been run.
+ */
+function ensureClientSiteNoColumn(): Promise<void> {
+  if (!clientSiteNoColumn) {
+    clientSiteNoColumn = pool
+      .query(`ALTER TABLE energy_sites ADD COLUMN IF NOT EXISTS client_site_no text`)
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        clientSiteNoColumn = null;
+        throw error;
+      });
+  }
+  return clientSiteNoColumn;
+}
+
+/** Next Site No. (PE0001, ...), creating the company's number series on first use. */
+async function nextSiteNo(client: PoolClient, companyId: string): Promise<string> {
+  await client.query(
+    `INSERT INTO sequences (company_id, module, display_name, prefix, current_value, padding)
+     VALUES ($1, $2, 'Energy Site', 'PE', 0, 4)
+     ON CONFLICT (company_id, module) DO NOTHING`,
+    [companyId, SITE_SEQUENCE],
+  );
+  const { rows } = await client.query<{ code: string | null }>(
+    `SELECT get_next_sequence($1, $2) AS code`,
+    [companyId, SITE_SEQUENCE],
+  );
+  const code = rows[0]?.code;
+  if (!code) throw new SiteServiceError("Could not generate the Site No. Check Setup › Module Codes.", 500);
+  return code;
+}
+
 const asText = (value: unknown): string =>
   value === null || value === undefined ? "" : String(value);
 
@@ -344,6 +386,7 @@ function siteValues(companyId: string, payload: EnergySitePayload): unknown[] {
     "QUARTERLY",
     site.payment_currency,
     site.status,
+    nullable(site.client_site_no ?? ""),
   ];
 }
 
@@ -352,6 +395,7 @@ function mapSite(row: DbRow): Record<string, unknown> {
     id: row.id,
     company_id: row.company_id,
     site_no: asText(row.site_no),
+    client_site_no: asText(row.client_site_no),
     site_name: "",
     gsp_uk: asText(row.gsp_uk),
     distributor_network_operator: asText(row.distributor_network_operator),
@@ -379,6 +423,7 @@ function mapSite(row: DbRow): Record<string, unknown> {
 
 export class EnergySiteService {
   static async get(companyId: string, siteId: string) {
+    await ensureClientSiteNoColumn();
     const client = await pool.connect();
 
     try {
@@ -472,12 +517,16 @@ export class EnergySiteService {
   }
 
   static async create(companyId: string, payload: EnergySitePayload) {
+    await ensureClientSiteNoColumn();
     const client = await pool.connect();
 
     try {
       await client.query("BEGIN");
 
       const values = siteValues(companyId, payload);
+      // Site No. always comes from the number series
+      const siteNo = await nextSiteNo(client, companyId);
+      values[1] = siteNo;
 
       const result = await client.query<{ id: string }>(
         `INSERT INTO energy_sites (
@@ -487,10 +536,10 @@ export class EnergySiteService {
           bess_brand, bess_model, bess_capacity_kw,
           bess_function, ups, service_interval_months,
           service_documentation, payment_terms,
-          payment_currency, status
+          payment_currency, status, client_site_no
         ) VALUES (
           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
-          $11,$12,$13,$14,$15,$16,$17
+          $11,$12,$13,$14,$15,$16,$17,$18
         ) RETURNING id`,
         values,
       );
@@ -500,7 +549,7 @@ export class EnergySiteService {
       await syncChildren(client, companyId, id, payload);
       await client.query("COMMIT");
 
-      return { id };
+      return { id, site_no: siteNo };
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -514,6 +563,7 @@ export class EnergySiteService {
     siteId: string,
     payload: EnergySitePayload,
   ) {
+    await ensureClientSiteNoColumn();
     const client = await pool.connect();
 
     try {
@@ -523,7 +573,7 @@ export class EnergySiteService {
 
       const result = await client.query<{ id: string }>(
         `UPDATE energy_sites SET
-          site_no=$2, gsp_uk=$3,
+          site_no=COALESCE(NULLIF($2::text, ''), site_no), gsp_uk=$3,
           distributor_network_operator=$4,
           connection_size=$5,
           connection_size_approved=$6,
@@ -538,8 +588,9 @@ export class EnergySiteService {
           payment_terms=$15,
           payment_currency=$16,
           status=$17,
+          client_site_no=$18,
           updated_at=NOW()
-         WHERE company_id=$1 AND id=$18
+         WHERE company_id=$1 AND id=$19
            AND deleted_at IS NULL
          RETURNING id`,
         [...values, siteId],
@@ -603,6 +654,7 @@ export class EnergySiteService {
       status?: number;
     },
   ) {
+    await ensureClientSiteNoColumn();
     const page = Math.max(1, options.page);
     const limit = Math.min(200, Math.max(1, options.limit));
     const offset = (page - 1) * limit;
@@ -610,6 +662,7 @@ export class EnergySiteService {
     const sortColumns: Record<string, string> = {
       site_no: "s.site_no",
       site_name: "s.site_no",
+      client_site_no: "s.client_site_no",
       gsp_uk: "s.gsp_uk",
       distributor_network_operator: "s.distributor_network_operator",
       connection_size: "s.connection_size",
@@ -629,6 +682,7 @@ export class EnergySiteService {
 
       conditions.push(`(
         s.site_no ILIKE $${index}
+        OR s.client_site_no ILIKE $${index}
         OR s.gsp_uk ILIKE $${index}
         OR s.distributor_network_operator ILIKE $${index}
         OR s.bess_brand ILIKE $${index}
@@ -666,6 +720,7 @@ export class EnergySiteService {
       `SELECT
         s.id,
         s.site_no,
+        s.client_site_no,
         NULL::text AS site_name,
         s.gsp_uk,
         s.distributor_network_operator,

@@ -191,8 +191,13 @@ export default function SiteDetailHeader({
               </h1>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
-                  Site No. {site.site_no || (isNew ? "New" : "—")}
+                  Site No. {site.site_no || (isNew ? "Auto" : "—")}
                 </span>
+                {site.client_site_no?.trim() && (
+                  <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    Client Site No. {site.client_site_no}
+                  </span>
+                )}
                 {subtitle && (
                   <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
                     <Icon icon="tabler:plug-connected" className="h-3.5 w-3.5" />

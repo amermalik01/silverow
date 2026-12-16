@@ -14,12 +14,21 @@ export const sitesColumnsConfig: ColumnConfig[] = [
     columnWidth: 140,
   },
   {
+    columnKey: "client_site_no",
+    label: "Client Site No.",
+    dataType: "text",
+    isVisible: true,
+    isPinned: false,
+    columnOrder: 2,
+    columnWidth: 150,
+  },
+  {
     columnKey: "gsp_uk",
     label: "GSP UK",
     dataType: "text",
     isVisible: true,
     isPinned: false,
-    columnOrder: 2,
+    columnOrder: 3,
     columnWidth: 150,
   },
   {
@@ -28,7 +37,7 @@ export const sitesColumnsConfig: ColumnConfig[] = [
     dataType: "text",
     isVisible: true,
     isPinned: false,
-    columnOrder: 3,
+    columnOrder: 4,
     columnWidth: 220,
   },
   {
@@ -37,7 +46,7 @@ export const sitesColumnsConfig: ColumnConfig[] = [
     dataType: "text",
     isVisible: true,
     isPinned: false,
-    columnOrder: 4,
+    columnOrder: 5,
     columnWidth: 170,
   },
   {
@@ -46,7 +55,7 @@ export const sitesColumnsConfig: ColumnConfig[] = [
     dataType: "number",
     isVisible: true,
     isPinned: false,
-    columnOrder: 5,
+    columnOrder: 6,
     columnWidth: 100,
   },
   {
@@ -55,7 +64,7 @@ export const sitesColumnsConfig: ColumnConfig[] = [
     dataType: "number",
     isVisible: true,
     isPinned: false,
-    columnOrder: 6,
+    columnOrder: 7,
     columnWidth: 150,
   },
   {
@@ -64,7 +73,7 @@ export const sitesColumnsConfig: ColumnConfig[] = [
     dataType: "number",
     isVisible: true,
     isPinned: false,
-    columnOrder: 7,
+    columnOrder: 8,
     columnWidth: 175,
   },
   {
@@ -73,7 +82,7 @@ export const sitesColumnsConfig: ColumnConfig[] = [
     dataType: "text",
     isVisible: true,
     isPinned: false,
-    columnOrder: 8,
+    columnOrder: 9,
     columnWidth: 200,
   },
   {
@@ -82,7 +91,7 @@ export const sitesColumnsConfig: ColumnConfig[] = [
     dataType: "number",
     isVisible: true,
     isPinned: false,
-    columnOrder: 9,
+    columnOrder: 10,
     columnWidth: 110,
   },
   {
@@ -91,7 +100,7 @@ export const sitesColumnsConfig: ColumnConfig[] = [
     dataType: "text",
     isVisible: true,
     isPinned: false,
-    columnOrder: 10,
+    columnOrder: 11,
     columnWidth: 170,
   },
   {
@@ -100,7 +109,7 @@ export const sitesColumnsConfig: ColumnConfig[] = [
     dataType: "text",
     isVisible: true,
     isPinned: false,
-    columnOrder: 11,
+    columnOrder: 12,
     columnWidth: 120,
   },
   // {
@@ -109,7 +118,7 @@ export const sitesColumnsConfig: ColumnConfig[] = [
   //   dataType: "text",
   //   isVisible: true,
   //   isPinned: false,
-  //   columnOrder: 12,
+  //   columnOrder: 13,
   //   columnWidth: 110,
   // },
 ];

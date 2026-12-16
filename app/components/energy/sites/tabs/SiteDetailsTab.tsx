@@ -81,19 +81,33 @@ export default function SiteDetailsTab({
 
         <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
           <div className="space-y-3">
-            <FormField
-              label="Site No."
-              required
-              error={errors.site_no}
-            >
+            <FormField label="Site No." error={errors.site_no}>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={site.site_no}
+                  disabled
+                  readOnly
+                  placeholder="Auto-generated"
+                  title="Generated from Setup › Module Codes (Energy Site)"
+                  className={`${inputClass} font-mono`}
+                />
+                <span className="shrink-0 rounded-full border border-emerald-200/70 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-400">
+                  Auto
+                </span>
+              </div>
+            </FormField>
+
+            <FormField label="Client Site No." error={errors.client_site_no}>
               <input
                 type="text"
-                value={site.site_no}
+                value={site.client_site_no}
                 disabled={isReadonly}
                 onChange={(e) =>
-                  updateSite("site_no", e.target.value)
+                  updateSite("client_site_no", e.target.value)
                 }
-                placeholder="Enter site number"
+                placeholder="Client's own site number (optional)"
+                maxLength={50}
                 className={inputClass}
               />
             </FormField>

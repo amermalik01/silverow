@@ -78,6 +78,7 @@ function normalizeSite(record: SiteGetResponse): SitesFormData {
     ...source,
 
     site_no: textValue(source.site_no),
+    client_site_no: textValue(source.client_site_no),
     site_name: textValue(source.site_name),
     gsp_uk: textValue(source.gsp_uk),
     distributor_network_operator: textValue(

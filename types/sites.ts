@@ -89,7 +89,10 @@ export interface SitesFormData {
   id?: string;
   company_id?: string;
 
+  /** Generated (PE0001...). */
   site_no: string;
+  /** The client's own site number (optional). */
+  client_site_no: string;
   site_name: string;
   gsp_uk: string;
   distributor_network_operator: string;
@@ -125,6 +128,7 @@ export interface SitesFormData {
 export interface SitesListRow {
   id: string;
   site_no: string;
+  client_site_no?: string | null;
   site_name: string | null;
   gsp_uk: string | null;
   distributor_network_operator: string | null;
@@ -141,6 +145,7 @@ export interface SitesListRow {
 
 export const createDefaultSite = (): SitesFormData => ({
   site_no: "",
+  client_site_no: "",
   site_name: "",
   gsp_uk: "",
   distributor_network_operator: "",

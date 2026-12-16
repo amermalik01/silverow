@@ -29,6 +29,12 @@ export function getSitesCellRenderers(slug: string) {
       </Link>
     ),
 
+    client_site_no: (row: SitesListRow) => (
+      <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+        {displayText(row.client_site_no)}
+      </span>
+    ),
+
     site_name: (row: SitesListRow) => (
       <span className="font-medium text-slate-700 dark:text-slate-200">
         {displayText(row.site_name)}
