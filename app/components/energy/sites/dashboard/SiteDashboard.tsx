@@ -265,6 +265,11 @@ export default function SiteDashboard({ slug, period, onViewAll }: Props) {
             <h3 className="flex items-center gap-2 text-base font-bold text-slate-950 dark:text-white">
               <Icon icon="tabler:bell-ringing" className="h-6 w-6 text-amber-600" />
               Payment Reminders
+              {(data?.paymentReminders ?? []).length > 0 && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                  {(data?.paymentReminders ?? []).length}
+                </span>
+              )}
             </h3>
             {kpis && (
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
@@ -279,7 +284,8 @@ export default function SiteDashboard({ slug, period, onViewAll }: Props) {
               </div>
             )}
           </div>
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          {/* About four reminders tall; the rest scroll */}
+          <ul className="max-h-[240px] divide-y divide-slate-100 overflow-y-auto pr-1 dark:divide-slate-800">
             {(data?.paymentReminders ?? []).map((p) => {
               const overdue = p.daysLeft < 0;
               const paidPct = p.amount > 0 ? Math.min(100, (p.paid / p.amount) * 100) : 0;

@@ -210,6 +210,7 @@ export default function SiteRecord({ id, slug }: Props) {
                   readonly={effectiveReadonly}
                   errors={formErrors}
                   onRequestEdit={startEditing}
+                  showCategory={false}
                 />
               )}
 

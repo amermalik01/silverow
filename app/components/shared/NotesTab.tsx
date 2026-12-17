@@ -31,6 +31,8 @@ type Props = {
   readonly?: boolean;
   errors: Record<string, string>;
   onRequestEdit?: () => void;
+  /** Category dropdown, filter and badge. Off for modules that don't use categories (energy sites). */
+  showCategory?: boolean;
 };
 
 const NOTE_CATEGORIES: NoteCategory[] = ["General", "Activity", "Finance"];
@@ -93,6 +95,7 @@ export default function NotesTab({
   readonly = false,
   errors,
   onRequestEdit,
+  showCategory = true,
 }: Props) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
@@ -497,23 +500,25 @@ export default function NotesTab({
           )}
         </div>
 
-        <div className="space-y-1">
-          <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
-            Category <span className="text-red-500">*</span>
-          </label>
-          <select
-            value={category}
-            disabled={readonly || saving}
-            onChange={(e) => setCategory(e.target.value)}
-            className={fieldClass}
-          >
-            {NOTE_CATEGORIES.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
-        </div>
+        {showCategory && (
+          <div className="space-y-1">
+            <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              Category <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={category}
+              disabled={readonly || saving}
+              onChange={(e) => setCategory(e.target.value)}
+              className={fieldClass}
+            >
+              {NOTE_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="space-y-1">
           <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -613,6 +618,7 @@ export default function NotesTab({
               />
             </div>
 
+            {showCategory && (
             <select
               aria-label="Filter notes by category"
               value={categoryFilter}
@@ -629,6 +635,7 @@ export default function NotesTab({
                 </option>
               ))}
             </select>
+            )}
 
             {paginatedNotes.length > 1 && (
               <button
@@ -708,12 +715,14 @@ export default function NotesTab({
                       className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left"
                     >
                       <span
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${getCategoryBadgeStyle(
-                          noteCat,
-                        )}`}
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                          showCategory
+                            ? getCategoryBadgeStyle(noteCat)
+                            : "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400"
+                        }`}
                       >
                         <Icon
-                          icon={getCategoryIcon(noteCat)}
+                          icon={showCategory ? getCategoryIcon(noteCat) : "tabler:notes"}
                           className="h-4 w-4"
                         />
                       </span>
@@ -735,16 +744,19 @@ export default function NotesTab({
                               className="h-3.5 w-3.5 shrink-0 text-amber-500"
                             />
                           )}
-                          <span
-                            className={`shrink-0 rounded-md border px-2 py-px text-[10px] font-semibold ${getCategoryBadgeStyle(
-                              noteCat,
-                            )}`}
-                          >
-                            {noteCat}
-                          </span>
+                          {showCategory && (
+                            <span
+                              className={`shrink-0 rounded-md border px-2 py-px text-[10px] font-semibold ${getCategoryBadgeStyle(
+                                noteCat,
+                              )}`}
+                            >
+                              {noteCat}
+                            </span>
+                          )}
                         </span>
 
-                        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        {/* Small screens: author and date under the subject */}
+                        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 dark:text-slate-400 sm:hidden">
                           <span className="inline-flex items-center gap-1">
                             <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-slate-200 text-[8px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
                               {getInitials(
@@ -758,6 +770,23 @@ export default function NotesTab({
                           </span>
                           <span className="inline-flex items-center gap-1 tabular-nums">
                             <Icon icon="lucide:clock" className="h-3 w-3" />
+                            {formatDate(item.created_at)}
+                          </span>
+                        </span>
+                      </span>
+
+                      {/* Author and date, on the right */}
+                      <span className="hidden shrink-0 items-center gap-2.5 rounded-lg border border-slate-200/80 bg-white/70 py-1 pl-1 pr-3 sm:inline-flex dark:border-slate-700/70 dark:bg-slate-900/50">
+                        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-emerald-700 text-[10px] font-bold text-white shadow-2xs">
+                          {getInitials(item.created_by_name || item.created_by)}
+                        </span>
+                        <span className="flex flex-col leading-tight">
+                          <span className="max-w-[160px] truncate text-xs font-semibold text-slate-800 dark:text-slate-100" title={item.created_by_name || undefined}>
+                            {item.created_by_name ||
+                              (item.created_by ? `User ${item.created_by}` : "Unknown")}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[10.5px] tabular-nums text-slate-500 dark:text-slate-400">
+                            <Icon icon="lucide:calendar-clock" className="h-3 w-3" />
                             {formatDate(item.created_at)}
                           </span>
                         </span>
@@ -880,7 +909,7 @@ export default function NotesTab({
                         {isEditing ? (
                           <div className="space-y-3">
                             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                              <div className="sm:col-span-2">
+                              <div className={showCategory ? "sm:col-span-2" : "sm:col-span-3"}>
                                 <label className="mb-1 block text-[11px] font-medium text-black dark:text-slate-400">
                                   Subject
                                 </label>
@@ -897,6 +926,7 @@ export default function NotesTab({
                                 />
                               </div>
 
+                              {showCategory && (
                               <div>
                                 <label className="mb-1 block text-[11px] font-medium text-black dark:text-slate-400">
                                   Category
@@ -916,6 +946,7 @@ export default function NotesTab({
                                   ))}
                                 </select>
                               </div>
+                              )}
                             </div>
 
                             <div>

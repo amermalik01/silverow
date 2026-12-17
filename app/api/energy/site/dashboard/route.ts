@@ -212,7 +212,7 @@ export async function GET(req: NextRequest) {
               AND UPPER(COALESCE(to_jsonb(p)->>'status', '')) NOT IN ('CANCELLED', 'PAID')
               AND p.due_date::date <= CURRENT_DATE + 30
             ORDER BY p.due_date ASC, s.site_no
-            LIMIT 8`,
+            LIMIT 25`,
           [companyId],
         );
         return r.rows.map((row) => ({
