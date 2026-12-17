@@ -19,7 +19,7 @@ import { SiteSchema } from "@/lib/validations/site.schema";
 
 // import { SiteSchema } from "../validation/site.schema";
 
-export type SiteTabKey = "details" | "service" | "payments";
+export type SiteTabKey = "details" | "service" | "payments" | "notes" | "attachments";
 
 interface UseSiteRecordProps {
   id: string;
@@ -89,7 +89,7 @@ function normalizeSite(record: SiteGetResponse): SitesFormData {
     connection_size: numericValue(source.connection_size),
     connection_size_approved: numericValue(source.connection_size_approved),
 
-    connection_size_unit: source.connection_size_unit ?? "KW",
+    connection_size_unit: "KWH",
 
     bess_brand_model: textValue(source.bess_brand_model),
     bess_function_trading: textValue(source.bess_function_trading),

@@ -100,7 +100,8 @@ export interface SitesFormData {
 
   connection_size: number | null;
   connection_size_approved: number | null;
-  connection_size_unit: "KW" | "KVA" | "MW" | "MVA";
+  /** Always "KWH" for energy sites (older records may still carry another unit). */
+  connection_size_unit: "KWH" | "KW" | "KVA" | "MW" | "MVA";
 
   bess_brand_model: string;
   bess_function_trading: string;
@@ -153,7 +154,7 @@ export const createDefaultSite = (): SitesFormData => ({
 
   connection_size: null,
   connection_size_approved: null,
-  connection_size_unit: "KW",
+  connection_size_unit: "KWH",
 
   bess_brand_model: "",
   bess_function_trading: "",

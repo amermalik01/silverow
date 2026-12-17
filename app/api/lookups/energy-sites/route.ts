@@ -25,6 +25,7 @@ export async function GET(req: NextRequest) {
     const values: (string | number)[] = [companyId];
     // client_site_no is read through jsonb so the lookup also works before that column exists
     const clientNo = `(to_jsonb(s)->>'client_site_no')`;
+    const siteName = `(to_jsonb(s)->>'site_name')`;
     let where = `WHERE s.company_id = $1 AND s.deleted_at IS NULL AND s.status = 1`;
 
     if (search) {
@@ -34,6 +35,7 @@ export async function GET(req: NextRequest) {
         AND (
           s.site_no ILIKE ${p}
           OR ${clientNo} ILIKE ${p}
+          OR ${siteName} ILIKE ${p}
           OR s.gsp_uk ILIKE ${p}
           OR s.distributor_network_operator ILIKE ${p}
           OR EXISTS (
@@ -54,6 +56,7 @@ export async function GET(req: NextRequest) {
          s.id,
          s.site_no,
          ${clientNo} AS client_site_no,
+         ${siteName} AS site_name,
          s.gsp_uk,
          s.distributor_network_operator,
          s.connection_size_approved,
@@ -73,6 +76,7 @@ export async function GET(req: NextRequest) {
         id: String(r.id),
         site_no: r.site_no ? String(r.site_no) : "",
         client_site_no: r.client_site_no ? String(r.client_site_no) : "",
+        site_name: r.site_name ? String(r.site_name) : "",
         gsp_uk: r.gsp_uk ? String(r.gsp_uk) : "",
         distributor_network_operator: r.distributor_network_operator ? String(r.distributor_network_operator) : "",
         mpan_no: r.mpan_no ? String(r.mpan_no) : "",

@@ -343,6 +343,13 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
           },
 
           {
+            id: "Energy",
+            name: "Energy",
+            icon: "solar:bolt-circle-linear",
+            url: `/${slug}/setup/energy`,
+          },
+
+          {
             id: "Human Resources",
             name: "Human Resources",
             icon: "solar:users-group-two-rounded-linear",

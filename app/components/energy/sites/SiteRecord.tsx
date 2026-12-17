@@ -13,6 +13,11 @@ import SiteDetailHeader from "./SiteDetailHeader";
 import SiteDetailsTab from "./tabs/SiteDetailsTab";
 import SiteServiceTab from "./tabs/SiteServiceTab";
 import SitePaymentsTab from "./tabs/SitePaymentsTab";
+import NotesTab from "../../shared/NotesTab";
+import AttachmentsTab from "../../shared/AttachmentsTab";
+
+/** Notes and attachments are kept under this module (attachment folders: max 6). */
+const ATTACHMENT_MODULE = "energy_site";
 
 import { useSiteRecord, type SiteTabKey } from "./hooks/useSiteRecord";
 
@@ -22,10 +27,16 @@ interface Props {
   isReadonly?: boolean;
 }
 
-const tabs: { key: SiteTabKey; label: string; icon: string }[] = [
+const baseTabs: { key: SiteTabKey; label: string; icon: string }[] = [
   { key: "details", label: "Site Details", icon: "tabler:building-factory-2" },
   { key: "service", label: "Site Service", icon: "tabler:tool" },
   { key: "payments", label: "Payments", icon: "tabler:receipt-pound" },
+];
+
+/* Notes and attachments need a saved site, like the parties form */
+const recordTabs: { key: SiteTabKey; label: string; icon: string }[] = [
+  { key: "notes", label: "Notes", icon: "tabler:notes" },
+  { key: "attachments", label: "Attachments", icon: "tabler:paperclip" },
 ];
 
 /** Which tab a form error belongs to. */
@@ -71,6 +82,7 @@ export default function SiteRecord({ id, slug }: Props) {
   };
 
   const hasErrors = Object.keys(formErrors).length > 0;
+  const tabs = isNew ? baseTabs : [...baseTabs, ...recordTabs];
 
   return (
     <div className="space-y-6">
@@ -95,6 +107,8 @@ export default function SiteRecord({ id, slug }: Props) {
         onCancelEdit={cancelEditing}
         onClose={goBack}
         onOpenTab={setActiveTab}
+        onNameChange={(value) => setSiteRec((prev) => ({ ...prev, site_name: value }))}
+        nameError={formErrors.site_name}
       />
 
       <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -144,6 +158,13 @@ export default function SiteRecord({ id, slug }: Props) {
           })}
         </div>
 
+        {isNew && (
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-[12px] text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300">
+            <Icon icon="tabler:info-circle" className="shrink-0 text-base" />
+            Notes and attachments become available once the site is created.
+          </div>
+        )}
+
         <div className="min-h-80 py-2 pt-6">
           {loading ? (
             <div className="flex min-h-64 items-center justify-center gap-3 text-sm text-slate-500">
@@ -179,6 +200,25 @@ export default function SiteRecord({ id, slug }: Props) {
                   setSiteRec={setSiteRec}
                   errors={formErrors}
                   isReadonly={effectiveReadonly}
+                />
+              )}
+
+              {activeTab === "notes" && !isNew && (
+                <NotesTab
+                  module={ATTACHMENT_MODULE}
+                  recordId={id}
+                  readonly={effectiveReadonly}
+                  errors={formErrors}
+                  onRequestEdit={startEditing}
+                />
+              )}
+
+              {activeTab === "attachments" && !isNew && (
+                <AttachmentsTab
+                  module={ATTACHMENT_MODULE}
+                  recordId={id}
+                  readonly={effectiveReadonly}
+                  onRequestEdit={startEditing}
                 />
               )}
             </>

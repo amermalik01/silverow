@@ -3,7 +3,8 @@
 
 "use client";
 
-import type { Dispatch, SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import SelectWithAddModal from "@/app/components/common/SelectWithAddModal";
 import type { SitesFormData, BessFunction } from "@/types/sites";
 import NumericTextInput from "@/components/ui/NumericTextInput";
 
@@ -15,6 +16,7 @@ import {
   siteInputClass,
   siteLabelClass,
   SiteSectionTitle,
+  SiteSwitchPill,
 } from "../siteStyles";
 
 interface Props {
@@ -25,6 +27,62 @@ interface Props {
 }
 
 const inputClass = siteInputClass;
+
+/* ------------------------------------------------------------------ */
+/* Setup › Energy lists (GSP, DNO, Segment) with "+ Add New"           */
+/* ------------------------------------------------------------------ */
+
+type ListType = "gsp" | "dno" | "segments";
+type ListOption = { id: string; name: string };
+
+const LIST_TYPES: ListType[] = ["gsp", "dno", "segments"];
+
+/**
+ * Sites keep the chosen name as text, so options use the name as their value.
+ * A value that is no longer in the list stays selectable so it isn't lost.
+ */
+function SetupListSelect({
+  listType,
+  value,
+  onChange,
+  options,
+  onAdded,
+  placeholder,
+  disabled,
+}: {
+  listType: ListType;
+  value: string;
+  onChange: (name: string) => void;
+  options: ListOption[];
+  onAdded: (option: ListOption) => void;
+  placeholder: string;
+  disabled?: boolean;
+}) {
+  // The add-new modal selects the new record by id: remember id -> name for that moment
+  const addedNames = useRef(new Map<string, string>());
+
+  const items = options.map((o) => ({ id: o.name, name: o.name }));
+  const current = (value || "").trim();
+  if (current && !items.some((i) => i.id === current)) {
+    items.unshift({ id: current, name: current });
+  }
+
+  return (
+    <SelectWithAddModal
+      disabled={disabled}
+      value={current}
+      items={items}
+      placeholder={placeholder}
+      apiEndpoint={`/api/setup/energy/${listType}`}
+      onItemAdded={(added) => {
+        addedNames.current.set(added.id, added.name);
+        onAdded({ id: added.id, name: added.name });
+      }}
+      onChange={(val) => onChange(addedNames.current.get(val) ?? val)}
+      className={inputClass}
+    />
+  );
+}
 
 const labelClass = siteLabelClass;
 
@@ -67,6 +125,37 @@ export default function SiteDetailsTab({
   errors,
   isReadonly = false,
 }: Props) {
+  const [lists, setLists] = useState<Record<ListType, ListOption[]>>({
+    gsp: [],
+    dno: [],
+    segments: [],
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all(
+      LIST_TYPES.map((type) =>
+        fetch(`/api/setup/energy/${type}`, { cache: "no-store", signal: controller.signal })
+          .then((res) => (res.ok ? res.json() : []))
+          .then((rows: unknown) =>
+            Array.isArray(rows)
+              ? (rows as { id: string; name: string }[]).map((r) => ({ id: String(r.id), name: String(r.name) }))
+              : [],
+          )
+          .catch(() => [] as ListOption[]),
+      ),
+    ).then(([gsp, dno, segments]) => {
+      if (!controller.signal.aborted) setLists({ gsp, dno, segments });
+    });
+    return () => controller.abort();
+  }, []);
+
+  const addOption = (type: ListType, option: ListOption) =>
+    setLists((prev) => ({
+      ...prev,
+      [type]: [...prev[type], option].sort((a, b) => a.name.localeCompare(b.name)),
+    }));
+
   const updateSite = <K extends keyof SitesFormData>(
     key: K,
     value: SitesFormData[K],
@@ -81,23 +170,6 @@ export default function SiteDetailsTab({
 
         <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
           <div className="space-y-3">
-            <FormField label="Site No." error={errors.site_no}>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={site.site_no}
-                  disabled
-                  readOnly
-                  placeholder="Auto-generated"
-                  title="Generated from Setup › Module Codes (Energy Site)"
-                  className={`${inputClass} font-mono`}
-                />
-                <span className="shrink-0 rounded-full border border-emerald-200/70 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-400">
-                  Auto
-                </span>
-              </div>
-            </FormField>
-
             <FormField label="Client Site No." error={errors.client_site_no}>
               <input
                 type="text"
@@ -112,56 +184,41 @@ export default function SiteDetailsTab({
               />
             </FormField>
 
-            <FormField label="Site Name" error={errors.site_name}>
-              <input
-                type="text"
-                value={site.site_name}
-                disabled={isReadonly}
-                onChange={(e) =>
-                  updateSite("site_name", e.target.value)
-                }
-                className={inputClass}
-              />
-            </FormField>
-
             <FormField label="Grid Supply Point (GSP)">
-              <input
-                type="text"
+              <SetupListSelect
+                listType="gsp"
                 value={site.gsp_uk}
+                onChange={(name) => updateSite("gsp_uk", name)}
+                options={lists.gsp}
+                onAdded={(option) => addOption("gsp", option)}
+                placeholder="Select Grid Supply Point"
                 disabled={isReadonly}
-                onChange={(e) =>
-                  updateSite("gsp_uk", e.target.value)
-                }
-                className={inputClass}
               />
             </FormField>
           </div>
 
           <div className="space-y-3">
             <FormField label="Distribution Network Operator">
-              <input
-                type="text"
+              <SetupListSelect
+                listType="dno"
                 value={site.distributor_network_operator}
+                onChange={(name) => updateSite("distributor_network_operator", name)}
+                options={lists.dno}
+                onAdded={(option) => addOption("dno", option)}
+                placeholder="Select Network Operator"
                 disabled={isReadonly}
-                onChange={(e) =>
-                  updateSite(
-                    "distributor_network_operator",
-                    e.target.value,
-                  )
-                }
-                className={inputClass}
               />
             </FormField>
 
             <FormField label="Segment / Classification">
-              <input
-                type="text"
+              <SetupListSelect
+                listType="segments"
                 value={site.segments}
+                onChange={(name) => updateSite("segments", name)}
+                options={lists.segments}
+                onAdded={(option) => addOption("segments", option)}
+                placeholder="Select Segment / Classification"
                 disabled={isReadonly}
-                onChange={(e) =>
-                  updateSite("segments", e.target.value)
-                }
-                className={inputClass}
               />
             </FormField>
           </div>
@@ -174,7 +231,7 @@ export default function SiteDetailsTab({
         <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
           <div className="space-y-3">
             <FormField
-              label="Connection Size"
+              label="Connection Size (kWh)"
               error={errors.connection_size}
             >
               <NumericTextInput
@@ -190,8 +247,11 @@ export default function SiteDetailsTab({
               />
             </FormField>
 
+          </div>
+
+          <div className="space-y-3">
             <FormField
-              label="Approved Connection"
+              label="Approved Connection (kWh)"
               error={errors.connection_size_approved}
             >
               <NumericTextInput
@@ -207,27 +267,6 @@ export default function SiteDetailsTab({
               />
             </FormField>
           </div>
-
-          <div className="space-y-3">
-            <FormField label="Connection Unit">
-              <select
-                value={site.connection_size_unit}
-                disabled={isReadonly}
-                onChange={(e) =>
-                  updateSite(
-                    "connection_size_unit",
-                    e.target.value as SitesFormData["connection_size_unit"],
-                  )
-                }
-                className={inputClass}
-              >
-                <option value="KW">kW</option>
-                <option value="KVA">kVA</option>
-                <option value="MW">MW</option>
-                <option value="MVA">MVA</option>
-              </select>
-            </FormField>
-          </div>
         </div>
       </section>
 
@@ -239,7 +278,15 @@ export default function SiteDetailsTab({
       />
 
       <section className={siteCardClass}>
-        <SectionHeading>Battery Energy Storage System</SectionHeading>
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+          <SiteSectionTitle className="mb-0">Battery Energy Storage System</SiteSectionTitle>
+          <SiteSwitchPill
+            label="UPS Enabled"
+            checked={site.ups_enabled}
+            disabled={isReadonly}
+            onChange={(value) => updateSite("ups_enabled", value)}
+          />
+        </div>
 
         <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
           <div className="space-y-3">
@@ -287,21 +334,6 @@ export default function SiteDetailsTab({
                 }
                 className={inputClass}
               />
-            </FormField>
-
-            <FormField label="UPS Enabled">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={site.ups_enabled}
-                  disabled={isReadonly}
-                  onChange={(e) =>
-                    updateSite("ups_enabled", e.target.checked)
-                  }
-                  className="h-4 w-4 rounded border-slate-300 accent-emerald-600"
-                />
-                Enable UPS functionality
-              </label>
             </FormField>
           </div>
         </div>

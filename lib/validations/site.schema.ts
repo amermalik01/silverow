@@ -90,7 +90,7 @@ export const SiteSchema = z
     connection_size: optionalNumber,
     connection_size_approved: optionalNumber,
 
-    connection_size_unit: z.enum(["KW", "KVA", "MW", "MVA"]),
+    connection_size_unit: z.enum(["KWH", "KW", "KVA", "MW", "MVA"]).default("KWH"),
 
     bess_brand_model: optionalText,
     bess_function_trading: optionalText,

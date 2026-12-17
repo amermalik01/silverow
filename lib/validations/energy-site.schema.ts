@@ -101,7 +101,8 @@ export const EnergySiteFieldsSchema = z.object({
   segments: text,
   connection_size: numberOrNull,
   connection_size_approved: numberOrNull,
-  connection_size_unit: z.enum(["KW", "KVA", "MW", "MVA"]),
+  // Always kWh for energy sites; older units still accepted when reading
+  connection_size_unit: z.enum(["KWH", "KW", "KVA", "MW", "MVA"]).default("KWH"),
   bess_brand_model: text,
   bess_function_trading: text,
   bess_function: z.enum(["TRADING", "UPS", "PEAK_SHAVING", "BACKUP", "OTHER"]),
@@ -132,10 +133,6 @@ export const EnergySitePayloadSchema = z
       ctx.addIssue({ code: "custom", path, message });
     };
 
-    if (site.site_name)
-      issue(["site", "site_name"], "Site name column is not available");
-    if (site.segments)
-      issue(["site", "segments"], "Segments column is not available");
     if (site.contract_amount !== null) {
       issue(
         ["site", "contract_amount"],

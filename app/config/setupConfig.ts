@@ -589,4 +589,25 @@ export const setupConfig = {
     ],
     columns: [{ name: "name", label: "Stage Name", sortable: false }],
   } satisfies SetupConfig,
+  /* Setup › Energy (lists for the energy site form) */
+  energyGsp: {
+    title: "Grid Supply Points",
+    api: "/api/setup/energy/gsp",
+    fields: [{ name: "name", label: "Grid Supply Point", required: true }],
+    columns: [{ name: "name", label: "Grid Supply Point", sortable: true }],
+  } satisfies SetupConfig,
+
+  energyDno: {
+    title: "Distribution Network Operators",
+    api: "/api/setup/energy/dno",
+    fields: [{ name: "name", label: "Distribution Network Operator", required: true }],
+    columns: [{ name: "name", label: "Distribution Network Operator", sortable: true }],
+  } satisfies SetupConfig,
+
+  energySegments: {
+    title: "Segments / Classifications",
+    api: "/api/setup/energy/segments",
+    fields: [{ name: "name", label: "Segment / Classification", required: true }],
+    columns: [{ name: "name", label: "Segment / Classification", sortable: true }],
+  } satisfies SetupConfig,
 };

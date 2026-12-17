@@ -17,6 +17,13 @@ const displayText = (
   return String(value);
 };
 
+/** Connection sizes are kWh for energy sites. */
+const withKwh = (value: string | number | null | undefined): string => {
+  if (value === null || value === undefined || value === "") return "-";
+  const n = Number(value);
+  return Number.isFinite(n) ? `${n.toLocaleString("en-GB", { maximumFractionDigits: 3 })} kWh` : `${value} kWh`;
+};
+
 export function getSitesCellRenderers(slug: string) {
   return {
     site_no: (row: SitesListRow) => (
@@ -68,13 +75,13 @@ export function getSitesCellRenderers(slug: string) {
 
     connection_size: (row: SitesListRow) => (
       <span className="text-xs tabular-nums">
-        {displayText(row.connection_size)}
+        {withKwh(row.connection_size)}
       </span>
     ),
 
     connection_size_approved: (row: SitesListRow) => (
       <span className="text-xs tabular-nums">
-        {displayText(row.connection_size_approved)}
+        {withKwh(row.connection_size_approved)}
       </span>
     ),
 

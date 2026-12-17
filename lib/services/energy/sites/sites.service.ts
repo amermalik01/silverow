@@ -23,6 +23,29 @@ const SITE_SEQUENCE = "energy_site";
 
 let clientSiteNoColumn: Promise<void> | null = null;
 
+/** Adds 'kWh' to connection_unit when it is an enum, and drops any CHECK that limits it. */
+const ALLOW_KWH_UNIT_SQL = `
+DO $$
+DECLARE
+  c record;
+  dtype text;
+  typ text;
+BEGIN
+  SELECT data_type, udt_name INTO dtype, typ
+    FROM information_schema.columns
+   WHERE table_schema = current_schema() AND table_name = 'energy_sites' AND column_name = 'connection_unit';
+  IF dtype = 'USER-DEFINED' THEN
+    EXECUTE format('ALTER TYPE %I ADD VALUE IF NOT EXISTS %L', typ, 'kWh');
+  END IF;
+  FOR c IN
+    SELECT conname FROM pg_constraint
+     WHERE conrelid = 'energy_sites'::regclass AND contype = 'c'
+       AND pg_get_constraintdef(oid) ILIKE '%connection_unit%'
+  LOOP
+    EXECUTE format('ALTER TABLE energy_sites DROP CONSTRAINT %I', c.conname);
+  END LOOP;
+END $$;`;
+
 /**
  * The client's own site number lives in client_site_no (Site No. is generated).
  * Added here as well as in scripts/sql/2026-12-16_energy_site_numbers.sql, so the
@@ -31,7 +54,14 @@ let clientSiteNoColumn: Promise<void> | null = null;
 function ensureClientSiteNoColumn(): Promise<void> {
   if (!clientSiteNoColumn) {
     clientSiteNoColumn = pool
-      .query(`ALTER TABLE energy_sites ADD COLUMN IF NOT EXISTS client_site_no text`)
+      .query(
+        `ALTER TABLE energy_sites
+           ADD COLUMN IF NOT EXISTS client_site_no text,
+           ADD COLUMN IF NOT EXISTS segment text,
+           ADD COLUMN IF NOT EXISTS site_name text`,
+      )
+      // Connection sizes are always kWh now: let connection_unit hold 'kWh'
+      .then(() => pool.query(ALLOW_KWH_UNIT_SQL))
       .then(() => undefined)
       .catch((error: unknown) => {
         clientSiteNoColumn = null;
@@ -75,12 +105,14 @@ const nullable = (value: string): string | null =>
   value.trim() ? value.trim() : null;
 
 const unitToDb = (value: string): string => {
+  if (value === "KWH") return "kWh";
   if (value === "KW") return "kW";
   if (value === "KVA") return "kVA";
   return value;
 };
 
-const unitFromDb = (value: unknown): "KW" | "KVA" | "MW" | "MVA" => {
+const unitFromDb = (value: unknown): "KWH" | "KW" | "KVA" | "MW" | "MVA" => {
+  if (value === "kWh" || value === null || value === undefined || value === "") return "KWH";
   if (value === "kVA") return "KVA";
   if (value === "MW") return "MW";
   if (value === "MVA") return "MVA";
@@ -375,7 +407,8 @@ function siteValues(companyId: string, payload: EnergySitePayload): unknown[] {
     nullable(site.distributor_network_operator),
     site.connection_size,
     site.connection_size_approved,
-    unitToDb(site.connection_size_unit),
+    // Energy sites always use kWh
+    unitToDb("KWH"),
     nullable(firstBess?.brand ?? ""),
     nullable(firstBess?.model ?? ""),
     firstBess?.capacity_kw ?? null,
@@ -387,6 +420,8 @@ function siteValues(companyId: string, payload: EnergySitePayload): unknown[] {
     site.payment_currency,
     site.status,
     nullable(site.client_site_no ?? ""),
+    nullable(site.segments ?? ""),
+    nullable(site.site_name ?? ""),
   ];
 }
 
@@ -396,10 +431,10 @@ function mapSite(row: DbRow): Record<string, unknown> {
     company_id: row.company_id,
     site_no: asText(row.site_no),
     client_site_no: asText(row.client_site_no),
-    site_name: "",
+    site_name: asText(row.site_name),
     gsp_uk: asText(row.gsp_uk),
     distributor_network_operator: asText(row.distributor_network_operator),
-    segments: "",
+    segments: asText(row.segment),
     connection_size: asNumber(row.connection_size),
     connection_size_approved: asNumber(row.connection_size_approved),
     connection_size_unit: unitFromDb(row.connection_unit),
@@ -536,10 +571,10 @@ export class EnergySiteService {
           bess_brand, bess_model, bess_capacity_kw,
           bess_function, ups, service_interval_months,
           service_documentation, payment_terms,
-          payment_currency, status, client_site_no
+          payment_currency, status, client_site_no, segment, site_name
         ) VALUES (
           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
-          $11,$12,$13,$14,$15,$16,$17,$18
+          $11,$12,$13,$14,$15,$16,$17,$18,$19,$20
         ) RETURNING id`,
         values,
       );
@@ -589,8 +624,10 @@ export class EnergySiteService {
           payment_currency=$16,
           status=$17,
           client_site_no=$18,
+          segment=$19,
+          site_name=$20,
           updated_at=NOW()
-         WHERE company_id=$1 AND id=$19
+         WHERE company_id=$1 AND id=$21
            AND deleted_at IS NULL
          RETURNING id`,
         [...values, siteId],
@@ -661,7 +698,7 @@ export class EnergySiteService {
 
     const sortColumns: Record<string, string> = {
       site_no: "s.site_no",
-      site_name: "s.site_no",
+      site_name: "s.site_name",
       client_site_no: "s.client_site_no",
       gsp_uk: "s.gsp_uk",
       distributor_network_operator: "s.distributor_network_operator",
@@ -683,6 +720,7 @@ export class EnergySiteService {
       conditions.push(`(
         s.site_no ILIKE $${index}
         OR s.client_site_no ILIKE $${index}
+        OR s.site_name ILIKE $${index}
         OR s.gsp_uk ILIKE $${index}
         OR s.distributor_network_operator ILIKE $${index}
         OR s.bess_brand ILIKE $${index}
@@ -721,7 +759,7 @@ export class EnergySiteService {
         s.id,
         s.site_no,
         s.client_site_no,
-        NULL::text AS site_name,
+        s.site_name,
         s.gsp_uk,
         s.distributor_network_operator,
         s.connection_size,
@@ -732,7 +770,7 @@ export class EnergySiteService {
           WHEN s.bess_function = 'TRADING' THEN 'Trading'
           ELSE s.bess_function
         END AS bess_function_trading,
-        NULL::text AS segments,
+        s.segment AS segments,
         s.status,
         (
           SELECT COUNT(*)::integer

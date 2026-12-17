@@ -32,6 +32,7 @@ export const MAX_ATTACHMENT_FOLDERS = 8;
 /** Per-module overrides of the folder limit (smaller panels, simpler needs). */
 const SCOPE_MAX_FOLDERS: Record<string, number> = {
   prospect: 4,
+  energy_site: 6,
 };
 
 /** Folder labels are kept short so they show in full on the folder cards. */

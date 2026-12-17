@@ -40,6 +40,7 @@ type DashboardData = {
   recentSites: {
     id: string;
     siteNo: string | null;
+    siteName?: string | null;
     dno: string | null;
     mpan: string | null;
     active: boolean;
@@ -78,11 +79,11 @@ const SERVICE_LABELS: Record<string, string> = {
 const nice = (map: Record<string, string>, v: string | null) =>
   v ? map[v.toUpperCase()] ?? v.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : "—";
 
-/** kW, or MW from 1,000 kW. */
-const power = (kw: number) =>
-  kw >= 1000
-    ? `${(kw / 1000).toLocaleString("en-GB", { maximumFractionDigits: 2 })} MW`
-    : `${kw.toLocaleString("en-GB", { maximumFractionDigits: 1 })} kW`;
+/** Connection capacity in kWh (MWh from 1,000 kWh). */
+const power = (kwh: number) =>
+  kwh >= 1000
+    ? `${(kwh / 1000).toLocaleString("en-GB", { maximumFractionDigits: 2 })} MWh`
+    : `${kwh.toLocaleString("en-GB", { maximumFractionDigits: 1 })} kWh`;
 
 const shortDate = (iso: string | null) => {
   if (!iso) return "—";
@@ -384,7 +385,9 @@ export default function SiteDashboard({ slug, period, onViewAll }: Props) {
                       <Link href={siteHref(site.id)} className="block truncate font-medium text-emerald-800 hover:underline dark:text-emerald-400" title={site.siteNo ?? ""}>
                         {site.siteNo || "—"}
                       </Link>
-                      <span className="font-mono text-[11px] text-slate-400">{site.mpan ? `MPAN ${site.mpan}` : "No meter"}</span>
+                      <span className="block truncate text-[11px] text-slate-500" title={site.siteName ?? ""}>
+                        {site.siteName || (site.mpan ? `MPAN ${site.mpan}` : "No meter")}
+                      </span>
                     </td>
                     <td className="max-w-[140px] truncate px-3 py-2.5 text-slate-700 dark:text-slate-300">{site.dno || "—"}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-slate-700 dark:text-slate-300">{shortDate(site.createdAt)}</td>

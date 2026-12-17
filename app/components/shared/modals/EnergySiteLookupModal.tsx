@@ -12,6 +12,7 @@ export type EnergySiteLookupRecord = {
   id: string;
   site_no: string;
   client_site_no?: string;
+  site_name?: string;
   gsp_uk?: string;
   distributor_network_operator?: string;
   mpan_no?: string;
@@ -29,10 +30,8 @@ type Props = {
   onClear?: () => void;
 };
 
-const unitLabel = (u?: string) => {
-  const v = (u || "").toUpperCase();
-  return v === "KW" ? "kW" : v === "KVA" ? "kVA" : v === "MW" ? "MW" : v === "MVA" ? "MVA" : u || "";
-};
+/** Energy sites use kWh. */
+const unitLabel = () => "kWh";
 
 export default function EnergySiteLookupModal({ open, onClose, onSelect, selectedId, onClear }: Props) {
   const [loading, setLoading] = useState(false);
@@ -137,7 +136,7 @@ export default function EnergySiteLookupModal({ open, onClose, onSelect, selecte
             <input
               type="text"
               autoFocus
-              placeholder="Type to search site no., client site no., MPAN, DNO..."
+              placeholder="Type to search site no., name, client site no., MPAN, DNO..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
@@ -169,6 +168,7 @@ export default function EnergySiteLookupModal({ open, onClose, onSelect, selecte
             <thead>
               <tr className="sticky top-0 z-10 bg-emerald-800 text-emerald-50 dark:bg-emerald-900">
                 <th className="p-2.5 text-left font-semibold">Site No.</th>
+                <th className="p-2.5 text-left font-semibold">Site Name</th>
                 <th className="p-2.5 text-left font-semibold">Client Site No.</th>
                 <th className="p-2.5 text-left font-semibold">Primary MPAN</th>
                 <th className="p-2.5 text-left font-semibold">DNO</th>
@@ -181,7 +181,7 @@ export default function EnergySiteLookupModal({ open, onClose, onSelect, selecte
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
               {error && (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-rose-600">
+                  <td colSpan={8} className="py-12 text-center text-rose-600">
                     {error}
                   </td>
                 </tr>
@@ -189,7 +189,7 @@ export default function EnergySiteLookupModal({ open, onClose, onSelect, selecte
 
               {!error && !loading && sites.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-500">
+                  <td colSpan={8} className="py-12 text-center text-slate-500">
                     No energy sites found matching your query
                   </td>
                 </tr>
@@ -197,7 +197,7 @@ export default function EnergySiteLookupModal({ open, onClose, onSelect, selecte
 
               {!error && loading && sites.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-500">
+                  <td colSpan={8} className="py-12 text-center text-slate-500">
                     Loading energy sites...
                   </td>
                 </tr>
@@ -225,13 +225,14 @@ export default function EnergySiteLookupModal({ open, onClose, onSelect, selecte
                         )}
                       </span>
                     </td>
-                    <td className="p-2.5 font-medium text-slate-900 dark:text-slate-100">{site.client_site_no || "—"}</td>
+                    <td className="p-2.5 font-medium text-slate-900 dark:text-slate-100">{site.site_name || "—"}</td>
+                    <td className="p-2.5 text-slate-600 dark:text-slate-400">{site.client_site_no || "—"}</td>
                     <td className="p-2.5 font-mono text-slate-600 dark:text-slate-400">{site.mpan_no || "—"}</td>
                     <td className="p-2.5 text-slate-600 dark:text-slate-400">{site.distributor_network_operator || "—"}</td>
                     <td className="p-2.5 text-slate-600 dark:text-slate-400">{site.gsp_uk || "—"}</td>
                     <td className="p-2.5 text-right font-mono text-slate-600 dark:text-slate-400">
                       {site.connection_size_approved !== null && site.connection_size_approved !== undefined
-                        ? `${Number(site.connection_size_approved).toLocaleString("en-GB")} ${unitLabel(site.connection_unit)}`
+                        ? `${Number(site.connection_size_approved).toLocaleString("en-GB")} ${unitLabel()}`
                         : "—"}
                     </td>
                     <td className="p-2.5 text-center" onClick={(e) => e.stopPropagation()}>

@@ -92,3 +92,44 @@ export function toPickerDate(value?: string | null): Date | undefined {
 export function fromPickerDate(date: Date | undefined): string {
   return date ? format(date, "yyyy-MM-dd") : "";
 }
+
+/** On / off switch with a label, same as the parties form (Anonymous Customer / Supplier). */
+export function SiteSwitchPill({
+  checked,
+  disabled,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => !disabled && onChange(!checked)}
+      className={`inline-flex items-center gap-2 text-sm font-medium transition-colors ${
+        disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+      }`}
+    >
+      <span
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
+          checked
+            ? "border-emerald-600 bg-emerald-600"
+            : "border-slate-300 bg-slate-200 dark:border-slate-700 dark:bg-slate-800"
+        }`}
+      >
+        <span
+          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-2xs transition-transform ${
+            checked ? "translate-x-4.5" : "translate-x-0.5"
+          }`}
+        />
+      </span>
+      <span className="text-slate-700 dark:text-slate-200">{label}</span>
+    </button>
+  );
+}

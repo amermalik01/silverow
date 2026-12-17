@@ -24,6 +24,9 @@ interface Props {
   onClose?: () => void;
   /** Figure cards open the matching tab. */
   onOpenTab?: (tab: SiteTabKey) => void;
+  /** Site name changes (editable in the header while editing, like the item name). */
+  onNameChange?: (value: string) => void;
+  nameError?: string;
 }
 
 const shortDate = (value?: string | null) => {
@@ -47,8 +50,13 @@ export default function SiteDetailHeader({
   onCancelEdit,
   onClose,
   onOpenTab,
+  onNameChange,
+  nameError,
 }: Props) {
   const [statusModalOpen, setStatusModalOpen] = useState(false);
+  /* New sites open with the name input ready */
+  const [editingNameState, setEditingName] = useState(() => isNew);
+  const editingName = isEditing && Boolean(onNameChange) && (editingNameState || Boolean(nameError));
   const [statusLoading, setStatusLoading] = useState(false);
 
   const isActive = site.status === 1;
@@ -172,7 +180,7 @@ export default function SiteDetailHeader({
   const solidButton =
     "flex h-9 items-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-60";
 
-  const title = site.site_name?.trim() || site.site_no?.trim() || (isNew ? "New Energy Site" : "Energy Site");
+  const title = site.site_name?.trim() || (isNew ? "New Energy Site" : "Unnamed site");
   const subtitle = [site.distributor_network_operator, site.gsp_uk ? `GSP ${site.gsp_uk}` : ""].filter(Boolean).join(" · ");
 
   return (
@@ -186,9 +194,58 @@ export default function SiteDetailHeader({
             </div>
 
             <div className="min-w-0">
-              <h1 className="truncate text-xl font-bold text-slate-950 dark:text-white" title={title}>
-                {title}
-              </h1>
+              {editingName ? (
+                <div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      autoFocus
+                      value={site.site_name || ""}
+                      onChange={(event) => onNameChange?.(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === "Escape") setEditingName(false);
+                      }}
+                      placeholder="Site name"
+                      aria-label="Site name"
+                      maxLength={150}
+                      className={`h-9 w-[min(28rem,70vw)] rounded-md border bg-white px-3 text-base font-semibold text-slate-900 outline-none focus:ring-2 dark:bg-slate-950 dark:text-slate-100 ${
+                        nameError
+                          ? "border-red-400 focus:border-red-500 focus:ring-red-100"
+                          : "border-emerald-300 focus:border-emerald-600 focus:ring-emerald-100"
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setEditingName(false)}
+                      title="Finish editing"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
+                    >
+                      <Icon icon="lucide:check" />
+                    </button>
+                  </div>
+                  {nameError && <p className="mt-1 text-xs text-red-600">{nameError}</p>}
+                </div>
+              ) : (
+                <div className="flex min-w-0 items-center gap-2">
+                  <h1
+                    className={`truncate text-xl font-bold ${
+                      site.site_name?.trim() ? "text-slate-950 dark:text-white" : "text-slate-400"
+                    }`}
+                    title={title}
+                  >
+                    {title}
+                  </h1>
+                  {isEditing && onNameChange && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingName(true)}
+                      title="Edit site name"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
+                    >
+                      <Icon icon="lucide:pencil" />
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 {/* <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
                   Site No. {site.site_no || (isNew ? "Auto" : "—")}
@@ -246,7 +303,15 @@ export default function SiteDetailHeader({
                   <Icon icon={saving ? "svg-spinners:180-ring-with-bg" : "lucide:save"} className="h-4 w-4" />
                   {saving ? "Saving..." : "Save"}
                 </button>
-                <button type="button" onClick={onCancelEdit} disabled={saving} className={outlineButton}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingName(false);
+                    onCancelEdit?.();
+                  }}
+                  disabled={saving}
+                  className={outlineButton}
+                >
                   Cancel
                 </button>
               </>

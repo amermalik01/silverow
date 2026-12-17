@@ -36,7 +36,7 @@ const pctChange = (current: number, previous: number): number | null => {
   return Math.round(((current - previous) / Math.abs(previous)) * 1000) / 10;
 };
 
-/** Connection size in kW: MW / MVA count as 1,000. */
+/** Connection size in kWh (sites use kWh; older MW / MVA records count as 1,000). */
 const KW = (col: string) =>
   `COALESCE(${col}, 0) * CASE WHEN UPPER(COALESCE(s.connection_unit::text, '')) LIKE 'M%' THEN 1000 ELSE 1 END`;
 
@@ -174,7 +174,8 @@ export async function GET(req: NextRequest) {
       "recent",
       async () => {
         const r = await pool.query(
-          `SELECT s.id, s.site_no, s.distributor_network_operator AS dno, s.status, s.created_at,
+          `SELECT s.id, s.site_no, (to_jsonb(s)->>'site_name') AS site_name,
+                  s.distributor_network_operator AS dno, s.status, s.created_at,
                   (SELECT m.mpan_no FROM energy_site_meters m
                     WHERE m.company_id = s.company_id AND m.site_id = s.id
                     ORDER BY m.position LIMIT 1) AS mpan_no
@@ -187,6 +188,7 @@ export async function GET(req: NextRequest) {
         return r.rows.map((row) => ({
           id: String(row.id),
           siteNo: row.site_no ? String(row.site_no) : null,
+          siteName: row.site_name ? String(row.site_name) : null,
           dno: row.dno ? String(row.dno) : null,
           mpan: row.mpan_no ? String(row.mpan_no) : null,
           active: Number(row.status) === 1,
