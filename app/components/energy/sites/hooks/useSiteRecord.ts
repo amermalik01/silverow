@@ -111,6 +111,10 @@ function normalizeSite(record: SiteGetResponse): SitesFormData {
     service_notes: textValue(source.service_notes),
 
     payment_frequency: source.payment_frequency ?? "QUARTERLY",
+    payment_party_type: source.payment_party_type ?? "",
+    payment_party_id: textValue(source.payment_party_id),
+    payment_party_code: textValue(source.payment_party_code),
+    payment_party_name: textValue(source.payment_party_name),
     allow_partial_payments: source.allow_partial_payments ?? true,
     payment_currency: source.payment_currency ?? "GBP",
     contract_amount: numericValue(source.contract_amount),

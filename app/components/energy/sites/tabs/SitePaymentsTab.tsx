@@ -1,19 +1,24 @@
 // app/components/energy/sites/tabs/SitePaymentsTab.tsx
-
+// Site payments: who the schedule is with (one customer or one supplier), how often it is
+// paid and the annual amount. The schedule below is kept per year and its rows link to
+// posted sales invoices (customer) or purchase invoices (supplier).
 
 "use client";
 
-import type { Dispatch, ReactNode, SetStateAction } from "react";
-import type { SitesFormData, PaymentFrequency } from "@/types/sites";
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { Icon } from "@iconify/react";
+import type { SitesFormData, PaymentFrequency, SitePaymentPartyType } from "@/types/sites";
 
 import NumericTextInput from "@/components/ui/NumericTextInput";
+import CustomerLookupModal, { type CustomerLookupItem } from "@/app/components/shared/modals/CustomerLookupModal";
+import SupplierLookupModal, { type SupplierLookupItem } from "@/app/components/shared/modals/SupplierLookupModal";
 import SitePaymentSchedule from "../components/SitePaymentSchedule";
 import {
   siteCardClass,
   siteInputClass,
   siteLabelClass,
   SiteSectionTitle,
-  siteReadonlyBoxClass,
+  SiteSwitchPill,
 } from "../siteStyles";
 
 interface Props {
@@ -24,150 +29,182 @@ interface Props {
 }
 
 const inputClass = siteInputClass;
-
 const labelClass = siteLabelClass;
 
-interface FormFieldProps {
-  label: string;
-  error?: string;
-  children: ReactNode;
-  alignStart?: boolean;
-}
+const FREQUENCY_HINT: Record<PaymentFrequency, string> = {
+  MONTHLY: "12 payments a year",
+  QUARTERLY: "4 payments a year",
+  ANNUALLY: "1 payment a year",
+  CUSTOM: "Add payment rows yourself",
+};
 
 function FormField({
   label,
   error,
   children,
   alignStart = false,
-}: FormFieldProps) {
+}: {
+  label: string;
+  error?: string;
+  children: ReactNode;
+  alignStart?: boolean;
+}) {
   return (
-    <div
-      className={`grid grid-cols-3 gap-2 ${
-        alignStart ? "items-start" : "items-center"
-      }`}
-    >
-      <label className={`${labelClass} ${alignStart ? "pt-2" : ""}`}>
-        {label}
-      </label>
-
+    <div className={`grid grid-cols-3 gap-2 ${alignStart ? "items-start" : "items-center"}`}>
+      <label className={`${labelClass} ${alignStart ? "pt-2" : ""}`}>{label}</label>
       <div className="col-span-2">
         {children}
-
-        {error && (
-          <p className="mt-1 text-[11px] text-red-500">
-            {error}
-          </p>
-        )}
+        {error && <p className="mt-1 text-[11px] text-red-500">{error}</p>}
       </div>
     </div>
   );
 }
 
-export default function SitePaymentsTab({
-  site,
-  setSiteRec,
-  errors,
-  isReadonly = false,
-}: Props) {
-  const updateSite = <K extends keyof SitesFormData>(
-    key: K,
-    value: SitesFormData[K],
-  ) => {
-    setSiteRec((prev) => ({
-      ...prev,
-      [key]: value,
-    }));
+export default function SitePaymentsTab({ site, setSiteRec, errors, isReadonly = false }: Props) {
+  const [partyModal, setPartyModal] = useState(false);
+  const [pendingType, setPendingType] = useState<SitePaymentPartyType | null>(null);
+
+  const updateSite = <K extends keyof SitesFormData>(key: K, value: SitesFormData[K]) => {
+    setSiteRec((prev) => ({ ...prev, [key]: value }));
   };
 
-  const scheduledTotal = site.payment_schedules.reduce(
-    (sum, payment) => sum + Number(payment.amount || 0),
-    0,
-  );
+  const partyType = site.payment_party_type;
+  const linkedRows = site.payment_schedules.filter((p) => p.invoice_id).length;
 
-  const contractAmount = Number(site.contract_amount ?? 0);
+  /** Changing the party (or its type) drops invoice links: they belong to the old party. */
+  const applyParty = (type: SitePaymentPartyType | "", id: string, code: string, name: string) => {
+    setSiteRec((prev) => {
+      const changed = prev.payment_party_type !== type || prev.payment_party_id !== id;
+      return {
+        ...prev,
+        payment_party_type: type,
+        payment_party_id: id,
+        payment_party_code: code,
+        payment_party_name: name,
+        payment_schedules: changed
+          ? prev.payment_schedules.map((p) =>
+              p.invoice_id
+                ? { ...p, invoice_type: "", invoice_id: null, invoice_source: null, invoice_no: null }
+                : p,
+            )
+          : prev.payment_schedules,
+      };
+    });
+  };
 
-  const coveragePercentage =
-    contractAmount > 0
-      ? (scheduledTotal / contractAmount) * 100
-      : 0;
+  const chooseType = (type: SitePaymentPartyType) => {
+    if (type === partyType) return;
+    if (linkedRows > 0) {
+      setPendingType(type);
+      return;
+    }
+    applyParty(type, "", "", "");
+  };
 
-  const formatMoney = (value: number): string =>
-    new Intl.NumberFormat("en-GB", {
-      style: "currency",
-      currency: site.payment_currency || "GBP",
-    }).format(value);
+  const partyText = site.payment_party_id
+    ? [site.payment_party_code, site.payment_party_name].filter(Boolean).join(" – ")
+    : "";
 
   return (
     <div className="space-y-4">
       {/* Payment Configuration */}
       <section className={siteCardClass}>
-        <SiteSectionTitle>Payment Configuration</SiteSectionTitle>
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+          <SiteSectionTitle className="mb-0">Payment Configuration</SiteSectionTitle>
+          <SiteSwitchPill
+            label="Allow partial payments"
+            checked={site.allow_partial_payments}
+            disabled={isReadonly}
+            onChange={(value) => updateSite("allow_partial_payments", value)}
+          />
+        </div>
 
         <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
-          {/* Left Column */}
           <div className="space-y-3">
-            <FormField label="Payment Frequency">
-              <select
-                value={site.payment_frequency}
-                disabled={isReadonly}
-                onChange={(e) =>
-                  updateSite(
-                    "payment_frequency",
-                    e.target.value as PaymentFrequency,
-                  )
-                }
-                className={inputClass}
-              >
-                <option value="MONTHLY">Monthly</option>
-                <option value="QUARTERLY">Quarterly</option>
-                <option value="ANNUALLY">Annually</option>
-                <option value="CUSTOM">Custom</option>
-              </select>
+            <FormField label="Payment With">
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-900">
+                {(
+                  [
+                    { id: "CUSTOMER", label: "Customer", icon: "tabler:user-dollar", hint: "We receive · sales invoices" },
+                    { id: "SUPPLIER", label: "Supplier", icon: "tabler:truck-delivery", hint: "We pay · purchase invoices" },
+                  ] as const
+                ).map((opt) => {
+                  const active = partyType === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={isReadonly}
+                      onClick={() => chooseType(opt.id)}
+                      title={opt.hint}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold transition disabled:cursor-not-allowed ${
+                        active
+                          ? "bg-white text-emerald-700 shadow-sm ring-1 ring-emerald-200 dark:bg-slate-800 dark:text-emerald-300 dark:ring-emerald-800"
+                          : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                      }`}
+                    >
+                      <Icon icon={opt.icon} className="h-4 w-4" />
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </FormField>
 
             <FormField
-              label="Contract Amount"
-              error={errors.contract_amount}
+              label={partyType === "SUPPLIER" ? "Supplier" : partyType === "CUSTOMER" ? "Customer" : "Customer / Supplier"}
+              error={errors.payment_party_id}
             >
+              <button
+                type="button"
+                disabled={isReadonly || !partyType}
+                onClick={() => setPartyModal(true)}
+                title={!partyType ? "Choose Customer or Supplier first" : partyText || undefined}
+                className={`${inputClass} flex items-center justify-between gap-2 text-left`}
+              >
+                <span className={`truncate ${partyText ? "" : "text-slate-400"}`}>
+                  {partyText || (partyType ? `Select ${partyType === "SUPPLIER" ? "supplier" : "customer"}` : "Choose Customer or Supplier first")}
+                </span>
+                {!isReadonly && partyType && <Icon icon="tabler:external-link" className="h-4 w-4 shrink-0 text-slate-400" />}
+              </button>
+            </FormField>
+
+            <FormField label="Payment Frequency">
+              <div className="flex items-center gap-2">
+                <select
+                  value={site.payment_frequency}
+                  disabled={isReadonly}
+                  onChange={(e) => updateSite("payment_frequency", e.target.value as PaymentFrequency)}
+                  className={inputClass}
+                >
+                  <option value="MONTHLY">Monthly</option>
+                  <option value="QUARTERLY">Quarterly</option>
+                  <option value="ANNUALLY">Annually</option>
+                  <option value="CUSTOM">Custom</option>
+                </select>
+                <span className="shrink-0 text-[11px] text-slate-500">{FREQUENCY_HINT[site.payment_frequency]}</span>
+              </div>
+            </FormField>
+          </div>
+
+          <div className="space-y-3">
+            <FormField label="Annual Amount" error={errors.contract_amount}>
               <NumericTextInput
                 allowDecimals
                 decimalScale={2}
                 min={0}
                 disabled={isReadonly}
                 value={site.contract_amount ?? 0}
-                onChange={(value) =>
-                  updateSite("contract_amount", value)
-                }
+                onChange={(value) => updateSite("contract_amount", value)}
                 className={inputClass}
               />
             </FormField>
 
-            <FormField
-              label="Payment Terms / Notes"
-              alignStart
-            >
-              <textarea
-                rows={3}
-                value={site.payment_notes}
-                disabled={isReadonly}
-                onChange={(e) =>
-                  updateSite("payment_notes", e.target.value)
-                }
-                placeholder="Enter payment terms or contractual notes..."
-                className={inputClass}
-              />
-            </FormField>
-          </div>
-
-          {/* Right Column */}
-          <div className="space-y-3">
             <FormField label="Payment Currency">
               <select
                 value={site.payment_currency}
                 disabled={isReadonly}
-                onChange={(e) =>
-                  updateSite("payment_currency", e.target.value)
-                }
+                onChange={(e) => updateSite("payment_currency", e.target.value)}
                 className={inputClass}
               >
                 <option value="GBP">GBP - British Pound</option>
@@ -176,85 +213,85 @@ export default function SitePaymentsTab({
               </select>
             </FormField>
 
-            <FormField label="Partial Payments">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={site.allow_partial_payments}
-                  disabled={isReadonly}
-                  onChange={(e) =>
-                    updateSite(
-                      "allow_partial_payments",
-                      e.target.checked,
-                    )
-                  }
-                  className="h-4 w-4 rounded border-slate-300 accent-emerald-600"
-                />
-                Allow partial payments
-              </label>
+            <FormField label="Payment Terms / Notes" alignStart>
+              <textarea
+                rows={2}
+                value={site.payment_notes}
+                disabled={isReadonly}
+                onChange={(e) => updateSite("payment_notes", e.target.value)}
+                placeholder="Payment terms or contract notes..."
+                className={inputClass}
+              />
             </FormField>
           </div>
         </div>
       </section>
 
-      {/* Contract Schedule Coverage */}
-      {contractAmount > 0 && (
-        <section className={siteCardClass}>
-          <SiteSectionTitle>Contract Schedule Coverage</SiteSectionTitle>
+      {/* Payment Schedule (per year) */}
+      <SitePaymentSchedule site={site} setSiteRec={setSiteRec} errors={errors} isReadonly={isReadonly} />
 
-          <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
-            <div className="space-y-3">
-              <FormField label="Contract Value">
-                <div className={siteReadonlyBoxClass}>
-                  {formatMoney(contractAmount)}
-                </div>
-              </FormField>
-
-              <FormField label="Scheduled Amount">
-                <div className={siteReadonlyBoxClass}>
-                  {formatMoney(scheduledTotal)}
-                </div>
-              </FormField>
-            </div>
-
-            <div className="space-y-3">
-              <FormField label="Coverage">
-                <div className={siteReadonlyBoxClass}>
-                  {coveragePercentage.toFixed(1)}%
-                </div>
-              </FormField>
-
-              <div className="grid grid-cols-3 items-center gap-2">
-                <span className={labelClass}>
-                  Schedule Progress
-                </span>
-
-                <div className="col-span-2">
-                  <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                    <div
-                      className="h-full rounded-full bg-emerald-600 transition-all"
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.max(0, coveragePercentage),
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+      {/* Party lookups */}
+      {partyModal && partyType === "CUSTOMER" && (
+        <CustomerLookupModal
+          open={partyModal}
+          onClose={() => setPartyModal(false)}
+          onSelect={(c: CustomerLookupItem) => {
+            applyParty("CUSTOMER", c.id, c.customer_code || "", c.name);
+            setPartyModal(false);
+          }}
+        />
+      )}
+      {partyModal && partyType === "SUPPLIER" && (
+        <SupplierLookupModal
+          open={partyModal}
+          onClose={() => setPartyModal(false)}
+          onSelect={(s: SupplierLookupItem) => {
+            applyParty("SUPPLIER", s.id, s.supplier_code || "", s.name);
+            setPartyModal(false);
+          }}
+        />
       )}
 
-      {/* Payment Schedule */}
-      <SitePaymentSchedule
-        site={site}
-        setSiteRec={setSiteRec}
-        errors={errors}
-        isReadonly={isReadonly}
-      />
+      {/* Switching customer <-> supplier drops the invoice links */}
+      {pendingType && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-start gap-3 p-6">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-600">
+                <Icon icon="tabler:link-off" className="text-xl" />
+              </span>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Switch to {pendingType === "SUPPLIER" ? "Supplier" : "Customer"}?
+                </h3>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                  {linkedRows} payment {linkedRows === 1 ? "row is" : "rows are"} linked to{" "}
+                  {partyType === "SUPPLIER" ? "purchase" : "sales"} invoices. Switching removes those links (the rows stay).
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4 dark:border-slate-800 dark:bg-slate-950/30">
+              <button
+                type="button"
+                onClick={() => setPendingType(null)}
+                className="inline-flex h-9 items-center rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  applyParty(pendingType, "", "", "");
+                  setPendingType(null);
+                }}
+                className="inline-flex h-9 items-center rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white hover:bg-amber-700"
+              >
+                Switch and remove links
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

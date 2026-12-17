@@ -35,7 +35,13 @@ ALTER TABLE energy_site_services
   ADD COLUMN IF NOT EXISTS status text;
 ALTER TABLE energy_site_payments
   ADD COLUMN IF NOT EXISTS description text,
-  ADD COLUMN IF NOT EXISTS status text;`;
+  ADD COLUMN IF NOT EXISTS status text,
+  ADD COLUMN IF NOT EXISTS schedule_year integer,
+  ADD COLUMN IF NOT EXISTS period_no integer,
+  ADD COLUMN IF NOT EXISTS invoice_type text,
+  ADD COLUMN IF NOT EXISTS invoice_id uuid,
+  ADD COLUMN IF NOT EXISTS invoice_source text,
+  ADD COLUMN IF NOT EXISTS invoice_no text;`;
 
 /**
  * The form offers these values; when a column is an enum the missing values are added,
@@ -162,7 +168,9 @@ function ensureClientSiteNoColumn(): Promise<void> {
            ADD COLUMN IF NOT EXISTS contract_amount numeric(14,2),
            ADD COLUMN IF NOT EXISTS payment_notes text,
            ADD COLUMN IF NOT EXISTS bess_function_trading text,
-           ADD COLUMN IF NOT EXISTS bess_brand_model text`,
+           ADD COLUMN IF NOT EXISTS bess_brand_model text,
+           ADD COLUMN IF NOT EXISTS payment_party_type text,
+           ADD COLUMN IF NOT EXISTS payment_party_id uuid`,
       )
       .then(() => pool.query(CHILD_COLUMNS_SQL))
       .then(() => pool.query(ALLOW_FORM_VALUES_SQL))
@@ -452,6 +460,12 @@ async function syncChildren(
       nullable(payment.reference_no),
       nullable(payment.description ?? ""),
       payment.status,
+      payment.schedule_year ?? (payment.due_date ? Number(payment.due_date.slice(0, 4)) : null),
+      payment.period_no ?? null,
+      payment.invoice_type || null,
+      payment.invoice_id || null,
+      payment.invoice_id ? payment.invoice_source || null : null,
+      payment.invoice_id ? payment.invoice_no || null : null,
     ];
 
     if (payment.id) {
@@ -459,16 +473,19 @@ async function syncChildren(
         `UPDATE energy_site_payments SET
           due_date=$1, amount=$2, paid_amount=$3,
           paid_date=$4, reference=$5,
-          description=$6, status=$7
-         WHERE id=$8 AND company_id=$9 AND site_id=$10`,
+          description=$6, status=$7,
+          schedule_year=$8, period_no=$9,
+          invoice_type=$10, invoice_id=$11, invoice_source=$12, invoice_no=$13
+         WHERE id=$14 AND company_id=$15 AND site_id=$16`,
         [...values, payment.id, companyId, siteId],
       );
     } else {
       await client.query(
         `INSERT INTO energy_site_payments
           (company_id,site_id,due_date,amount,paid_amount,
-           paid_date,reference,description,status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+           paid_date,reference,description,status,
+           schedule_year,period_no,invoice_type,invoice_id,invoice_source,invoice_no)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
         [companyId, siteId, ...values],
       );
     }
@@ -519,6 +536,8 @@ function siteValues(companyId: string, payload: EnergySitePayload): unknown[] {
     nullable(site.payment_notes ?? ""),
     nullable(site.bess_function_trading ?? ""),
     nullable(site.bess_brand_model ?? ""),
+    site.payment_party_type || null,
+    site.payment_party_type && site.payment_party_id ? site.payment_party_id : null,
   ];
 }
 
@@ -554,6 +573,10 @@ function mapSite(row: DbRow): Record<string, unknown> {
     service_start_date: asDate(row.service_start_date),
     service_notes: asText(row.service_documentation),
     payment_frequency: asText(row.payment_frequency) || "QUARTERLY",
+    payment_party_type: asText(row.payment_party_type),
+    payment_party_id: asText(row.payment_party_id),
+    payment_party_code: asText(row.payment_party_code),
+    payment_party_name: asText(row.payment_party_name),
     allow_partial_payments: row.allow_partial_payments === false ? false : true,
     payment_currency: asText(row.payment_currency).trim(),
     contract_amount: asNumber(row.contract_amount),
@@ -568,8 +591,13 @@ export class EnergySiteService {
 
     try {
       const siteResult = await client.query<DbRow>(
-        `SELECT * FROM energy_sites
-         WHERE id=$1 AND company_id=$2 AND deleted_at IS NULL`,
+        `SELECT s.*,
+                pp.name AS payment_party_name,
+                CASE WHEN s.payment_party_type = 'SUPPLIER' THEN pp.supplier_code ELSE pp.customer_code END
+                  AS payment_party_code
+           FROM energy_sites s
+           LEFT JOIN parties pp ON pp.id = s.payment_party_id AND pp.company_id = s.company_id
+         WHERE s.id=$1 AND s.company_id=$2 AND s.deleted_at IS NULL`,
         [siteId, companyId],
       );
 
@@ -600,7 +628,7 @@ export class EnergySiteService {
         client.query<DbRow>(
           `SELECT * FROM energy_site_payments
            WHERE company_id=$1 AND site_id=$2
-           ORDER BY due_date, id`,
+           ORDER BY schedule_year NULLS FIRST, due_date, period_no NULLS LAST, id`,
           [companyId, siteId],
         ),
       ]);
@@ -649,6 +677,17 @@ export class EnergySiteService {
             status: asText(payment.status) || derivePaymentStatus(amount, paid),
             reference_no: asText(payment.reference),
             paid_date: asDate(payment.paid_date),
+            schedule_year:
+              payment.schedule_year !== null && payment.schedule_year !== undefined
+                ? Number(payment.schedule_year)
+                : payment.due_date
+                  ? Number(asDate(payment.due_date).slice(0, 4))
+                  : null,
+            period_no: payment.period_no === null || payment.period_no === undefined ? null : Number(payment.period_no),
+            invoice_type: asText(payment.invoice_type),
+            invoice_id: asText(payment.invoice_id) || null,
+            invoice_source: asText(payment.invoice_source) || null,
+            invoice_no: asText(payment.invoice_no) || null,
           };
         }),
       };
@@ -681,12 +720,13 @@ export class EnergySiteService {
           site_latitude, site_longitude, lease_site_type, occupation_basis,
           go_live_date, install_date, commissioning_date, optimizer,
           service_start_date, payment_frequency, allow_partial_payments,
-          contract_amount, payment_notes, bess_function_trading, bess_brand_model
+          contract_amount, payment_notes, bess_function_trading, bess_brand_model,
+          payment_party_type, payment_party_id
         ) VALUES (
           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
           $11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
           $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,
-          $31,$32,$33,$34,$35
+          $31,$32,$33,$34,$35,$36,$37
         ) RETURNING id`,
         values,
       );
@@ -763,8 +803,10 @@ export class EnergySiteService {
           payment_notes=$33,
           bess_function_trading=$34,
           bess_brand_model=$35,
+          payment_party_type=$36,
+          payment_party_id=$37,
           updated_at=NOW()
-         WHERE company_id=$1 AND id=$36
+         WHERE company_id=$1 AND id=$38
            AND deleted_at IS NULL
          RETURNING id`,
         [...values, siteId],

@@ -67,6 +67,12 @@ export const SitePaymentScheduleSchema = z
     status: z.enum(["PENDING", "PARTIAL", "PAID", "OVERDUE", "CANCELLED"]),
     reference_no: optionalText,
     paid_date: optionalDate,
+    schedule_year: z.number().int().min(2000).max(2100).nullable().optional(),
+    period_no: z.number().int().min(1).max(12).nullable().optional(),
+    invoice_type: z.enum(["SALES", "PURCHASE", ""]).nullable().optional(),
+    invoice_id: z.string().uuid().nullable().optional().or(z.literal("")),
+    invoice_source: z.string().nullable().optional(),
+    invoice_no: z.string().nullable().optional(),
   })
   .refine((value) => value.paid_amount <= value.amount, {
     path: ["paid_amount"],
@@ -120,6 +126,10 @@ export const SiteSchema = z
     service_notes: optionalText,
 
     payment_frequency: z.enum(["MONTHLY", "QUARTERLY", "ANNUALLY", "CUSTOM"]),
+    payment_party_type: z.enum(["CUSTOMER", "SUPPLIER", ""]).default(""),
+    payment_party_id: z.string().uuid().or(z.literal("")).default(""),
+    payment_party_code: z.string().optional(),
+    payment_party_name: z.string().optional(),
 
     allow_partial_payments: z.boolean(),
     payment_currency: z.string().trim().length(3),

@@ -74,6 +74,9 @@ export interface SiteServiceRecord {
   status: ServiceStatus;
 }
 
+/** Posted invoice a payment row is linked to (sales for a customer, purchase for a supplier). */
+export type SitePaymentInvoiceType = "SALES" | "PURCHASE";
+
 export interface SitePaymentSchedule {
   id?: string;
   description: string;
@@ -83,7 +86,19 @@ export interface SitePaymentSchedule {
   status: PaymentStatus;
   reference_no: string;
   paid_date: string;
+  /** Year the row belongs to (each year's schedule is kept). */
+  schedule_year?: number | null;
+  /** 1..12 (monthly), 1..4 (quarterly), 1 (annually); null for custom rows. */
+  period_no?: number | null;
+  invoice_type?: SitePaymentInvoiceType | "" | null;
+  invoice_id?: string | null;
+  /** sales_order | sales_invoice | purchase_order | purchase_invoice */
+  invoice_source?: string | null;
+  invoice_no?: string | null;
 }
+
+/** Who the site's payment schedule is with. */
+export type SitePaymentPartyType = "CUSTOMER" | "SUPPLIER";
 
 export interface SitesFormData {
   id?: string;
@@ -124,6 +139,12 @@ export interface SitesFormData {
   service_notes: string;
 
   payment_frequency: PaymentFrequency;
+  /** Customer (we receive, sales invoices) or supplier (we pay, purchase invoices). */
+  payment_party_type: SitePaymentPartyType | "";
+  payment_party_id: string;
+  /** Read-only, for display. */
+  payment_party_code?: string;
+  payment_party_name?: string;
   allow_partial_payments: boolean;
   payment_currency: string;
   contract_amount: number | null;
@@ -185,6 +206,10 @@ export const createDefaultSite = (): SitesFormData => ({
   service_notes: "",
 
   payment_frequency: "QUARTERLY",
+  payment_party_type: "",
+  payment_party_id: "",
+  payment_party_code: "",
+  payment_party_name: "",
   allow_partial_payments: true,
   payment_currency: "GBP",
   contract_amount: null,
