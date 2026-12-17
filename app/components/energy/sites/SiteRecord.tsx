@@ -219,6 +219,7 @@ export default function SiteRecord({ id, slug }: Props) {
                   recordId={id}
                   readonly={effectiveReadonly}
                   onRequestEdit={startEditing}
+                  sideBySide
                 />
               )}
             </>

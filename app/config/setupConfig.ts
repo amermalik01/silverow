@@ -610,4 +610,18 @@ export const setupConfig = {
     fields: [{ name: "name", label: "Segment / Classification", required: true }],
     columns: [{ name: "name", label: "Segment / Classification", sortable: true }],
   } satisfies SetupConfig,
+
+  energyLeaseTypes: {
+    title: "Lease Site Types",
+    api: "/api/setup/energy/lease_types",
+    fields: [{ name: "name", label: "Lease Site Type", required: true }],
+    columns: [{ name: "name", label: "Lease Site Type", sortable: true }],
+  } satisfies SetupConfig,
+
+  energyOccupationBasis: {
+    title: "Bases of Occupation",
+    api: "/api/setup/energy/occupation_basis",
+    fields: [{ name: "name", label: "Basis of Occupation (Agreement)", required: true }],
+    columns: [{ name: "name", label: "Basis of Occupation (Agreement)", sortable: true }],
+  } satisfies SetupConfig,
 };

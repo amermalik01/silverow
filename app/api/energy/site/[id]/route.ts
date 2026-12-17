@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getCompanyId } from "@/lib/auth/getCompanyId";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 import { EnergySitePayloadSchema } from "@/lib/validations/energy-site.schema";
 import { EnergySiteService } from "@/lib/services/energy/sites/sites.service";
 import { siteApiError } from "@/lib/services/energy/sites/site-api-response";
@@ -46,7 +48,11 @@ export async function PUT(request: Request, context: RouteContext) {
     const body: unknown = await request.json();
 
     const payload = EnergySitePayloadSchema.parse(body);
-    const result = await EnergySiteService.update(companyId, id, payload);
+    const session = await getServerSession(authOptions);
+    const result = await EnergySiteService.update(companyId, id, payload, {
+      id: session?.user?.id ?? null,
+      name: session?.user?.name ?? session?.user?.email ?? null,
+    });
 
     return NextResponse.json({
       success: true,

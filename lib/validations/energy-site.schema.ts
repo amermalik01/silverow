@@ -96,6 +96,14 @@ export const EnergySiteFieldsSchema = z.object({
   site_no: z.string().trim().max(60).default(""),
   client_site_no: z.string().trim().max(60).default(""),
   site_name: text,
+  site_latitude: numberOrNull.refine((v) => v === null || (v >= -90 && v <= 90), "Latitude must be between -90 and 90"),
+  site_longitude: numberOrNull.refine((v) => v === null || (v >= -180 && v <= 180), "Longitude must be between -180 and 180"),
+  lease_site_type: text,
+  occupation_basis: text,
+  go_live_date: dateOrEmpty,
+  install_date: dateOrEmpty,
+  commissioning_date: dateOrEmpty,
+  optimizer: z.string().trim().max(150).default(""),
   gsp_uk: text,
   distributor_network_operator: text,
   segments: text,
@@ -133,48 +141,12 @@ export const EnergySitePayloadSchema = z
       ctx.addIssue({ code: "custom", path, message });
     };
 
-    if (site.contract_amount !== null) {
-      issue(
-        ["site", "contract_amount"],
-        "Contract amount column is not available",
-      );
-    }
-    if (site.payment_notes) {
-      issue(["site", "payment_notes"], "Payment notes column is not available");
-    }
-    if (site.service_start_date) {
-      issue(
-        ["site", "service_start_date"],
-        "Service start date column is not available",
-      );
-    }
-    if (!site.allow_partial_payments) {
-      issue(
-        ["site", "allow_partial_payments"],
-        "Partial payment setting is not stored",
-      );
-    }
-    if (site.bess_function_trading) {
-      issue(
-        ["site", "bess_function_trading"],
-        "Trading notes column is not available",
-      );
-    }
+    // Contract amount, payment notes / frequency, partial payments, service start date and
+    // trading configuration are all stored now (they used to be refused here).
 
-    const paymentTerms = {
-      MONTHLY: "OTHER",
-      QUARTERLY: "QUARTERLY",
-      ANNUALLY: "OTHER",
-      CUSTOM: "OTHER",
-    } as const;
-
-    if (site.payment_frequency !== "QUARTERLY") {
-      issue(
-        ["site", "payment_frequency"],
-        `Cannot persist ${site.payment_frequency} distinctly in payment_terms`,
-      );
+    if (site.contract_amount !== null && site.contract_amount < 0) {
+      issue(["site", "contract_amount"], "Cannot be negative");
     }
-    void paymentTerms;
 
     if (site.connection_size !== null && site.connection_size < 0) {
       issue(["site", "connection_size"], "Cannot be negative");
@@ -219,14 +191,11 @@ export const EnergySitePayloadSchema = z
       }
       serials.add(serial);
 
-      if (unit.capacity_kwh !== null || unit.notes) {
-        issue(
-          ["bess_units", index],
-          "BESS kWh capacity and notes are not stored in the current schema",
-        );
-      }
       if (unit.capacity_kw !== null && unit.capacity_kw < 0) {
         issue(["bess_units", index, "capacity_kw"], "Cannot be negative");
+      }
+      if (unit.capacity_kwh !== null && unit.capacity_kwh < 0) {
+        issue(["bess_units", index, "capacity_kwh"], "Cannot be negative");
       }
     });
 
@@ -234,24 +203,8 @@ export const EnergySitePayloadSchema = z
       if (!service.service_date) {
         issue(["services", index, "service_date"], "Service date is required");
       }
-      if (
-        service.service_type === "PREVENTIVE" ||
-        service.service_type === "OTHER"
-      ) {
-        issue(
-          ["services", index, "service_type"],
-          "Service type is not supported by the database",
-        );
-      }
-      if (
-        service.performed_by ||
-        service.cost !== null ||
-        service.status !== "SCHEDULED"
-      ) {
-        issue(
-          ["services", index],
-          "Service performer, cost and status are not stored in the current schema",
-        );
+      if (service.cost !== null && service.cost < 0) {
+        issue(["services", index, "cost"], "Cannot be negative");
       }
       if (
         service.next_service_date &&
@@ -265,28 +218,8 @@ export const EnergySitePayloadSchema = z
       }
     });
 
-    payment_schedules.forEach((payment, index) => {
-      if (payment.description) {
-        issue(
-          ["payment_schedules", index, "description"],
-          "Payment description is not stored",
-        );
-      }
-
-      const expectedStatus =
-        payment.paid_amount === 0
-          ? "PENDING"
-          : payment.paid_amount >= payment.amount
-            ? "PAID"
-            : "PARTIAL";
-
-      if (payment.status !== expectedStatus) {
-        issue(
-          ["payment_schedules", index, "status"],
-          `Status must be ${expectedStatus} for the supplied paid amount`,
-        );
-      }
-    });
+    // Payment description and status are stored as entered (Overdue / Cancelled can be chosen).
+    void payment_schedules;
   });
 
 export type EnergySitePayload = z.infer<typeof EnergySitePayloadSchema>;

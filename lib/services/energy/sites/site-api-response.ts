@@ -22,13 +22,10 @@ export function siteApiError(error: unknown): NextResponse {
       const path = issue.path.map(String).join(".");
       const key = path || "global";
 
-      if (!errors[key]) {
-        errors[key] = issue.message;
-      }
-
-      // The UI uses top-level field paths without "site.".
-      if (key.startsWith("site.")) {
-        errors[key.slice(5)] = issue.message;
+      // The UI uses top-level field paths without "site." (one entry per field).
+      const uiKey = key.startsWith("site.") ? key.slice(5) : key;
+      if (!errors[uiKey]) {
+        errors[uiKey] = issue.message;
       }
     }
 
@@ -50,6 +47,8 @@ export function siteApiError(error: unknown): NextResponse {
   }
 
   if (isPostgresError(error)) {
+    console.error("Energy site database error:", error);
+
     if (error.code === "23505") {
       const message =
         error.constraint === "energy_sites_company_site_no_active_uq"
@@ -80,7 +79,9 @@ export function siteApiError(error: unknown): NextResponse {
       return NextResponse.json(
         {
           success: false,
-          error: "A database validation constraint was violated.",
+          error: error.constraint
+            ? `The site could not be saved: it breaks the database rule "${error.constraint}".`
+            : "A database validation constraint was violated.",
         },
         { status: 400 },
       );
@@ -88,7 +89,10 @@ export function siteApiError(error: unknown): NextResponse {
 
     if (error.code === "22P02") {
       return NextResponse.json(
-        { success: false, error: "Invalid identifier or data format." },
+        {
+          success: false,
+          error: "A value could not be saved because the database does not accept it (invalid identifier or option).",
+        },
         { status: 400 },
       );
     }

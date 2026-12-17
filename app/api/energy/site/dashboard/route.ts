@@ -12,8 +12,8 @@ export const revalidate = 0;
  *
  * Energy Sites dashboard (same layout as the Items dashboard):
  *   - KPIs: total / active sites (vs. start of period), approved grid capacity,
- *     payments outstanding and overdue
- *   - sites by BESS function, monthly payments due vs. paid
+ *     revenue (posted sales invoices less credit notes on lines linked to a site)
+ *   - sites by BESS function, payment reminders (overdue / due in the next 30 days)
  *   - recent sites, services coming due
  */
 
@@ -53,7 +53,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Choose a valid period." }, { status: 400 });
   }
 
-  const [counts, capacity, payments, currency, functions, monthly, recent, services] = await Promise.all([
+  // Previous period of the same length, for the revenue change
+  const fromD = new Date(`${from}T00:00:00Z`);
+  const toD = new Date(`${to}T00:00:00Z`);
+  const days = Math.round((toD.getTime() - fromD.getTime()) / 86_400_000) + 1;
+  const prevTo = new Date(fromD.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const prevFrom = new Date(fromD.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+
+  const [counts, capacity, payments, currency, functions, revenue, reminders, recent, services] = await Promise.all([
     safe(
       "counts",
       async () => {
@@ -140,35 +147,103 @@ export async function GET(req: NextRequest) {
       [] as { name: string; value: number }[],
     ),
     safe(
-      "monthly",
+      "revenue",
       async () => {
+        // Base-currency net value of posted sales invoices on lines linked to an energy site,
+        // less posted credit notes on linked lines (link: Site button on the line).
         const r = await pool.query(
-          `WITH months AS (
-             SELECT to_char(m, 'YYYY-MM') AS month
-               FROM generate_series(date_trunc('month', $2::date), date_trunc('month', $3::date), interval '1 month') m
-           ),
-           due AS (
-             SELECT to_char(p.due_date, 'YYYY-MM') AS month, SUM(COALESCE(p.amount, 0)) AS amount
-               FROM energy_site_payments p
-              WHERE p.company_id = $1 AND p.due_date BETWEEN $2::date AND $3::date
-              GROUP BY 1
-           ),
-           paid AS (
-             SELECT to_char(p.paid_date, 'YYYY-MM') AS month, SUM(COALESCE(p.paid_amount, 0)) AS amount
-               FROM energy_site_payments p
-              WHERE p.company_id = $1 AND p.paid_date BETWEEN $2::date AND $3::date
-              GROUP BY 1
+          `WITH lines AS (
+             SELECT so.company_id,
+                    COALESCE(so.posting_date, so.posted_at, so.order_date)::date AS posting_date,
+                    (to_jsonb(ol)->>'energy_site_id') AS site_id,
+                    COALESCE(ol.net_amount,
+                             COALESCE(ol.quantity, 0) * COALESCE(ol.unit_price, 0) - COALESCE(ol.discount_amount, 0))
+                      * COALESCE(NULLIF(so.exchange_rate, 0), 1) AS amount
+               FROM sales_order_lines ol
+               JOIN sales_orders so ON so.id = ol.sales_order_id
+              WHERE so.company_id = $1
+                AND so.is_posted = true
+                AND COALESCE(ol.is_deleted, false) = false
+             UNION ALL
+             SELECT cn.company_id,
+                    cn.posting_date::date,
+                    (to_jsonb(cl)->>'energy_site_id'),
+                    -COALESCE(cl.net_amount,
+                              COALESCE(cl.quantity, 0) * COALESCE(cl.unit_price, 0) - COALESCE(cl.discount_amount, 0))
+                      * COALESCE(NULLIF(cn.exchange_rate, 0), 1)
+               FROM credit_note_lines cl
+               JOIN credit_notes cn ON cn.id = cl.credit_note_id
+              WHERE cn.company_id = $1
+                AND cn.is_posted = true
+                AND COALESCE(cl.is_deleted, false) = false
            )
-           SELECT months.month, COALESCE(due.amount, 0) AS due, COALESCE(paid.amount, 0) AS paid
-             FROM months
-             LEFT JOIN due ON due.month = months.month
-             LEFT JOIN paid ON paid.month = months.month
-            ORDER BY months.month`,
-          [companyId, from, to],
+           SELECT
+             COALESCE(SUM(amount) FILTER (WHERE posting_date BETWEEN $2::date AND $3::date), 0) AS current,
+             COALESCE(SUM(amount) FILTER (WHERE posting_date BETWEEN $4::date AND $5::date), 0) AS previous,
+             COUNT(DISTINCT site_id) FILTER (WHERE posting_date BETWEEN $2::date AND $3::date) AS sites
+             FROM lines
+            WHERE site_id IS NOT NULL`,
+          [companyId, from, to, prevFrom, prevTo],
         );
-        return r.rows.map((row) => ({ month: String(row.month), due: toNumber(row.due), paid: toNumber(row.paid) }));
+        return r.rows[0] ?? {};
       },
-      [] as { month: string; due: number; paid: number }[],
+      {} as Record<string, unknown>,
+    ),
+    safe(
+      "reminders",
+      async () => {
+        // Unpaid site payments that are overdue or due within 30 days
+        const r = await pool.query(
+          `SELECT p.id, s.id AS site_id, s.site_no,
+                  (to_jsonb(s)->>'site_name') AS site_name,
+                  (to_jsonb(p)->>'description') AS description,
+                  p.reference,
+                  p.due_date,
+                  COALESCE(p.amount, 0) AS amount,
+                  COALESCE(p.paid_amount, 0) AS paid,
+                  COALESCE(p.amount, 0) - COALESCE(p.paid_amount, 0) AS outstanding,
+                  (p.due_date::date - CURRENT_DATE) AS days_left,
+                  COALESCE(NULLIF(s.payment_currency, ''), 'GBP') AS currency
+             FROM energy_site_payments p
+             JOIN energy_sites s ON s.id = p.site_id AND s.company_id = p.company_id
+            WHERE p.company_id = $1
+              AND s.deleted_at IS NULL
+              AND COALESCE(p.amount, 0) - COALESCE(p.paid_amount, 0) > 0.004
+              AND UPPER(COALESCE(to_jsonb(p)->>'status', '')) NOT IN ('CANCELLED', 'PAID')
+              AND p.due_date::date <= CURRENT_DATE + 30
+            ORDER BY p.due_date ASC, s.site_no
+            LIMIT 8`,
+          [companyId],
+        );
+        return r.rows.map((row) => ({
+          id: String(row.id),
+          siteId: String(row.site_id),
+          siteNo: row.site_no ? String(row.site_no) : null,
+          siteName: row.site_name ? String(row.site_name) : null,
+          description: row.description ? String(row.description) : null,
+          reference: row.reference ? String(row.reference) : null,
+          dueDate: row.due_date ? new Date(row.due_date).toISOString() : null,
+          amount: toNumber(row.amount),
+          paid: toNumber(row.paid),
+          outstanding: toNumber(row.outstanding),
+          daysLeft: toNumber(row.days_left),
+          currency: String(row.currency || "GBP"),
+        }));
+      },
+      [] as {
+        id: string;
+        siteId: string;
+        siteNo: string | null;
+        siteName: string | null;
+        description: string | null;
+        reference: string | null;
+        dueDate: string | null;
+        amount: number;
+        paid: number;
+        outstanding: number;
+        daysLeft: number;
+        currency: string;
+      }[],
     ),
     safe(
       "recent",
@@ -251,9 +326,12 @@ export async function GET(req: NextRequest) {
         outstanding: toNumber(payments.outstanding),
         overdue: toNumber(payments.overdue),
         overdueCount: toNumber(payments.overdue_count),
+        revenue: toNumber(revenue.current),
+        revenueChange: pctChange(toNumber(revenue.current), toNumber(revenue.previous)),
+        revenueSites: toNumber(revenue.sites),
       },
       functions,
-      payments: monthly,
+      paymentReminders: reminders,
       recentSites: recent,
       servicesDue: services,
     },

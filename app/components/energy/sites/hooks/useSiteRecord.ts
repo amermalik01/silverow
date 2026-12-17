@@ -79,6 +79,14 @@ function normalizeSite(record: SiteGetResponse): SitesFormData {
 
     site_no: textValue(source.site_no),
     client_site_no: textValue(source.client_site_no),
+    site_latitude: numericValue(source.site_latitude),
+    site_longitude: numericValue(source.site_longitude),
+    lease_site_type: textValue(source.lease_site_type),
+    occupation_basis: textValue(source.occupation_basis),
+    go_live_date: dateValue(source.go_live_date),
+    install_date: dateValue(source.install_date),
+    commissioning_date: dateValue(source.commissioning_date),
+    optimizer: textValue(source.optimizer),
     site_name: textValue(source.site_name),
     gsp_uk: textValue(source.gsp_uk),
     distributor_network_operator: textValue(

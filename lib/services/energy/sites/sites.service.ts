@@ -23,6 +23,95 @@ const SITE_SEQUENCE = "energy_site";
 
 let clientSiteNoColumn: Promise<void> | null = null;
 
+/** Fields of meters, BESS units, services and payments the form has but the tables lacked. */
+const CHILD_COLUMNS_SQL = `
+ALTER TABLE energy_site_bess_units
+  ADD COLUMN IF NOT EXISTS capacity_kw numeric(14,3),
+  ADD COLUMN IF NOT EXISTS capacity_kwh numeric(14,3),
+  ADD COLUMN IF NOT EXISTS notes text;
+ALTER TABLE energy_site_services
+  ADD COLUMN IF NOT EXISTS performed_by text,
+  ADD COLUMN IF NOT EXISTS cost numeric(14,2),
+  ADD COLUMN IF NOT EXISTS status text;
+ALTER TABLE energy_site_payments
+  ADD COLUMN IF NOT EXISTS description text,
+  ADD COLUMN IF NOT EXISTS status text;`;
+
+/**
+ * The form offers these values; when a column is an enum the missing values are added,
+ * and a CHECK that limits the column is dropped (the API validates the values).
+ */
+const ALLOW_FORM_VALUES_SQL = `
+DO $$
+DECLARE
+  spec record;
+  v text;
+  c record;
+  dtype text;
+  typ text;
+BEGIN
+  FOR spec IN
+    SELECT * FROM (VALUES
+      ('energy_site_services', 'service_type', ARRAY['PREVENTIVE','MAINTENANCE','REPAIR','INSPECTION','OTHER']),
+      ('energy_site_meters', 'meter_type', ARRAY['IMPORT','EXPORT','IMPORT_EXPORT','GENERATION','OTHER']),
+      ('energy_sites', 'bess_function', ARRAY['TRADING','UPS','PEAK_SHAVING','BACKUP','OTHER'])
+    ) AS s(tbl, col, vals)
+  LOOP
+    SELECT data_type, udt_name INTO dtype, typ
+      FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = spec.tbl AND column_name = spec.col;
+    IF dtype = 'USER-DEFINED' THEN
+      FOREACH v IN ARRAY spec.vals LOOP
+        EXECUTE format('ALTER TYPE %I ADD VALUE IF NOT EXISTS %L', typ, v);
+      END LOOP;
+    END IF;
+    FOR c IN
+      SELECT conname FROM pg_constraint
+       WHERE conrelid = spec.tbl::regclass AND contype = 'c'
+         AND pg_get_constraintdef(oid) ILIKE '%' || spec.col || '%'
+    LOOP
+      EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', spec.tbl, c.conname);
+    END LOOP;
+  END LOOP;
+END $$;`;
+
+/** Every change of a site's Optimizer: old and new value, who and when. */
+const OPTIMIZER_HISTORY_SQL = `
+CREATE TABLE IF NOT EXISTS energy_site_optimizer_history (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  company_id uuid NOT NULL,
+  site_id uuid NOT NULL,
+  previous_value text,
+  new_value text,
+  changed_by uuid,
+  changed_by_name text,
+  changed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS energy_site_optimizer_history_site_idx
+  ON energy_site_optimizer_history (company_id, site_id, changed_at DESC);`;
+
+/** Who saved the site (for the optimizer history). */
+export type SiteChangedBy = { id?: string | null; name?: string | null };
+
+async function recordOptimizerChange(
+  client: PoolClient,
+  companyId: string,
+  siteId: string,
+  previous: string | null,
+  next: string | null,
+  user?: SiteChangedBy,
+) {
+  const before = (previous ?? "").trim();
+  const after = (next ?? "").trim();
+  if (before === after) return;
+  await client.query(
+    `INSERT INTO energy_site_optimizer_history
+       (company_id, site_id, previous_value, new_value, changed_by, changed_by_name)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [companyId, siteId, before || null, after || null, user?.id || null, user?.name || null],
+  );
+}
+
 /** Adds 'kWh' to connection_unit when it is an enum, and drops any CHECK that limits it. */
 const ALLOW_KWH_UNIT_SQL = `
 DO $$
@@ -58,8 +147,26 @@ function ensureClientSiteNoColumn(): Promise<void> {
         `ALTER TABLE energy_sites
            ADD COLUMN IF NOT EXISTS client_site_no text,
            ADD COLUMN IF NOT EXISTS segment text,
-           ADD COLUMN IF NOT EXISTS site_name text`,
+           ADD COLUMN IF NOT EXISTS site_name text,
+           ADD COLUMN IF NOT EXISTS site_latitude numeric(9,6),
+           ADD COLUMN IF NOT EXISTS site_longitude numeric(9,6),
+           ADD COLUMN IF NOT EXISTS lease_site_type text,
+           ADD COLUMN IF NOT EXISTS occupation_basis text,
+           ADD COLUMN IF NOT EXISTS go_live_date date,
+           ADD COLUMN IF NOT EXISTS install_date date,
+           ADD COLUMN IF NOT EXISTS commissioning_date date,
+           ADD COLUMN IF NOT EXISTS optimizer text,
+           ADD COLUMN IF NOT EXISTS service_start_date date,
+           ADD COLUMN IF NOT EXISTS payment_frequency text,
+           ADD COLUMN IF NOT EXISTS allow_partial_payments boolean,
+           ADD COLUMN IF NOT EXISTS contract_amount numeric(14,2),
+           ADD COLUMN IF NOT EXISTS payment_notes text,
+           ADD COLUMN IF NOT EXISTS bess_function_trading text,
+           ADD COLUMN IF NOT EXISTS bess_brand_model text`,
       )
+      .then(() => pool.query(CHILD_COLUMNS_SQL))
+      .then(() => pool.query(ALLOW_FORM_VALUES_SQL))
+      .then(() => pool.query(OPTIMIZER_HISTORY_SQL))
       // Connection sizes are always kWh now: let connection_unit hold 'kWh'
       .then(() => pool.query(ALLOW_KWH_UNIT_SQL))
       .then(() => undefined)
@@ -203,73 +310,32 @@ async function syncChildren(
     siteId,
   );
 
-  // Meter positions are unique. Clear removed meters and
-  // temporarily free positions before reordering existing rows.
-  const meterIds = meters.flatMap((row) => (row.id ? [row.id] : []));
-
+  // Meters: a site has at most two, at positions 1 (primary) and 2, and positions are
+  // unique. Re-inserting them (with their own ids) avoids clashes when the primary meter
+  // changes. (The old "position = -position" step broke the CHECK on position, and a failed
+  // statement aborts the whole transaction, so saving any site with meters failed.)
   await client.query(
-    `DELETE FROM energy_site_meters
-     WHERE company_id = $1 AND site_id = $2
-       AND NOT (id = ANY($3::uuid[]))`,
-    [companyId, siteId, meterIds],
+    `DELETE FROM energy_site_meters WHERE company_id = $1 AND site_id = $2`,
+    [companyId, siteId],
   );
 
-  // Reassign existing positions safely using a temporary approach:
-  // remove only current meter rows, then reinsert with their same UUIDs.
-  // This preserves IDs but may affect future FK references to meters.
-  // Until meter FKs are added, a deferred UNIQUE constraint or
-  // two-phase position swap is preferable for long-term use.
-  if (meterIds.length > 0) {
-    await client
-      .query(
-        `UPDATE energy_site_meters SET position = -position
-       WHERE company_id = $1 AND site_id = $2`,
-        [companyId, siteId],
-      )
-      .catch(() => {
-        // The current CHECK(position IN (1,2)) forbids temporary positions.
-        // Existing positions are handled by the individual upserts below.
-      });
-  }
-
-  for (let index = 0; index < meters.length; index++) {
-    const meter = meters[index];
-    const position = meter.is_primary ? 1 : 2;
-
-    if (meter.id) {
-      await client.query(
-        `UPDATE energy_site_meters SET
-          position = $1,
-          mpan_no = $2,
-          meter_serial_no = $3,
-          meter_type = $4
-         WHERE id = $5 AND company_id = $6 AND site_id = $7`,
-        [
-          position,
-          meter.mpan_no,
-          nullable(meter.meter_serial_no),
-          meter.meter_type,
-          meter.id,
-          companyId,
-          siteId,
-        ],
-      );
-    } else {
-      await client.query(
-        `INSERT INTO energy_site_meters
-          (company_id, site_id, position, mpan_no,
-           meter_serial_no, meter_type)
-         VALUES ($1,$2,$3,$4,$5,$6)`,
-        [
-          companyId,
-          siteId,
-          position,
-          meter.mpan_no,
-          nullable(meter.meter_serial_no),
-          meter.meter_type,
-        ],
-      );
-    }
+  const ordered = [...meters].sort((a, b) => Number(b.is_primary) - Number(a.is_primary));
+  for (let index = 0; index < ordered.length; index++) {
+    const meter = ordered[index];
+    await client.query(
+      `INSERT INTO energy_site_meters
+        (id, company_id, site_id, position, mpan_no, meter_serial_no, meter_type)
+       VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, $7)`,
+      [
+        meter.id || null,
+        companyId,
+        siteId,
+        index + 1,
+        meter.mpan_no,
+        nullable(meter.meter_serial_no),
+        meter.meter_type,
+      ],
+    );
   }
 
   const bessIds = bess_units.flatMap((row) => (row.id ? [row.id] : []));
@@ -286,7 +352,8 @@ async function syncChildren(
       await client.query(
         `UPDATE energy_site_bess_units SET
           serial_no = $1, brand = $2, model = $3,
-          allocation_date = $4
+          allocation_date = $4,
+          capacity_kw = $8, capacity_kwh = $9, notes = $10
          WHERE id = $5 AND company_id = $6 AND site_id = $7`,
         [
           unit.serial_no,
@@ -296,13 +363,17 @@ async function syncChildren(
           unit.id,
           companyId,
           siteId,
+          unit.capacity_kw ?? null,
+          unit.capacity_kwh ?? null,
+          nullable(unit.notes ?? ""),
         ],
       );
     } else {
       await client.query(
         `INSERT INTO energy_site_bess_units
-          (company_id,site_id,serial_no,brand,model,allocation_date)
-         VALUES ($1,$2,$3,$4,$5,$6)`,
+          (company_id,site_id,serial_no,brand,model,allocation_date,
+           capacity_kw,capacity_kwh,notes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [
           companyId,
           siteId,
@@ -310,6 +381,9 @@ async function syncChildren(
           nullable(unit.brand),
           nullable(unit.model),
           unit.allocation_date || null,
+          unit.capacity_kw ?? null,
+          unit.capacity_kwh ?? null,
+          nullable(unit.notes ?? ""),
         ],
       );
     }
@@ -331,6 +405,9 @@ async function syncChildren(
       service.description,
       nullable(service.documentation_url),
       service.next_service_date || null,
+      nullable(service.performed_by ?? ""),
+      service.cost ?? null,
+      service.status,
     ];
 
     if (service.id) {
@@ -338,16 +415,18 @@ async function syncChildren(
         `UPDATE energy_site_services SET
           service_date=$1, service_type=$2,
           description=$3, document_url=$4,
-          next_service_date=$5
-         WHERE id=$6 AND company_id=$7 AND site_id=$8`,
+          next_service_date=$5,
+          performed_by=$6, cost=$7, status=$8
+         WHERE id=$9 AND company_id=$10 AND site_id=$11`,
         [...values, service.id, companyId, siteId],
       );
     } else {
       await client.query(
         `INSERT INTO energy_site_services
           (company_id,site_id,service_date,service_type,
-           description,document_url,next_service_date)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+           description,document_url,next_service_date,
+           performed_by,cost,status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [companyId, siteId, ...values],
       );
     }
@@ -371,22 +450,25 @@ async function syncChildren(
       payment.paid_amount,
       payment.paid_date || null,
       nullable(payment.reference_no),
+      nullable(payment.description ?? ""),
+      payment.status,
     ];
 
     if (payment.id) {
       await client.query(
         `UPDATE energy_site_payments SET
           due_date=$1, amount=$2, paid_amount=$3,
-          paid_date=$4, reference=$5
-         WHERE id=$6 AND company_id=$7 AND site_id=$8`,
+          paid_date=$4, reference=$5,
+          description=$6, status=$7
+         WHERE id=$8 AND company_id=$9 AND site_id=$10`,
         [...values, payment.id, companyId, siteId],
       );
     } else {
       await client.query(
         `INSERT INTO energy_site_payments
           (company_id,site_id,due_date,amount,paid_amount,
-           paid_date,reference)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+           paid_date,reference,description,status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [companyId, siteId, ...values],
       );
     }
@@ -422,6 +504,21 @@ function siteValues(companyId: string, payload: EnergySitePayload): unknown[] {
     nullable(site.client_site_no ?? ""),
     nullable(site.segments ?? ""),
     nullable(site.site_name ?? ""),
+    site.site_latitude ?? null,
+    site.site_longitude ?? null,
+    nullable(site.lease_site_type ?? ""),
+    nullable(site.occupation_basis ?? ""),
+    site.go_live_date || null,
+    site.install_date || null,
+    site.commissioning_date || null,
+    nullable(site.optimizer ?? ""),
+    site.service_start_date || null,
+    site.payment_frequency,
+    site.allow_partial_payments,
+    site.contract_amount ?? null,
+    nullable(site.payment_notes ?? ""),
+    nullable(site.bess_function_trading ?? ""),
+    nullable(site.bess_brand_model ?? ""),
   ];
 }
 
@@ -432,27 +529,35 @@ function mapSite(row: DbRow): Record<string, unknown> {
     site_no: asText(row.site_no),
     client_site_no: asText(row.client_site_no),
     site_name: asText(row.site_name),
+    site_latitude: asNumber(row.site_latitude),
+    site_longitude: asNumber(row.site_longitude),
+    lease_site_type: asText(row.lease_site_type),
+    occupation_basis: asText(row.occupation_basis),
+    go_live_date: asDate(row.go_live_date),
+    install_date: asDate(row.install_date),
+    commissioning_date: asDate(row.commissioning_date),
+    optimizer: asText(row.optimizer),
     gsp_uk: asText(row.gsp_uk),
     distributor_network_operator: asText(row.distributor_network_operator),
     segments: asText(row.segment),
     connection_size: asNumber(row.connection_size),
     connection_size_approved: asNumber(row.connection_size_approved),
     connection_size_unit: unitFromDb(row.connection_unit),
-    bess_brand_model: [row.bess_brand, row.bess_model]
-      .filter(Boolean)
-      .join(" - "),
-    bess_function_trading: "",
+    bess_brand_model:
+      asText(row.bess_brand_model) ||
+      [row.bess_brand, row.bess_model].filter(Boolean).join(" - "),
+    bess_function_trading: asText(row.bess_function_trading),
     bess_function: asText(row.bess_function),
     ups_enabled: row.ups === true,
     status: Number(row.status),
     service_interval_months: asNumber(row.service_interval_months),
-    service_start_date: "",
+    service_start_date: asDate(row.service_start_date),
     service_notes: asText(row.service_documentation),
-    payment_frequency: "QUARTERLY",
-    allow_partial_payments: true,
+    payment_frequency: asText(row.payment_frequency) || "QUARTERLY",
+    allow_partial_payments: row.allow_partial_payments === false ? false : true,
     payment_currency: asText(row.payment_currency).trim(),
-    contract_amount: null,
-    payment_notes: "",
+    contract_amount: asNumber(row.contract_amount),
+    payment_notes: asText(row.payment_notes),
   };
 }
 
@@ -514,10 +619,10 @@ export class EnergySiteService {
           brand: asText(unit.brand),
           model: asText(unit.model),
           serial_no: asText(unit.serial_no),
-          capacity_kw: null,
-          capacity_kwh: null,
+          capacity_kw: asNumber(unit.capacity_kw),
+          capacity_kwh: asNumber(unit.capacity_kwh),
           allocation_date: asDate(unit.allocation_date),
-          notes: "",
+          notes: asText(unit.notes),
         })),
         services: services.rows.map((service) => ({
           id: service.id,
@@ -526,9 +631,9 @@ export class EnergySiteService {
           next_service_date: asDate(service.next_service_date),
           description: asText(service.description),
           documentation_url: asText(service.document_url),
-          performed_by: "",
-          cost: null,
-          status: "SCHEDULED",
+          performed_by: asText(service.performed_by),
+          cost: asNumber(service.cost),
+          status: asText(service.status) || "SCHEDULED",
         })),
         payment_schedules: payments.rows.map((payment) => {
           const amount = Number(payment.amount);
@@ -536,11 +641,12 @@ export class EnergySiteService {
 
           return {
             id: payment.id,
-            description: "",
+            description: asText(payment.description),
             due_date: asDate(payment.due_date),
             amount,
             paid_amount: paid,
-            status: derivePaymentStatus(amount, paid),
+            // Stored status (Overdue / Cancelled can be chosen), else worked out from the amounts
+            status: asText(payment.status) || derivePaymentStatus(amount, paid),
             reference_no: asText(payment.reference),
             paid_date: asDate(payment.paid_date),
           };
@@ -551,7 +657,7 @@ export class EnergySiteService {
     }
   }
 
-  static async create(companyId: string, payload: EnergySitePayload) {
+  static async create(companyId: string, payload: EnergySitePayload, user?: SiteChangedBy) {
     await ensureClientSiteNoColumn();
     const client = await pool.connect();
 
@@ -571,16 +677,23 @@ export class EnergySiteService {
           bess_brand, bess_model, bess_capacity_kw,
           bess_function, ups, service_interval_months,
           service_documentation, payment_terms,
-          payment_currency, status, client_site_no, segment, site_name
+          payment_currency, status, client_site_no, segment, site_name,
+          site_latitude, site_longitude, lease_site_type, occupation_basis,
+          go_live_date, install_date, commissioning_date, optimizer,
+          service_start_date, payment_frequency, allow_partial_payments,
+          contract_amount, payment_notes, bess_function_trading, bess_brand_model
         ) VALUES (
           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
-          $11,$12,$13,$14,$15,$16,$17,$18,$19,$20
+          $11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
+          $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,
+          $31,$32,$33,$34,$35
         ) RETURNING id`,
         values,
       );
 
       const id = result.rows[0].id;
 
+      await recordOptimizerChange(client, companyId, id, null, payload.site.optimizer ?? null, user);
       await syncChildren(client, companyId, id, payload);
       await client.query("COMMIT");
 
@@ -597,6 +710,7 @@ export class EnergySiteService {
     companyId: string,
     siteId: string,
     payload: EnergySitePayload,
+    user?: SiteChangedBy,
   ) {
     await ensureClientSiteNoColumn();
     const client = await pool.connect();
@@ -605,6 +719,14 @@ export class EnergySiteService {
       await client.query("BEGIN");
 
       const values = siteValues(companyId, payload);
+
+      // Current optimizer, for the history
+      const before = await client.query<{ optimizer: string | null }>(
+        `SELECT optimizer FROM energy_sites
+          WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL
+          FOR UPDATE`,
+        [companyId, siteId],
+      );
 
       const result = await client.query<{ id: string }>(
         `UPDATE energy_sites SET
@@ -626,8 +748,23 @@ export class EnergySiteService {
           client_site_no=$18,
           segment=$19,
           site_name=$20,
+          site_latitude=$21,
+          site_longitude=$22,
+          lease_site_type=$23,
+          occupation_basis=$24,
+          go_live_date=$25,
+          install_date=$26,
+          commissioning_date=$27,
+          optimizer=$28,
+          service_start_date=$29,
+          payment_frequency=$30,
+          allow_partial_payments=$31,
+          contract_amount=$32,
+          payment_notes=$33,
+          bess_function_trading=$34,
+          bess_brand_model=$35,
           updated_at=NOW()
-         WHERE company_id=$1 AND id=$21
+         WHERE company_id=$1 AND id=$36
            AND deleted_at IS NULL
          RETURNING id`,
         [...values, siteId],
@@ -637,6 +774,14 @@ export class EnergySiteService {
         throw new SiteServiceError("Site not found", 404);
       }
 
+      await recordOptimizerChange(
+        client,
+        companyId,
+        siteId,
+        before.rows[0]?.optimizer ?? null,
+        payload.site.optimizer ?? null,
+        user,
+      );
       await syncChildren(client, companyId, siteId, payload);
       await client.query("COMMIT");
 
@@ -647,6 +792,27 @@ export class EnergySiteService {
     } finally {
       client.release();
     }
+  }
+
+  /** Optimizer changes for a site, newest first. */
+  static async optimizerHistory(companyId: string, siteId: string) {
+    await ensureClientSiteNoColumn();
+    const result = await pool.query(
+      `SELECT h.id, h.previous_value, h.new_value, h.changed_at,
+              COALESCE(NULLIF(h.changed_by_name, ''), u.name, u.email, 'Unknown user') AS changed_by_name
+         FROM energy_site_optimizer_history h
+         LEFT JOIN users u ON u.id = h.changed_by
+        WHERE h.company_id = $1 AND h.site_id = $2
+        ORDER BY h.changed_at DESC`,
+      [companyId, siteId],
+    );
+    return result.rows.map((r) => ({
+      id: String(r.id),
+      previous_value: r.previous_value ? String(r.previous_value) : "",
+      new_value: r.new_value ? String(r.new_value) : "",
+      changed_by_name: String(r.changed_by_name),
+      changed_at: r.changed_at instanceof Date ? r.changed_at.toISOString() : String(r.changed_at),
+    }));
   }
 
   static async updateStatus(companyId: string, siteId: string, status: 0 | 1) {

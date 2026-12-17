@@ -10,6 +10,9 @@ import NumericTextInput from "@/components/ui/NumericTextInput";
 
 import SiteMeterSection from "../components/SiteMeterSection";
 import SiteBessAllocation from "../components/SiteBessAllocation";
+import OptimizerHistoryModal from "../components/OptimizerHistoryModal";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Icon } from "@iconify/react";
 import {
   sectionIcon,
   siteCardClass,
@@ -17,6 +20,8 @@ import {
   siteLabelClass,
   SiteSectionTitle,
   SiteSwitchPill,
+  fromPickerDate,
+  toPickerDate,
 } from "../siteStyles";
 
 interface Props {
@@ -32,10 +37,17 @@ const inputClass = siteInputClass;
 /* Setup › Energy lists (GSP, DNO, Segment) with "+ Add New"           */
 /* ------------------------------------------------------------------ */
 
-type ListType = "gsp" | "dno" | "segments";
+type ListType = "gsp" | "dno" | "segments" | "lease_types" | "occupation_basis";
 type ListOption = { id: string; name: string };
 
-const LIST_TYPES: ListType[] = ["gsp", "dno", "segments"];
+const LIST_TYPES: ListType[] = ["gsp", "dno", "segments", "lease_types", "occupation_basis"];
+
+/** Latitude / longitude from the input ("" clears it). */
+const coordinate = (raw: string): number | null => {
+  if (raw.trim() === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+};
 
 /**
  * Sites keep the chosen name as text, so options use the name as their value.
@@ -129,7 +141,10 @@ export default function SiteDetailsTab({
     gsp: [],
     dno: [],
     segments: [],
+    lease_types: [],
+    occupation_basis: [],
   });
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -144,8 +159,8 @@ export default function SiteDetailsTab({
           )
           .catch(() => [] as ListOption[]),
       ),
-    ).then(([gsp, dno, segments]) => {
-      if (!controller.signal.aborted) setLists({ gsp, dno, segments });
+    ).then(([gsp, dno, segments, lease_types, occupation_basis]) => {
+      if (!controller.signal.aborted) setLists({ gsp, dno, segments, lease_types, occupation_basis });
     });
     return () => controller.abort();
   }, []);
@@ -195,6 +210,60 @@ export default function SiteDetailsTab({
                 disabled={isReadonly}
               />
             </FormField>
+
+            <FormField label="Site Latitude" error={errors.site_latitude}>
+              <input
+                type="number"
+                step="0.000001"
+                min={-90}
+                max={90}
+                inputMode="decimal"
+                value={site.site_latitude ?? ""}
+                disabled={isReadonly}
+                onChange={(e) => updateSite("site_latitude", coordinate(e.target.value))}
+                placeholder="e.g. 51.507351"
+                className={`${inputClass} tabular-nums`}
+              />
+            </FormField>
+
+            <FormField label="Site Longitude" error={errors.site_longitude}>
+              <input
+                type="number"
+                step="0.000001"
+                min={-180}
+                max={180}
+                inputMode="decimal"
+                value={site.site_longitude ?? ""}
+                disabled={isReadonly}
+                onChange={(e) => updateSite("site_longitude", coordinate(e.target.value))}
+                placeholder="e.g. -0.127758"
+                className={`${inputClass} tabular-nums`}
+              />
+            </FormField>
+
+            <FormField label="Lease Site Type">
+              <SetupListSelect
+                listType="lease_types"
+                value={site.lease_site_type}
+                onChange={(name) => updateSite("lease_site_type", name)}
+                options={lists.lease_types}
+                onAdded={(option) => addOption("lease_types", option)}
+                placeholder="Select Lease Site Type"
+                disabled={isReadonly}
+              />
+            </FormField>
+
+            <FormField label="Basis of Occupation (Agreement)">
+              <SetupListSelect
+                listType="occupation_basis"
+                value={site.occupation_basis}
+                onChange={(name) => updateSite("occupation_basis", name)}
+                options={lists.occupation_basis}
+                onAdded={(option) => addOption("occupation_basis", option)}
+                placeholder="Select Basis of Occupation"
+                disabled={isReadonly}
+              />
+            </FormField>
           </div>
 
           <div className="space-y-3">
@@ -220,6 +289,57 @@ export default function SiteDetailsTab({
                 placeholder="Select Segment / Classification"
                 disabled={isReadonly}
               />
+            </FormField>
+
+            <FormField label="Go Live Date" error={errors.go_live_date}>
+              <DatePicker
+                value={toPickerDate(site.go_live_date)}
+                disabled={isReadonly}
+                onChange={(date) => updateSite("go_live_date", fromPickerDate(date))}
+                className={inputClass}
+              />
+            </FormField>
+
+            <FormField label="Install Date" error={errors.install_date}>
+              <DatePicker
+                value={toPickerDate(site.install_date)}
+                disabled={isReadonly}
+                onChange={(date) => updateSite("install_date", fromPickerDate(date))}
+                className={inputClass}
+              />
+            </FormField>
+
+            <FormField label="Commissioning Date" error={errors.commissioning_date}>
+              <DatePicker
+                value={toPickerDate(site.commissioning_date)}
+                disabled={isReadonly}
+                onChange={(date) => updateSite("commissioning_date", fromPickerDate(date))}
+                className={inputClass}
+              />
+            </FormField>
+
+            <FormField label="Optimizer" error={errors.optimizer}>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={site.optimizer}
+                  disabled={isReadonly}
+                  onChange={(e) => updateSite("optimizer", e.target.value)}
+                  placeholder="Optimizer"
+                  maxLength={150}
+                  className={inputClass}
+                />
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen(true)}
+                  disabled={!site.id}
+                  title={site.id ? "Who changed the optimizer, and when" : "History is available once the site is saved"}
+                  className="inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
+                >
+                  <Icon icon="tabler:history" className="h-4 w-4" />
+                  History
+                </button>
+              </div>
             </FormField>
           </div>
         </div>
@@ -338,6 +458,14 @@ export default function SiteDetailsTab({
           </div>
         </div>
       </section>
+
+      {historyOpen && site.id && (
+        <OptimizerHistoryModal
+          siteId={site.id}
+          siteLabel={[site.site_no, site.site_name].filter(Boolean).join(" · ")}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
 
       <SiteBessAllocation
         site={site}

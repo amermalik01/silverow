@@ -34,9 +34,25 @@ type DashboardData = {
     outstanding: number;
     overdue: number;
     overdueCount: number;
+    revenue: number;
+    revenueChange: number | null;
+    revenueSites: number;
   };
   functions: { name: string; value: number }[];
-  payments: { month: string; due: number; paid: number }[];
+  paymentReminders: {
+    id: string;
+    siteId: string;
+    siteNo: string | null;
+    siteName: string | null;
+    description: string | null;
+    reference: string | null;
+    dueDate: string | null;
+    amount: number;
+    paid: number;
+    outstanding: number;
+    daysLeft: number;
+    currency: string;
+  }[];
   recentSites: {
     id: string;
     siteNo: string | null;
@@ -60,7 +76,6 @@ const cardClass =
   "rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]";
 
 const FUNCTION_COLORS = ["#14532d", "#4ade80", "#bbf7d0", "#e7f8ec", "#166534", "#86efac"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const FUNCTION_LABELS: Record<string, string> = {
   TRADING: "Energy Trading",
@@ -92,75 +107,6 @@ const shortDate = (iso: string | null) => {
     ? "—"
     : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 };
-
-/* Grouped bars: payments due vs paid per month */
-function PaymentBars({
-  rows,
-  format,
-}: {
-  rows: { label: string; due: number; paid: number }[];
-  format: (n: number) => string;
-}) {
-  const [hover, setHover] = useState<number | null>(null);
-  const W = 640;
-  const H = 220;
-  const padL = 48;
-  const padR = 10;
-  const padT = 12;
-  const padB = 28;
-
-  const max = Math.max(1, ...rows.flatMap((r) => [r.due, r.paid]));
-  const niceMax = (() => {
-    const pow = 10 ** Math.floor(Math.log10(max));
-    const step = [1, 2, 2.5, 5, 10].find((s) => s * pow * 5 >= max) ?? 10;
-    return step * pow * 5;
-  })();
-  const ticks = [0, 1, 2, 3, 4, 5].map((i) => (niceMax / 5) * i);
-  const plotW = W - padL - padR;
-  const slot = plotW / Math.max(rows.length, 1);
-  const barW = Math.min(18, slot / 3);
-  const y = (v: number) => padT + (1 - v / niceMax) * (H - padT - padB);
-  const compact = (v: number) =>
-    v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : v >= 1_000 ? `${Math.round(v / 1_000)}K` : `${Math.round(v)}`;
-
-  return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-56 w-full" preserveAspectRatio="none">
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} stroke="#e2e8f0" strokeDasharray="3 4" />
-            <text x={padL - 8} y={y(t) + 4} textAnchor="end" className="fill-slate-500 text-[11px]">
-              {compact(t)}
-            </text>
-          </g>
-        ))}
-        {rows.map((r, i) => {
-          const cx = padL + slot * i + slot / 2;
-          return (
-            <g key={r.label} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
-              <rect x={padL + slot * i} y={padT} width={slot} height={H - padT - padB} fill={hover === i ? "#f0fdf4" : "transparent"} />
-              <rect x={cx - barW - 1.5} y={y(r.due)} width={barW} height={Math.max(0, y(0) - y(r.due))} rx="3" fill="#15803d" />
-              <rect x={cx + 1.5} y={y(r.paid)} width={barW} height={Math.max(0, y(0) - y(r.paid))} rx="3" fill="#86efac" />
-              <text x={cx} y={H - 8} textAnchor="middle" className="fill-slate-600 text-[11px]">
-                {r.label}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-      {hover !== null && rows[hover] && (
-        <div
-          className="pointer-events-none absolute top-2 -translate-x-1/2 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs text-white shadow-lg"
-          style={{ left: `${((padL + slot * hover + slot / 2) / W) * 100}%` }}
-        >
-          <p className="font-semibold">{rows[hover].label}</p>
-          <p>Due: {format(rows[hover].due)}</p>
-          <p>Paid: {format(rows[hover].paid)}</p>
-        </div>
-      )}
-    </div>
-  );
-}
 
 type Props = {
   slug: string;
@@ -234,14 +180,11 @@ export default function SiteDashboard({ slug, period, onViewAll }: Props) {
       icon: "tabler:bolt",
     },
     {
-      label: "Payments Outstanding",
-      value: kpis ? money.full(kpis.outstanding) : "—",
-      aside: kpis
-        ? kpis.overdue > 0.004
-          ? { text: `${money.compact(kpis.overdue)} overdue`, hint: `${kpis.overdueCount} payments`, tone: "bad" }
-          : { text: "None overdue", tone: "good" }
-        : undefined,
-      icon: "tabler:receipt-pound",
+      label: "Revenue",
+      value: kpis ? money.full(kpis.revenue) : "—",
+      change: kpis?.revenueChange ?? null,
+      changeLabel: "vs. previous period",
+      icon: "tabler:trending-up",
     },
   ];
 
@@ -253,20 +196,6 @@ export default function SiteDashboard({ slug, period, onViewAll }: Props) {
     return list.map((r, i) => ({ ...r, color: FUNCTION_COLORS[i % FUNCTION_COLORS.length] }));
   }, [data]);
   const functionTotal = functionRows.reduce((s, r) => s + r.value, 0);
-
-  const paymentRows = useMemo(() => {
-    const rows = data?.payments ?? [];
-    const multiYear = new Set(rows.map((r) => r.month.slice(0, 4))).size > 1;
-    return rows.map((r) => {
-      const [yy, mm] = r.month.split("-").map(Number);
-      return {
-        label: `${MONTHS[(mm || 1) - 1]}${multiYear ? ` ${String(yy).slice(2)}` : ""}`,
-        due: r.due,
-        paid: r.paid,
-      };
-    });
-  }, [data]);
-  const hasPayments = paymentRows.some((r) => r.due > 0 || r.paid > 0);
 
   const quickActions = [
     { label: "Add New Site", icon: "tabler:plus", href: `/${slug}/energy/sites/new` },
@@ -332,27 +261,80 @@ export default function SiteDashboard({ slug, period, onViewAll }: Props) {
         </section>
 
         <section className={`${cardClass} p-5 xl:col-span-7`}>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-base font-bold text-slate-950 dark:text-white">
-              <Icon icon="tabler:calendar-dollar" className="h-6 w-6 text-emerald-700" />
-              Monthly Site Payments
+              <Icon icon="tabler:bell-ringing" className="h-6 w-6 text-amber-600" />
+              Payment Reminders
             </h3>
-            <div className="flex items-center gap-3 text-xs font-medium text-slate-600 dark:text-slate-400">
-              <span className="flex items-center gap-1.5">
-                <span className="h-3 w-3 rounded-sm bg-[#15803d]" /> Due
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-3 w-3 rounded-sm bg-[#86efac]" /> Paid
-              </span>
-            </div>
+            {kpis && (
+              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  {money.full(kpis.outstanding)} outstanding
+                </span>
+                {kpis.overdue > 0.004 && (
+                  <span className="rounded-md bg-red-50 px-2 py-0.5 text-red-700 dark:bg-red-950/40 dark:text-red-400">
+                    {money.full(kpis.overdue)} overdue · {kpis.overdueCount}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
-          {!hasPayments ? (
-            <div className="flex h-56 items-center justify-center text-sm text-slate-400">
-              {loading ? "Loading..." : "No site payments due or paid in this period."}
-            </div>
-          ) : (
-            <PaymentBars rows={paymentRows} format={money.full} />
-          )}
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {(data?.paymentReminders ?? []).map((p) => {
+              const overdue = p.daysLeft < 0;
+              const paidPct = p.amount > 0 ? Math.min(100, (p.paid / p.amount) * 100) : 0;
+              return (
+                <li key={p.id}>
+                  <Link href={siteHref(p.siteId)} className="block rounded-lg px-1 py-2.5 hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-950 dark:text-white">
+                          <span className="font-mono text-emerald-800 dark:text-emerald-400">{p.siteNo || "—"}</span>
+                          {p.siteName ? <span className="ml-1.5 font-medium text-slate-700 dark:text-slate-300">{p.siteName}</span> : null}
+                        </p>
+                        <p className="truncate text-[11px] text-slate-500">
+                          Due {shortDate(p.dueDate)}
+                          {p.description ? ` · ${p.description}` : ""}
+                          {p.reference ? ` · Ref ${p.reference}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="text-sm font-bold tabular-nums text-slate-950 dark:text-white">{money.full(p.outstanding)}</span>
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
+                            overdue
+                              ? "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400"
+                              : p.daysLeft <= 7
+                                ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400"
+                                : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400"
+                          }`}
+                        >
+                          {overdue ? `${-p.daysLeft}d overdue` : p.daysLeft === 0 ? "Due today" : `In ${p.daysLeft}d`}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${paidPct}%` }} />
+                      </div>
+                      <span className="text-[10px] text-slate-500">
+                        Paid {money.full(p.paid)} of {money.full(p.amount)}
+                      </span>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+            {!loading && (data?.paymentReminders ?? []).length === 0 && (
+              <li className="flex flex-col items-center py-10 text-center text-sm text-slate-400">
+                <Icon icon="tabler:circle-check" className="mb-1.5 h-8 w-8 text-emerald-300" />
+                No site payments overdue or due in the next 30 days.
+              </li>
+            )}
+            {loading && !data && (
+              <li className="py-10 text-center text-sm text-slate-400">Loading...</li>
+            )}
+          </ul>
         </section>
       </div>
 

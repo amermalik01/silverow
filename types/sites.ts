@@ -94,6 +94,15 @@ export interface SitesFormData {
   /** The client's own site number (optional). */
   client_site_no: string;
   site_name: string;
+  site_latitude: number | null;
+  site_longitude: number | null;
+  lease_site_type: string;
+  occupation_basis: string;
+  go_live_date: string;
+  install_date: string;
+  commissioning_date: string;
+  /** Changes are kept in energy_site_optimizer_history. */
+  optimizer: string;
   gsp_uk: string;
   distributor_network_operator: string;
   segments: string;
@@ -148,6 +157,14 @@ export const createDefaultSite = (): SitesFormData => ({
   site_no: "",
   client_site_no: "",
   site_name: "",
+  site_latitude: null,
+  site_longitude: null,
+  lease_site_type: "",
+  occupation_basis: "",
+  go_live_date: "",
+  install_date: "",
+  commissioning_date: "",
+  optimizer: "",
   gsp_uk: "",
   distributor_network_operator: "",
   segments: "",

@@ -55,6 +55,8 @@ type Props = {
   uploadHint?: string;
   /** Told when files are added, e.g. so a list can refresh its paperclip count. */
   onChanged?: () => void;
+  /** Upload area and file list side by side (parties do this by default). */
+  sideBySide?: boolean;
 };
 
 /** Modules whose records are parties (share the "parties" folder set). */
@@ -134,6 +136,7 @@ export default function AttachmentsTab({
   showFolders = true,
   manageFolders = false,
   allowDelete = false,
+  sideBySide: sideBySideProp,
   title = "Attachments",
   emptyText,
   uploadHint = "Drag & drop files here or click to browse • PDF, Excel, Word, Images (max 10 MB)",
@@ -157,8 +160,8 @@ export default function AttachmentsTab({
 
   /* Folders: per module, configurable at runtime (Manage folders) */
   const isPartyModule = PARTY_MODULES.includes(module.toLowerCase());
-  /* Parties get the upload area and the listing side by side */
-  const sideBySide = isPartyModule && !readonly;
+  /* Parties (and modules that ask for it) get the upload area and the listing side by side */
+  const sideBySide = (sideBySideProp ?? isPartyModule) && !readonly;
   const [folders, setFolders] = useState<AttachmentFolderOption[]>([]);
   const [manageOpen, setManageOpen] = useState(false);
   const [maxFolders, setMaxFolders] = useState(8);
