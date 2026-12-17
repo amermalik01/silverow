@@ -794,7 +794,7 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
               </section>
 
               {/* Notes */}
-              <section className={`${card} p-5`}>
+              {/* <section className={`${card} p-5`}>
                 <div className="mb-3 flex items-center gap-2">
                   <Icon icon="tabler:notes" className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
                   <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -810,7 +810,7 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
                   placeholder={readOnly ? "No notes." : "Add a note..."}
                   className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:disabled:bg-slate-900"
                 />
-              </section>
+              </section> */}
             </div>
 
             {/* Side column */}
@@ -921,6 +921,24 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
                   </div>
                 )}
               </section>
+
+              <section className={`${card} p-5`}>
+                              <div className="mb-3 flex items-center gap-2.5">
+                                <Icon icon="tabler:notes" className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+                                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                                  Notes <span className="text-sm font-normal text-emerald-700 dark:text-emerald-400">(Optional)</span>
+                                </h2>
+                              </div>
+                              <textarea
+                                value={notes}
+                                onChange={(e) => setNotes(e.target.value)}
+                                disabled={readOnly}
+                                rows={3}
+                                maxLength={2000}
+                                placeholder={readOnly ? "No notes." : "Add a note..."}
+                                className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:disabled:bg-slate-900"
+                              />
+                            </section>
             </aside>
           </div>
         )}

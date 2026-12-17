@@ -192,19 +192,19 @@ export default function PostedEntriesView({
   // G/L Account Name has no fixed width: it takes the space left over.
   const columns: { label: string; align: "left" | "right" | "center"; width: string }[] = [
     { label: "Posting Date", align: "left", width: "w-[92px]" },
-    { label: "Entry No.", align: "left", width: "w-[76px]" },
-    { label: "Document No.", align: "left", width: "w-[122px]" },
+    // { label: "Document No.", align: "left", width: "w-[122px]" },
     { label: "G/L Account No.", align: "left", width: "w-[104px]" },
     { label: "G/L Account Name", align: "left", width: "" },
-    { label: "Source No.", align: "left", width: "w-[96px]" },
+    // { label: "Source No.", align: "left", width: "w-[96px]" },
     ...(showFcy ? [{ label: "Currency", align: "center" as const, width: "w-[68px]" }] : []),
     { label: "Debit (LCY)", align: "right", width: "w-[104px]" },
     { label: "Credit (LCY)", align: "right", width: "w-[104px]" },
     { label: "Net (LCY)", align: "right", width: "w-[108px]" },
     ...(showFcy ? [{ label: "Net (FCY)", align: "right" as const, width: "w-[112px]" }] : []),
     { label: "User", align: "left", width: "w-[104px]" },
+    { label: "Entry No.", align: "left", width: "w-[76px]" },
   ];
-  const leadCols = showFcy ? 7 : 6;
+  const leadCols = showFcy ? 5 : 4;
   const alignClass = (a: "left" | "right" | "center") =>
     a === "right" ? "text-right" : a === "center" ? "text-center" : "text-left";
 
@@ -383,17 +383,14 @@ export default function PostedEntriesView({
                       }`}
                     >
                       <td className="whitespace-nowrap px-2 py-2 pl-4">{formatPostingDate(row.postingDate)}</td>
-                      <td className="truncate px-2 py-2 tabular-nums text-slate-700 dark:text-slate-300">
-                        {row.entryNo !== null && row.entryNo !== undefined && row.entryNo !== "" ? row.entryNo : "—"}
-                      </td>
-                      <td className="truncate px-2 py-2 font-semibold text-emerald-800 dark:text-emerald-300" title={row.documentNo || documentNo || ""}>
+                      {/* <td className="truncate px-2 py-2 font-semibold text-emerald-800 dark:text-emerald-300" title={row.documentNo || documentNo || ""}>
                         {row.documentNo || documentNo || "—"}
-                      </td>
+                      </td> */}
                       <td className="truncate px-2 py-2 font-semibold">{row.glNo || "—"}</td>
                       <td className="truncate px-2 py-2 text-slate-700 dark:text-slate-300" title={row.name ?? ""}>
                         {row.name || "—"}
                       </td>
-                      <td className="truncate px-2 py-2 text-slate-700 dark:text-slate-300">{row.sourceNo || "—"}</td>
+                      {/* <td className="truncate px-2 py-2 text-slate-700 dark:text-slate-300">{row.sourceNo || "—"}</td> */}
 
                       {showFcy && (
                         <td className="px-2 py-2 text-center">
@@ -438,6 +435,10 @@ export default function PostedEntriesView({
 
                       <td className="truncate px-2 py-2 pr-4 text-slate-700 dark:text-slate-300" title={row.user ?? ""}>
                         {row.user || "—"}
+                      </td>
+                      
+                      <td className="truncate px-2 py-2 tabular-nums text-slate-700 dark:text-slate-300">
+                        {row.entryNo !== null && row.entryNo !== undefined && row.entryNo !== "" ? row.entryNo : "—"}
                       </td>
                     </tr>
                   );

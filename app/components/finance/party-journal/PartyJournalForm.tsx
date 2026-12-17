@@ -1273,11 +1273,18 @@ export default function PartyJournalForm({
       <GeneralConfirmModal
         isOpen={confirmPost}
         title={tab.post}
+        // message={
+        //   <span>
+        //     Post <strong>{money(amountNum)}</strong> ({tab.label.toLowerCase()}) for <strong>{party?.name}</strong> on{" "}
+        //     <strong>{date ? date.toLocaleDateString("en-GB") : ""}</strong>
+        //     {allocated > 0 ? `, with ${money(allocated)} allocated` : ""}? Posted journals can&apos;t be edited.
+        //   </span>
+        // }
+
         message={
           <span>
-            Post <strong>{money(amountNum)}</strong> ({tab.label.toLowerCase()}) for <strong>{party?.name}</strong> on{" "}
-            <strong>{date ? date.toLocaleDateString("en-GB") : ""}</strong>
-            {allocated > 0 ? `, with ${money(allocated)} allocated` : ""}? Posted journals can&apos;t be edited.
+            ({tab.label}) {money(amountNum)} for {party?.name} on{" "}
+            {date ? date.toLocaleDateString("en-GB") : ""}. Posted journals can&apos;t be edited.
           </span>
         }
         onConfirm={() => void save(true)}
