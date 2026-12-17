@@ -39,3 +39,6 @@ ALTER TABLE IF EXISTS public.energy_setup_lists
   DROP CONSTRAINT IF EXISTS energy_setup_lists_list_type_check;
 
 COMMIT;
+
+-- GSP Code (setup list "gsp_codes" in Setup > Energy)
+ALTER TABLE public.energy_sites ADD COLUMN IF NOT EXISTS gsp_code text;

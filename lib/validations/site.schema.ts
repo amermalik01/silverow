@@ -34,6 +34,9 @@ export const SiteBessUnitSchema = z.object({
   capacity_kwh: optionalNumber,
   allocation_date: optionalDate,
   notes: optionalText,
+  item_id: z.string().uuid().nullable().optional().or(z.literal("")),
+  item_code: z.string().nullable().optional(),
+  item_name: z.string().nullable().optional(),
 });
 
 export const SiteServiceRecordSchema = z.object({
@@ -98,6 +101,7 @@ export const SiteSchema = z
     commissioning_date: optionalDate.default(""),
     optimizer: z.string().trim().max(150, "Optimizer can be at most 150 characters").default(""),
     gsp_uk: optionalText,
+    gsp_code: optionalText,
     distributor_network_operator: optionalText,
     segments: optionalText,
 

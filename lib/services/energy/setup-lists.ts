@@ -10,6 +10,7 @@ import { pool } from "@/lib/db";
 
 export const ENERGY_LIST_TYPES = {
   gsp: { label: "Grid Supply Point", siteColumn: "gsp_uk" },
+  gsp_codes: { label: "GSP Code", siteColumn: "gsp_code" },
   dno: { label: "Distribution Network Operator", siteColumn: "distributor_network_operator" },
   segments: { label: "Segment / Classification", siteColumn: "segment" },
   lease_types: { label: "Lease Site Type", siteColumn: "lease_site_type" },
@@ -34,7 +35,7 @@ export function ensureEnergySetupTables(): Promise<void> {
            to_regclass('public.energy_setup_lists') IS NOT NULL AS has_table,
            EXISTS (
              SELECT 1 FROM information_schema.columns
-              WHERE table_schema = 'public' AND table_name = 'energy_sites' AND column_name = 'occupation_basis'
+              WHERE table_schema = 'public' AND table_name = 'energy_sites' AND column_name = 'gsp_code'
            ) AS has_columns,
            EXISTS (
              SELECT 1 FROM pg_constraint WHERE conname = 'energy_setup_lists_list_type_check'
@@ -65,7 +66,8 @@ export function ensureEnergySetupTables(): Promise<void> {
           ALTER TABLE public.energy_sites
             ADD COLUMN IF NOT EXISTS segment text,
             ADD COLUMN IF NOT EXISTS lease_site_type text,
-            ADD COLUMN IF NOT EXISTS occupation_basis text`);
+            ADD COLUMN IF NOT EXISTS occupation_basis text,
+            ADD COLUMN IF NOT EXISTS gsp_code text`);
       }
     })().catch((error: unknown) => {
       ready = null;

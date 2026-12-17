@@ -60,6 +60,10 @@ export interface SiteBessUnit {
   capacity_kwh: number | null;
   allocation_date: string;
   notes: string;
+  /** Inventory item allocated to this BESS unit (item button on the row). */
+  item_id?: string | null;
+  item_code?: string | null;
+  item_name?: string | null;
 }
 
 export interface SiteServiceRecord {
@@ -119,6 +123,8 @@ export interface SitesFormData {
   /** Changes are kept in energy_site_optimizer_history. */
   optimizer: string;
   gsp_uk: string;
+  /** From Setup › Energy › GSP Code. */
+  gsp_code: string;
   distributor_network_operator: string;
   segments: string;
 
@@ -187,6 +193,7 @@ export const createDefaultSite = (): SitesFormData => ({
   commissioning_date: "",
   optimizer: "",
   gsp_uk: "",
+  gsp_code: "",
   distributor_network_operator: "",
   segments: "",
 

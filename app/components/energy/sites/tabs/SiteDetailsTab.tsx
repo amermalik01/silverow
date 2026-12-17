@@ -37,10 +37,10 @@ const inputClass = siteInputClass;
 /* Setup › Energy lists (GSP, DNO, Segment) with "+ Add New"           */
 /* ------------------------------------------------------------------ */
 
-type ListType = "gsp" | "dno" | "segments" | "lease_types" | "occupation_basis";
+type ListType = "gsp" | "gsp_codes" | "dno" | "segments" | "lease_types" | "occupation_basis";
 type ListOption = { id: string; name: string };
 
-const LIST_TYPES: ListType[] = ["gsp", "dno", "segments", "lease_types", "occupation_basis"];
+const LIST_TYPES: ListType[] = ["gsp", "gsp_codes", "dno", "segments", "lease_types", "occupation_basis"];
 
 /** Latitude / longitude from the input ("" clears it). */
 const coordinate = (raw: string): number | null => {
@@ -139,6 +139,7 @@ export default function SiteDetailsTab({
 }: Props) {
   const [lists, setLists] = useState<Record<ListType, ListOption[]>>({
     gsp: [],
+    gsp_codes: [],
     dno: [],
     segments: [],
     lease_types: [],
@@ -159,8 +160,8 @@ export default function SiteDetailsTab({
           )
           .catch(() => [] as ListOption[]),
       ),
-    ).then(([gsp, dno, segments, lease_types, occupation_basis]) => {
-      if (!controller.signal.aborted) setLists({ gsp, dno, segments, lease_types, occupation_basis });
+    ).then(([gsp, gsp_codes, dno, segments, lease_types, occupation_basis]) => {
+      if (!controller.signal.aborted) setLists({ gsp, gsp_codes, dno, segments, lease_types, occupation_basis });
     });
     return () => controller.abort();
   }, []);
@@ -207,6 +208,18 @@ export default function SiteDetailsTab({
                 options={lists.gsp}
                 onAdded={(option) => addOption("gsp", option)}
                 placeholder="Select Grid Supply Point"
+                disabled={isReadonly}
+              />
+            </FormField>
+
+            <FormField label="GSP Code">
+              <SetupListSelect
+                listType="gsp_codes"
+                value={site.gsp_code}
+                onChange={(name) => updateSite("gsp_code", name)}
+                options={lists.gsp_codes}
+                onAdded={(option) => addOption("gsp_codes", option)}
+                placeholder="Select GSP Code"
                 disabled={isReadonly}
               />
             </FormField>

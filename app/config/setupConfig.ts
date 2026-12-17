@@ -597,6 +597,13 @@ export const setupConfig = {
     columns: [{ name: "name", label: "Grid Supply Point", sortable: true }],
   } satisfies SetupConfig,
 
+  energyGspCodes: {
+    title: "GSP Codes",
+    api: "/api/setup/energy/gsp_codes",
+    fields: [{ name: "name", label: "GSP Code", required: true }],
+    columns: [{ name: "name", label: "GSP Code", sortable: true }],
+  } satisfies SetupConfig,
+
   energyDno: {
     title: "Distribution Network Operators",
     api: "/api/setup/energy/dno",

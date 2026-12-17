@@ -28,7 +28,8 @@ const CHILD_COLUMNS_SQL = `
 ALTER TABLE energy_site_bess_units
   ADD COLUMN IF NOT EXISTS capacity_kw numeric(14,3),
   ADD COLUMN IF NOT EXISTS capacity_kwh numeric(14,3),
-  ADD COLUMN IF NOT EXISTS notes text;
+  ADD COLUMN IF NOT EXISTS notes text,
+  ADD COLUMN IF NOT EXISTS item_id uuid;
 ALTER TABLE energy_site_services
   ADD COLUMN IF NOT EXISTS performed_by text,
   ADD COLUMN IF NOT EXISTS cost numeric(14,2),
@@ -170,7 +171,8 @@ function ensureClientSiteNoColumn(): Promise<void> {
            ADD COLUMN IF NOT EXISTS bess_function_trading text,
            ADD COLUMN IF NOT EXISTS bess_brand_model text,
            ADD COLUMN IF NOT EXISTS payment_party_type text,
-           ADD COLUMN IF NOT EXISTS payment_party_id uuid`,
+           ADD COLUMN IF NOT EXISTS payment_party_id uuid,
+           ADD COLUMN IF NOT EXISTS gsp_code text`,
       )
       .then(() => pool.query(CHILD_COLUMNS_SQL))
       .then(() => pool.query(ALLOW_FORM_VALUES_SQL))
@@ -361,7 +363,7 @@ async function syncChildren(
         `UPDATE energy_site_bess_units SET
           serial_no = $1, brand = $2, model = $3,
           allocation_date = $4,
-          capacity_kw = $8, capacity_kwh = $9, notes = $10
+          capacity_kw = $8, capacity_kwh = $9, notes = $10, item_id = $11
          WHERE id = $5 AND company_id = $6 AND site_id = $7`,
         [
           unit.serial_no,
@@ -374,14 +376,15 @@ async function syncChildren(
           unit.capacity_kw ?? null,
           unit.capacity_kwh ?? null,
           nullable(unit.notes ?? ""),
+          unit.item_id || null,
         ],
       );
     } else {
       await client.query(
         `INSERT INTO energy_site_bess_units
           (company_id,site_id,serial_no,brand,model,allocation_date,
-           capacity_kw,capacity_kwh,notes)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+           capacity_kw,capacity_kwh,notes,item_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [
           companyId,
           siteId,
@@ -392,6 +395,7 @@ async function syncChildren(
           unit.capacity_kw ?? null,
           unit.capacity_kwh ?? null,
           nullable(unit.notes ?? ""),
+          unit.item_id || null,
         ],
       );
     }
@@ -538,6 +542,7 @@ function siteValues(companyId: string, payload: EnergySitePayload): unknown[] {
     nullable(site.bess_brand_model ?? ""),
     site.payment_party_type || null,
     site.payment_party_type && site.payment_party_id ? site.payment_party_id : null,
+    nullable(site.gsp_code ?? ""),
   ];
 }
 
@@ -557,6 +562,7 @@ function mapSite(row: DbRow): Record<string, unknown> {
     commissioning_date: asDate(row.commissioning_date),
     optimizer: asText(row.optimizer),
     gsp_uk: asText(row.gsp_uk),
+    gsp_code: asText(row.gsp_code),
     distributor_network_operator: asText(row.distributor_network_operator),
     segments: asText(row.segment),
     connection_size: asNumber(row.connection_size),
@@ -614,9 +620,11 @@ export class EnergySiteService {
           [companyId, siteId],
         ),
         client.query<DbRow>(
-          `SELECT * FROM energy_site_bess_units
-           WHERE company_id=$1 AND site_id=$2
-           ORDER BY allocation_date NULLS LAST, id`,
+          `SELECT b.*, i.item_code, i.name AS item_name
+             FROM energy_site_bess_units b
+             LEFT JOIN items i ON i.id = b.item_id AND i.company_id = b.company_id
+           WHERE b.company_id=$1 AND b.site_id=$2
+           ORDER BY b.allocation_date NULLS LAST, b.id`,
           [companyId, siteId],
         ),
         client.query<DbRow>(
@@ -651,6 +659,9 @@ export class EnergySiteService {
           capacity_kwh: asNumber(unit.capacity_kwh),
           allocation_date: asDate(unit.allocation_date),
           notes: asText(unit.notes),
+          item_id: asText(unit.item_id) || null,
+          item_code: asText(unit.item_code) || null,
+          item_name: asText(unit.item_name) || null,
         })),
         services: services.rows.map((service) => ({
           id: service.id,
@@ -721,12 +732,12 @@ export class EnergySiteService {
           go_live_date, install_date, commissioning_date, optimizer,
           service_start_date, payment_frequency, allow_partial_payments,
           contract_amount, payment_notes, bess_function_trading, bess_brand_model,
-          payment_party_type, payment_party_id
+          payment_party_type, payment_party_id, gsp_code
         ) VALUES (
           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
           $11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
           $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,
-          $31,$32,$33,$34,$35,$36,$37
+          $31,$32,$33,$34,$35,$36,$37,$38
         ) RETURNING id`,
         values,
       );
@@ -805,8 +816,9 @@ export class EnergySiteService {
           bess_brand_model=$35,
           payment_party_type=$36,
           payment_party_id=$37,
+          gsp_code=$38,
           updated_at=NOW()
-         WHERE company_id=$1 AND id=$38
+         WHERE company_id=$1 AND id=$39
            AND deleted_at IS NULL
          RETURNING id`,
         [...values, siteId],

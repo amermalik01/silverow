@@ -54,6 +54,9 @@ export const EnergyBessSchema = z.object({
   capacity_kwh: numberOrNull,
   allocation_date: dateOrEmpty,
   notes: text,
+  item_id: z.string().uuid().nullable().optional().or(z.literal("")),
+  item_code: z.string().nullable().optional(),
+  item_name: z.string().nullable().optional(),
 });
 
 export const EnergyServiceSchema = z.object({
@@ -111,6 +114,7 @@ export const EnergySiteFieldsSchema = z.object({
   commissioning_date: dateOrEmpty,
   optimizer: z.string().trim().max(150).default(""),
   gsp_uk: text,
+  gsp_code: text,
   distributor_network_operator: text,
   segments: text,
   connection_size: numberOrNull,

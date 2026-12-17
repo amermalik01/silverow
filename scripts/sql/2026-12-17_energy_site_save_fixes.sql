@@ -63,3 +63,6 @@ BEGIN
     END LOOP;
   END LOOP;
 END $$;
+
+-- BESS units: inventory item allocated to the unit (item button on the BESS row)
+ALTER TABLE public.energy_site_bess_units ADD COLUMN IF NOT EXISTS item_id uuid;

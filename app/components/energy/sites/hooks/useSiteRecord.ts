@@ -89,6 +89,7 @@ function normalizeSite(record: SiteGetResponse): SitesFormData {
     optimizer: textValue(source.optimizer),
     site_name: textValue(source.site_name),
     gsp_uk: textValue(source.gsp_uk),
+    gsp_code: textValue(source.gsp_code),
     distributor_network_operator: textValue(
       source.distributor_network_operator,
     ),

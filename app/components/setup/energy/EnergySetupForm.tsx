@@ -9,7 +9,7 @@ import { Icon } from "@iconify/react";
 import SetupDataGrid from "@/app/components/setup/SetupDataGrid";
 import { setupConfig } from "@/app/config/setupConfig";
 
-type TabType = "gsp" | "dno" | "segments" | "lease_types" | "occupation_basis";
+type TabType = "gsp" | "gsp_codes" | "dno" | "segments" | "lease_types" | "occupation_basis";
 
 const tabs: { id: TabType; label: string; icon: string; hint: string }[] = [
   {
@@ -17,6 +17,12 @@ const tabs: { id: TabType; label: string; icon: string; hint: string }[] = [
     label: "Grid Supply Point (GSP)",
     icon: "solar:plug-circle-linear",
     hint: "Grid supply points offered on the site form.",
+  },
+  {
+    id: "gsp_codes",
+    label: "GSP Code",
+    icon: "solar:code-square-linear",
+    hint: "GSP codes offered on the site form.",
   },
   {
     id: "dno",
@@ -104,6 +110,7 @@ export default function EnergySetupForm() {
       {/* Content */}
       <div className="p-3 sm:p-4">
         {activeTab === "gsp" && <SetupDataGrid key="gsp" {...setupConfig.energyGsp} />}
+        {activeTab === "gsp_codes" && <SetupDataGrid key="gsp_codes" {...setupConfig.energyGspCodes} />}
         {activeTab === "dno" && <SetupDataGrid key="dno" {...setupConfig.energyDno} />}
         {activeTab === "segments" && <SetupDataGrid key="segments" {...setupConfig.energySegments} />}
         {activeTab === "lease_types" && <SetupDataGrid key="lease_types" {...setupConfig.energyLeaseTypes} />}

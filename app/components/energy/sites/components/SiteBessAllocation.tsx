@@ -3,7 +3,8 @@
 
 "use client";
 
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
+import ItemLookupModal, { type ItemLookupRecord } from "@/app/components/shared/modals/ItemLookupModal";
 import type { SitesFormData, SiteBessUnit } from "@/types/sites";
 import NumericTextInput from "@/components/ui/NumericTextInput";
 import { Icon } from "@iconify/react";
@@ -37,6 +38,9 @@ export default function SiteBessAllocation({
   errors,
   isReadonly = false,
 }: Props) {
+  // Row whose item is being picked
+  const [itemRowIndex, setItemRowIndex] = useState<number | null>(null);
+
   const addUnit = () => {
     const unit: SiteBessUnit = {
       brand: "",
@@ -46,6 +50,9 @@ export default function SiteBessAllocation({
       capacity_kwh: null,
       allocation_date: "",
       notes: "",
+      item_id: null,
+      item_code: null,
+      item_name: null,
     };
 
     setSiteRec((prev) => ({
@@ -94,18 +101,17 @@ export default function SiteBessAllocation({
         <table className="w-full min-w-[1100px] table-fixed text-left text-[13px]">
           <thead className={siteTheadClass}>
             <tr>
-              <th className="w-16 p-3">#</th>
-              <th className="w-[13%] p-3">Brand</th>
-              <th className="w-[13%] p-3">Model</th>
-              <th className="w-[17%] p-3">
+              <th className="w-12 p-3">#</th>
+              <th className="w-[15%] p-3">Item</th>
+              <th className="w-[12%] p-3">Brand</th>
+              <th className="w-[12%] p-3">Model</th>
+              <th className="w-[14%] p-3">
                 Serial Number <span className="text-red-500">*</span>
               </th>
-              <th className="w-[12%] p-3">Power (kW)</th>
-              <th className="w-[12%] p-3">Capacity (kWh)</th>
-              <th className="w-[15%] p-3">Allocation Date</th>
-              {!isReadonly && (
-                <th className="w-16 p-3 text-center">Action</th>
-              )}
+              <th className="w-[10%] p-3">Power (kW)</th>
+              <th className="w-[10%] p-3">Capacity (kWh)</th>
+              <th className="w-[13%] p-3">Allocation Date</th>
+              <th className="w-24 p-3 text-center">Action</th>
             </tr>
           </thead>
 
@@ -113,7 +119,7 @@ export default function SiteBessAllocation({
             {site.bess_units.length === 0 ? (
               <tr>
                 <td
-                  colSpan={isReadonly ? 7 : 8}
+                  colSpan={9}
                   className="p-8 text-center text-xs text-slate-400"
                 >
                   No BESS units allocated to this site.
@@ -127,6 +133,31 @@ export default function SiteBessAllocation({
                 >
                   <td className={cellClass}>
                     <span className="font-medium">{index + 1}</span>
+                  </td>
+
+                  <td className={cellClass}>
+                    {unit.item_id ? (
+                      <div className="flex items-start gap-1">
+                        <div className="min-w-0 flex-1 leading-tight" title={[unit.item_code, unit.item_name].filter(Boolean).join(" – ")}>
+                          <p className="truncate font-mono text-xs font-semibold text-emerald-800 dark:text-emerald-400">
+                            {unit.item_code || "Item"}
+                          </p>
+                          <p className="truncate text-[11px] text-slate-500">{unit.item_name || ""}</p>
+                        </div>
+                        {!isReadonly && (
+                          <button
+                            type="button"
+                            onClick={() => updateUnit(index, { item_id: null, item_code: null, item_name: null })}
+                            title="Remove item"
+                            className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Icon icon="tabler:x" className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
                   </td>
 
                   <td className={cellClass}>
@@ -227,18 +258,41 @@ export default function SiteBessAllocation({
                     />
                   </td>
 
-                  {!isReadonly && (
-                    <td className={`${cellClass} text-center`}>
+                  <td className={`${cellClass} text-center`}>
+                    <div className="flex items-center justify-center gap-2">
+                      {/* Item allocation: green once an item is linked (like the Site link on order lines) */}
                       <button
                         type="button"
-                        onClick={() => removeUnit(index)}
-                        aria-label={`Remove BESS unit ${index + 1}`}
-                        className="rounded p-1.5 text-red-500 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/30"
+                        disabled={isReadonly && !unit.item_id}
+                        onClick={() => {
+                          if (isReadonly) return;
+                          setItemRowIndex(index);
+                        }}
+                        title={
+                          unit.item_id
+                            ? `Item: ${[unit.item_code, unit.item_name].filter(Boolean).join(" – ")}${isReadonly ? "" : " · click to change"}`
+                            : "Allocate an item"
+                        }
+                        className={`flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white transition-all hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800 ${
+                          unit.item_id ? "text-emerald-500" : "text-slate-400"
+                        } ${isReadonly ? "cursor-default" : ""}`}
                       >
-                        <Icon icon="lucide:trash-2" className="text-base" />
+                        <Icon icon="tabler:box-seam" className="h-4 w-4" />
                       </button>
-                    </td>
-                  )}
+
+                      {!isReadonly && (
+                        <button
+                          type="button"
+                          onClick={() => removeUnit(index)}
+                          aria-label={`Remove BESS unit ${index + 1}`}
+                          title="Remove BESS unit"
+                          className="flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400"
+                        >
+                          <Icon icon="tabler:trash" className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))
             )}
@@ -246,43 +300,24 @@ export default function SiteBessAllocation({
         </table>
       </div>
 
-      {site.bess_units.length > 0 && (
-        <div className="space-y-3">
-          <h4 className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-            Allocation Notes
-          </h4>
-
-          <div className="grid grid-cols-1 gap-x-12 gap-y-3 lg:grid-cols-2">
-            {site.bess_units.map((unit, index) => (
-              <div
-                key={unit.id ?? `bess-notes-${index}`}
-                className="grid grid-cols-3 items-start gap-2"
-              >
-                <label className="pt-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Unit {index + 1} Notes
-                </label>
-
-                <div className="col-span-2">
-                  <textarea
-                    rows={2}
-                    value={unit.notes}
-                    disabled={isReadonly}
-                    onChange={(e) =>
-                      updateUnit(index, { notes: e.target.value })
-                    }
-                    placeholder="Allocation remarks..."
-                    className={inputClass}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {errors.bess_units && (
         <p className="text-xs text-red-500">{errors.bess_units}</p>
       )}
+
+      {/* Item allocation lookup */}
+      <ItemLookupModal
+        open={itemRowIndex !== null}
+        onClose={() => setItemRowIndex(null)}
+        onSelect={(item: ItemLookupRecord) => {
+          if (itemRowIndex === null) return;
+          updateUnit(itemRowIndex, {
+            item_id: item.id,
+            item_code: item.item_code,
+            item_name: item.name,
+          });
+          setItemRowIndex(null);
+        }}
+      />
     </section>
   );
 }
