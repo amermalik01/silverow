@@ -183,7 +183,8 @@ export class JournalService {
               'allocation_type', alloc.allocation_type,
               'document_no', COALESCE(alloc_cle.document_no, alloc_vle.document_no),
               'document_type', COALESCE(alloc_cle.document_type::text, alloc_vle.document_type::text),
-              'posting_date', COALESCE(alloc_cle.posting_date, alloc_vle.posting_date)
+              'posting_date', COALESCE(alloc_cle.posting_date, alloc_vle.posting_date),
+              'original_amount_fcy', ABS(COALESCE(alloc_cle.original_amount_fcy, alloc_vle.original_amount_fcy))
             )
           ) FILTER (WHERE alloc.id IS NOT NULL),
           '[]'

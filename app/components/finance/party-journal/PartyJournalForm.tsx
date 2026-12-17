@@ -43,6 +43,8 @@ type OpenDoc = {
   document_type: string;
   posting_date: string;
   currency_code: string;
+  /** Full document amount (document currency). */
+  original_amount_fcy?: number;
   remaining_amount_fcy: number;
   /** Not in the open list any more (e.g. settled by this posted payment). */
   closed?: boolean;
@@ -55,6 +57,7 @@ type LoadedAllocation = {
   document_no?: string | null;
   document_type?: string | null;
   posting_date?: string | null;
+  original_amount_fcy?: number | string | null;
 };
 
 type LoadedLine = {
@@ -389,6 +392,7 @@ export default function PartyJournalForm({
         if (cancelled) return;
         const open: OpenDoc[] = (Array.isArray(rows) ? rows : []).map((d) => ({
           ...d,
+          original_amount_fcy: Math.abs(toNum(d.original_amount_fcy)),
           remaining_amount_fcy: Math.abs(toNum(d.remaining_amount_fcy)),
         }));
         // Documents this journal already allocated to that are no longer open (posted view).
@@ -400,6 +404,7 @@ export default function PartyJournalForm({
             document_type: a.document_type || "",
             posting_date: a.posting_date || "",
             currency_code: payCode,
+            original_amount_fcy: Math.abs(toNum(a.original_amount_fcy)),
             remaining_amount_fcy: 0,
             closed: true,
           }));
@@ -762,7 +767,7 @@ export default function PartyJournalForm({
               className="inline-flex h-10 items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50 dark:border-emerald-900 dark:bg-slate-900 dark:text-emerald-300"
             >
               <Icon icon="tabler:route" className="h-4.5 w-4.5" />
-              Posted Entries
+              Navigate
             </button>
           )}
         </div>
@@ -1004,7 +1009,7 @@ export default function PartyJournalForm({
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[620px] border-separate border-spacing-0 text-sm">
+                    <table className="w-full min-w-[720px] border-separate border-spacing-0 text-sm">
                       <thead>
                         <tr className="bg-emerald-800 text-left text-[13px] font-semibold text-white dark:bg-emerald-900">
                           <th className="w-12 rounded-l-lg px-3 py-3 text-center">
@@ -1020,6 +1025,7 @@ export default function PartyJournalForm({
                           </th>
                           <th className="px-3 py-3">Document No.</th>
                           <th className="px-3 py-3">Date</th>
+                          <th className="px-3 py-3 text-right">Total Amount</th>
                           <th className="px-3 py-3 text-right">Outstanding</th>
                           <th className="w-48 rounded-r-lg px-3 py-3 text-right">{mode === "payment" ? "Payment Amount" : "Allocated Amount"}</th>
                         </tr>
@@ -1047,6 +1053,9 @@ export default function PartyJournalForm({
                                 {fmtDate(d.posting_date)}
                               </td>
                               <td className="border-b border-slate-100 px-3 py-2.5 text-right tabular-nums text-slate-700 dark:border-slate-800 dark:text-slate-300">
+                                {d.original_amount_fcy ? fmtDoc(d.original_amount_fcy) : <span className="text-xs text-slate-400">—</span>}
+                              </td>
+                              <td className="border-b border-slate-100 px-3 py-2.5 text-right tabular-nums text-slate-700 dark:border-slate-800 dark:text-slate-300">
                                 {d.closed ? <span className="text-xs text-slate-400">Settled</span> : fmtDoc(d.remaining_amount_fcy)}
                               </td>
                               <td className="border-b border-slate-100 px-3 py-2 text-right dark:border-slate-800">
@@ -1070,7 +1079,7 @@ export default function PartyJournalForm({
                       </tbody>
                       <tfoot>
                         <tr className="bg-emerald-50 text-[15px] font-bold text-slate-900 dark:bg-emerald-950/30 dark:text-white">
-                          <td colSpan={3} className="rounded-l-lg px-3 py-3.5" />
+                          <td colSpan={4} className="rounded-l-lg px-3 py-3.5" />
                           <td className="px-3 py-3.5 text-right">Total Allocation</td>
                           <td className="rounded-r-lg px-3 py-3.5 text-right tabular-nums">{money(allocated)}</td>
                         </tr>
