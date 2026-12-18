@@ -604,6 +604,20 @@ export const setupConfig = {
     columns: [{ name: "name", label: "GSP Code", sortable: true }],
   } satisfies SetupConfig,
 
+  energyOptimizers: {
+    title: "Optimizers",
+    api: "/api/setup/energy/optimizers",
+    fields: [{ name: "name", label: "Optimizer", required: true }],
+    columns: [{ name: "name", label: "Optimizer", sortable: true }],
+  } satisfies SetupConfig,
+
+  energyBessFunctions: {
+    title: "BESS Functions",
+    api: "/api/setup/energy/bess_functions",
+    fields: [{ name: "name", label: "BESS Function", required: true }],
+    columns: [{ name: "name", label: "BESS Function", sortable: true }],
+  } satisfies SetupConfig,
+
   energyDno: {
     title: "Distribution Network Operators",
     api: "/api/setup/energy/dno",

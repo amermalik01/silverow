@@ -16,6 +16,7 @@ import {
   toPickerDate,
 } from "../siteStyles";
 import { DatePicker } from "@/components/ui/date-picker";
+import { serviceStartFrom, SERVICE_START_OFFSET_MONTHS } from "@/lib/utils/energy-site-dates";
 
 interface Props {
   site: SitesFormData;
@@ -124,14 +125,29 @@ export default function SiteServiceTab({
           {/* Right Column */}
           <div className="space-y-3">
             <FormField label="Service Start Date">
-              <DatePicker
-                value={toPickerDate(site.service_start_date)}
-                disabled={isReadonly}
-                onChange={(date) =>
-                  updateSite("service_start_date", fromPickerDate(date))
-                }
-                className={inputClass}
-              />
+              {site.commissioning_date ? (
+                <>
+                  {/* Commissioning Date + 6 months (set from Site Details) */}
+                  <DatePicker
+                    value={toPickerDate(serviceStartFrom(site.commissioning_date))}
+                    disabled
+                    onChange={() => undefined}
+                    className={inputClass}
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    Commissioning Date + {SERVICE_START_OFFSET_MONTHS} months
+                  </p>
+                </>
+              ) : (
+                <DatePicker
+                  value={toPickerDate(site.service_start_date)}
+                  disabled={isReadonly}
+                  onChange={(date) =>
+                    updateSite("service_start_date", fromPickerDate(date))
+                  }
+                  className={inputClass}
+                />
+              )}
             </FormField>
           </div>
         </div>

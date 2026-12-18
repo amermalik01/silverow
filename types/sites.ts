@@ -10,12 +10,8 @@ export type MeterType =
   | "GENERATION"
   | "OTHER";
 
-export type BessFunction =
-  | "TRADING"
-  | "UPS"
-  | "PEAK_SHAVING"
-  | "BACKUP"
-  | "OTHER";
+/** Name from Setup › Energy › BESS Function (older sites may hold a code such as TRADING). */
+export type BessFunction = string;
 
 export type PaymentFrequency =
   | "MONTHLY"
@@ -133,7 +129,11 @@ export interface SitesFormData {
   /** Always "KWH" for energy sites (older records may still carry another unit). */
   connection_size_unit: "KWH" | "KW" | "KVA" | "MW" | "MVA";
 
+  bess_brand: string;
+  bess_model: string;
+  /** Old combined field, split into bess_brand / bess_model. */
   bess_brand_model: string;
+  /** No longer on the form (kept as stored). */
   bess_function_trading: string;
   bess_function: BessFunction;
   ups_enabled: boolean;
@@ -201,9 +201,11 @@ export const createDefaultSite = (): SitesFormData => ({
   connection_size_approved: null,
   connection_size_unit: "KWH",
 
+  bess_brand: "",
+  bess_model: "",
   bess_brand_model: "",
   bess_function_trading: "",
-  bess_function: "TRADING",
+  bess_function: "",
   ups_enabled: false,
 
   status: 1,

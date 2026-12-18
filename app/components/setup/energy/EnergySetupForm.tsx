@@ -9,7 +9,7 @@ import { Icon } from "@iconify/react";
 import SetupDataGrid from "@/app/components/setup/SetupDataGrid";
 import { setupConfig } from "@/app/config/setupConfig";
 
-type TabType = "gsp" | "gsp_codes" | "dno" | "segments" | "lease_types" | "occupation_basis";
+type TabType = "gsp" | "gsp_codes" | "dno" | "segments" | "lease_types" | "occupation_basis" | "optimizers" | "bess_functions";
 
 const tabs: { id: TabType; label: string; icon: string; hint: string }[] = [
   {
@@ -47,6 +47,18 @@ const tabs: { id: TabType; label: string; icon: string; hint: string }[] = [
     label: "Basis of Occupation (Agreement)",
     icon: "solar:document-text-linear",
     hint: "Bases of occupation (agreements) offered on the site form.",
+  },
+  {
+    id: "optimizers",
+    label: "Optimizer",
+    icon: "solar:tuning-2-linear",
+    hint: "Optimizers offered on the site form.",
+  },
+  {
+    id: "bess_functions",
+    label: "BESS Function",
+    icon: "solar:battery-charge-linear",
+    hint: "BESS functions offered on the site form.",
   },
 ];
 
@@ -111,6 +123,8 @@ export default function EnergySetupForm() {
       <div className="p-3 sm:p-4">
         {activeTab === "gsp" && <SetupDataGrid key="gsp" {...setupConfig.energyGsp} />}
         {activeTab === "gsp_codes" && <SetupDataGrid key="gsp_codes" {...setupConfig.energyGspCodes} />}
+        {activeTab === "optimizers" && <SetupDataGrid key="optimizers" {...setupConfig.energyOptimizers} />}
+        {activeTab === "bess_functions" && <SetupDataGrid key="bess_functions" {...setupConfig.energyBessFunctions} />}
         {activeTab === "dno" && <SetupDataGrid key="dno" {...setupConfig.energyDno} />}
         {activeTab === "segments" && <SetupDataGrid key="segments" {...setupConfig.energySegments} />}
         {activeTab === "lease_types" && <SetupDataGrid key="lease_types" {...setupConfig.energyLeaseTypes} />}

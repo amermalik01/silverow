@@ -11,6 +11,7 @@ import {
   ENERGY_LIST_TYPES,
   ensureEnergySetupTables,
   isEnergyListType,
+  seedEnergyList,
 } from "@/lib/services/energy/setup-lists";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
 
   try {
     await ensureEnergySetupTables();
+    await seedEnergyList(companyId, type);
     const search = (new URL(req.url).searchParams.get("search") || "").trim();
     const values: string[] = [companyId, type];
     let where = "company_id = $1 AND list_type = $2";

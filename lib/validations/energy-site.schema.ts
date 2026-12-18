@@ -121,9 +121,12 @@ export const EnergySiteFieldsSchema = z.object({
   connection_size_approved: numberOrNull,
   // Always kWh for energy sites; older units still accepted when reading
   connection_size_unit: z.enum(["KWH", "KW", "KVA", "MW", "MVA"]).default("KWH"),
+  bess_brand: z.string().trim().max(150).default(""),
+  bess_model: z.string().trim().max(150).default(""),
   bess_brand_model: text,
   bess_function_trading: text,
-  bess_function: z.enum(["TRADING", "UPS", "PEAK_SHAVING", "BACKUP", "OTHER"]),
+  // Name from Setup › Energy › BESS Function
+  bess_function: z.string().trim().max(150).default(""),
   ups_enabled: z.boolean(),
   status: z.union([z.literal(0), z.literal(1)]),
   service_interval_months: numberOrNull,
@@ -143,7 +146,7 @@ export const EnergySiteFieldsSchema = z.object({
 export const EnergySitePayloadSchema = z
   .object({
     site: EnergySiteFieldsSchema,
-    meters: z.array(EnergyMeterSchema).max(2),
+    meters: z.array(EnergyMeterSchema).max(5),
     bess_units: z.array(EnergyBessSchema),
     services: z.array(EnergyServiceSchema),
     payment_schedules: z.array(EnergyPaymentSchema),

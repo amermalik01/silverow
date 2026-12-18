@@ -92,7 +92,13 @@ const SERVICE_LABELS: Record<string, string> = {
   OTHER: "Other",
 };
 const nice = (map: Record<string, string>, v: string | null) =>
-  v ? map[v.toUpperCase()] ?? v.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : "—";
+  v
+    ? map[v.toUpperCase()] ??
+      // Codes (PEAK_SHAVING) are tidied; names from the setup lists are shown as entered
+      (/^[A-Z0-9_]+$/.test(v) && v.includes("_")
+        ? v.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
+        : v)
+    : "—";
 
 /** Connection capacity in kWh (MWh from 1,000 kWh). */
 const power = (kwh: number) =>

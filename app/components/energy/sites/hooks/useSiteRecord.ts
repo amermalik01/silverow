@@ -100,9 +100,11 @@ function normalizeSite(record: SiteGetResponse): SitesFormData {
 
     connection_size_unit: "KWH",
 
+    bess_brand: textValue(source.bess_brand),
+    bess_model: textValue(source.bess_model),
     bess_brand_model: textValue(source.bess_brand_model),
     bess_function_trading: textValue(source.bess_function_trading),
-    bess_function: source.bess_function ?? "TRADING",
+    bess_function: textValue(source.bess_function),
     ups_enabled: source.ups_enabled === true,
 
     status: Number(source.status) === 0 ? 0 : 1,

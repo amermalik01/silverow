@@ -5,7 +5,8 @@
 
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import SelectWithAddModal from "@/app/components/common/SelectWithAddModal";
-import type { SitesFormData, BessFunction } from "@/types/sites";
+import type { SitesFormData } from "@/types/sites";
+import { serviceStartFrom } from "@/lib/utils/energy-site-dates";
 import NumericTextInput from "@/components/ui/NumericTextInput";
 
 import SiteMeterSection from "../components/SiteMeterSection";
@@ -37,10 +38,27 @@ const inputClass = siteInputClass;
 /* Setup › Energy lists (GSP, DNO, Segment) with "+ Add New"           */
 /* ------------------------------------------------------------------ */
 
-type ListType = "gsp" | "gsp_codes" | "dno" | "segments" | "lease_types" | "occupation_basis";
+type ListType =
+  | "gsp"
+  | "gsp_codes"
+  | "dno"
+  | "segments"
+  | "lease_types"
+  | "occupation_basis"
+  | "optimizers"
+  | "bess_functions";
 type ListOption = { id: string; name: string };
 
-const LIST_TYPES: ListType[] = ["gsp", "gsp_codes", "dno", "segments", "lease_types", "occupation_basis"];
+const LIST_TYPES: ListType[] = [
+  "gsp",
+  "gsp_codes",
+  "dno",
+  "segments",
+  "lease_types",
+  "occupation_basis",
+  "optimizers",
+  "bess_functions",
+];
 
 /** Latitude / longitude from the input ("" clears it). */
 const coordinate = (raw: string): number | null => {
@@ -144,6 +162,8 @@ export default function SiteDetailsTab({
     segments: [],
     lease_types: [],
     occupation_basis: [],
+    optimizers: [],
+    bess_functions: [],
   });
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -160,8 +180,13 @@ export default function SiteDetailsTab({
           )
           .catch(() => [] as ListOption[]),
       ),
-    ).then(([gsp, gsp_codes, dno, segments, lease_types, occupation_basis]) => {
-      if (!controller.signal.aborted) setLists({ gsp, gsp_codes, dno, segments, lease_types, occupation_basis });
+    ).then((results) => {
+      if (controller.signal.aborted) return;
+      const next = {} as Record<ListType, ListOption[]>;
+      LIST_TYPES.forEach((type, index) => {
+        next[type] = results[index];
+      });
+      setLists(next);
     });
     return () => controller.abort();
   }, []);
@@ -304,15 +329,6 @@ export default function SiteDetailsTab({
               />
             </FormField>
 
-            <FormField label="Go Live Date" error={errors.go_live_date}>
-              <DatePicker
-                value={toPickerDate(site.go_live_date)}
-                disabled={isReadonly}
-                onChange={(date) => updateSite("go_live_date", fromPickerDate(date))}
-                className={inputClass}
-              />
-            </FormField>
-
             <FormField label="Install Date" error={errors.install_date}>
               <DatePicker
                 value={toPickerDate(site.install_date)}
@@ -326,22 +342,41 @@ export default function SiteDetailsTab({
               <DatePicker
                 value={toPickerDate(site.commissioning_date)}
                 disabled={isReadonly}
-                onChange={(date) => updateSite("commissioning_date", fromPickerDate(date))}
+                onChange={(date) => {
+                  const commissioning = fromPickerDate(date);
+                  // The service period starts six months after commissioning (Site Service tab)
+                  setSiteRec((prev) => ({
+                    ...prev,
+                    commissioning_date: commissioning,
+                    service_start_date: commissioning ? serviceStartFrom(commissioning) : prev.service_start_date,
+                  }));
+                }}
+                className={inputClass}
+              />
+            </FormField>
+
+            <FormField label="Go Live Date" error={errors.go_live_date}>
+              <DatePicker
+                value={toPickerDate(site.go_live_date)}
+                disabled={isReadonly}
+                onChange={(date) => updateSite("go_live_date", fromPickerDate(date))}
                 className={inputClass}
               />
             </FormField>
 
             <FormField label="Optimizer" error={errors.optimizer}>
               <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={site.optimizer}
-                  disabled={isReadonly}
-                  onChange={(e) => updateSite("optimizer", e.target.value)}
-                  placeholder="Optimizer"
-                  maxLength={150}
-                  className={inputClass}
-                />
+                <div className="min-w-0 flex-1">
+                  <SetupListSelect
+                    listType="optimizers"
+                    value={site.optimizer}
+                    onChange={(name) => updateSite("optimizer", name)}
+                    options={lists.optimizers}
+                    onAdded={(option) => addOption("optimizers", option)}
+                    placeholder="Select Optimizer"
+                    disabled={isReadonly}
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => setHistoryOpen(true)}
@@ -423,49 +458,41 @@ export default function SiteDetailsTab({
 
         <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
           <div className="space-y-3">
-            <FormField label="BESS Brand / Model">
+            <FormField label="BESS Brand" error={errors.bess_brand}>
               <input
                 type="text"
-                value={site.bess_brand_model}
+                value={site.bess_brand}
                 disabled={isReadonly}
-                onChange={(e) =>
-                  updateSite("bess_brand_model", e.target.value)
-                }
+                onChange={(e) => updateSite("bess_brand", e.target.value)}
+                placeholder="e.g. Tesla"
+                maxLength={150}
                 className={inputClass}
               />
             </FormField>
 
-            <FormField label="BESS Function">
-              <select
-                value={site.bess_function}
+            <FormField label="BESS Model" error={errors.bess_model}>
+              <input
+                type="text"
+                value={site.bess_model}
                 disabled={isReadonly}
-                onChange={(e) =>
-                  updateSite(
-                    "bess_function",
-                    e.target.value as BessFunction,
-                  )
-                }
+                onChange={(e) => updateSite("bess_model", e.target.value)}
+                placeholder="e.g. Megapack 2"
+                maxLength={150}
                 className={inputClass}
-              >
-                <option value="TRADING">Energy Trading</option>
-                <option value="UPS">UPS</option>
-                <option value="PEAK_SHAVING">Peak Shaving</option>
-                <option value="BACKUP">Backup Power</option>
-                <option value="OTHER">Other</option>
-              </select>
+              />
             </FormField>
           </div>
 
           <div className="space-y-3">
-            <FormField label="Trading Configuration">
-              <input
-                type="text"
-                value={site.bess_function_trading}
+            <FormField label="BESS Function" error={errors.bess_function}>
+              <SetupListSelect
+                listType="bess_functions"
+                value={site.bess_function}
+                onChange={(name) => updateSite("bess_function", name)}
+                options={lists.bess_functions}
+                onAdded={(option) => addOption("bess_functions", option)}
+                placeholder="Select BESS Function"
                 disabled={isReadonly}
-                onChange={(e) =>
-                  updateSite("bess_function_trading", e.target.value)
-                }
-                className={inputClass}
               />
             </FormField>
           </div>

@@ -1,6 +1,8 @@
 // lib/services/energy/sites/sites.service.ts
 
 import type { PoolClient, QueryResultRow } from "pg";
+import { serviceStartFrom } from "@/lib/utils/energy-site-dates";
+import { ensureBessFunctionText } from "@/lib/services/energy/setup-lists";
 import { pool } from "@/lib/db";
 import type { EnergySitePayload } from "@/lib/validations/energy-site.schema";
 
@@ -80,6 +82,49 @@ BEGIN
       EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', spec.tbl, c.conname);
     END LOOP;
   END LOOP;
+END $$;`;
+
+/**
+ * Up to five meters per site (positions 1-5): replaces an older CHECK on position.
+ * Same SQL as scripts/sql/2026-12-18_energy_site_bess_optimizer.sql.
+ */
+const METER_POSITIONS_SQL = `
+DO $$
+DECLARE
+  c record;
+BEGIN
+  FOR c IN
+    SELECT conname FROM pg_constraint
+     WHERE conrelid = 'energy_site_meters'::regclass AND contype = 'c'
+       AND pg_get_constraintdef(oid) ILIKE '%position%'
+       AND conname <> 'energy_site_meters_position_1_5'
+  LOOP
+    EXECUTE format('ALTER TABLE energy_site_meters DROP CONSTRAINT %I', c.conname);
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'energy_site_meters_position_1_5') THEN
+    ALTER TABLE energy_site_meters
+      ADD CONSTRAINT energy_site_meters_position_1_5 CHECK (position BETWEEN 1 AND 5);
+  END IF;
+END $$;`;
+
+/**
+ * "BESS Brand / Model" was one text field: split it into bess_brand / bess_model
+ * ("Tesla / Megapack 2" -> Tesla, Megapack 2; without a "/" it all goes to the brand).
+ */
+const SPLIT_BRAND_MODEL_SQL = `
+DO $$
+BEGIN
+  UPDATE energy_sites
+     SET bess_brand = NULLIF(TRIM(split_part(bess_brand_model, '/', 1)), ''),
+         bess_model = CASE
+           WHEN strpos(bess_brand_model, '/') > 0
+             THEN NULLIF(TRIM(substr(bess_brand_model, strpos(bess_brand_model, '/') + 1)), '')
+           ELSE bess_model
+         END,
+         bess_brand_model = NULL
+   WHERE NULLIF(TRIM(bess_brand_model), '') IS NOT NULL;
+EXCEPTION WHEN others THEN
+  RAISE NOTICE 'BESS Brand / Model not split: %', SQLERRM;
 END $$;`;
 
 /** Every change of a site's Optimizer: old and new value, who and when. */
@@ -172,10 +217,16 @@ function ensureClientSiteNoColumn(): Promise<void> {
            ADD COLUMN IF NOT EXISTS bess_brand_model text,
            ADD COLUMN IF NOT EXISTS payment_party_type text,
            ADD COLUMN IF NOT EXISTS payment_party_id uuid,
-           ADD COLUMN IF NOT EXISTS gsp_code text`,
+           ADD COLUMN IF NOT EXISTS gsp_code text,
+           ADD COLUMN IF NOT EXISTS bess_brand text,
+           ADD COLUMN IF NOT EXISTS bess_model text`,
       )
       .then(() => pool.query(CHILD_COLUMNS_SQL))
       .then(() => pool.query(ALLOW_FORM_VALUES_SQL))
+      // BESS Function holds the name from Setup › Energy now
+      .then(() => ensureBessFunctionText())
+      .then(() => pool.query(METER_POSITIONS_SQL))
+      .then(() => pool.query(SPLIT_BRAND_MODEL_SQL))
       .then(() => pool.query(OPTIMIZER_HISTORY_SQL))
       // Connection sizes are always kWh now: let connection_unit hold 'kWh'
       .then(() => pool.query(ALLOW_KWH_UNIT_SQL))
@@ -320,7 +371,7 @@ async function syncChildren(
     siteId,
   );
 
-  // Meters: a site has at most two, at positions 1 (primary) and 2, and positions are
+  // Meters: a site has at most five, at positions 1 (primary) to 5, and positions are
   // unique. Re-inserting them (with their own ids) avoids clashes when the primary meter
   // changes. (The old "position = -position" step broke the CHECK on position, and a failed
   // statement aborts the whole transaction, so saving any site with meters failed.)
@@ -499,9 +550,11 @@ async function syncChildren(
 function siteValues(companyId: string, payload: EnergySitePayload): unknown[] {
   const site = payload.site;
 
-  // The current database has a site-level BESS summary.
-  // Child BESS allocations are stored separately.
-  const firstBess = payload.bess_units[0];
+  // BESS Brand and Model are site-level fields; BESS allocations are stored separately.
+  // Service Start Date is the Commissioning Date + 6 months when there is one.
+  const serviceStart = site.commissioning_date
+    ? serviceStartFrom(site.commissioning_date)
+    : site.service_start_date || "";
 
   return [
     companyId,
@@ -512,10 +565,10 @@ function siteValues(companyId: string, payload: EnergySitePayload): unknown[] {
     site.connection_size_approved,
     // Energy sites always use kWh
     unitToDb("KWH"),
-    nullable(firstBess?.brand ?? ""),
-    nullable(firstBess?.model ?? ""),
-    firstBess?.capacity_kw ?? null,
-    site.bess_function,
+    nullable(site.bess_brand ?? ""),
+    nullable(site.bess_model ?? ""),
+    payload.bess_units[0]?.capacity_kw ?? null,
+    nullable(site.bess_function ?? ""),
     site.ups_enabled,
     site.service_interval_months,
     nullable(site.service_notes),
@@ -533,13 +586,14 @@ function siteValues(companyId: string, payload: EnergySitePayload): unknown[] {
     site.install_date || null,
     site.commissioning_date || null,
     nullable(site.optimizer ?? ""),
-    site.service_start_date || null,
+    serviceStart || null,
     site.payment_frequency,
     site.allow_partial_payments,
     site.contract_amount ?? null,
     nullable(site.payment_notes ?? ""),
     nullable(site.bess_function_trading ?? ""),
-    nullable(site.bess_brand_model ?? ""),
+    // Old combined field: split into bess_brand / bess_model
+    null,
     site.payment_party_type || null,
     site.payment_party_type && site.payment_party_id ? site.payment_party_id : null,
     nullable(site.gsp_code ?? ""),
@@ -568,6 +622,8 @@ function mapSite(row: DbRow): Record<string, unknown> {
     connection_size: asNumber(row.connection_size),
     connection_size_approved: asNumber(row.connection_size_approved),
     connection_size_unit: unitFromDb(row.connection_unit),
+    bess_brand: asText(row.bess_brand),
+    bess_model: asText(row.bess_model),
     bess_brand_model:
       asText(row.bess_brand_model) ||
       [row.bess_brand, row.bess_model].filter(Boolean).join(" - "),

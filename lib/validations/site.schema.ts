@@ -110,16 +110,13 @@ export const SiteSchema = z
 
     connection_size_unit: z.enum(["KWH", "KW", "KVA", "MW", "MVA"]).default("KWH"),
 
+    bess_brand: z.string().trim().max(150, "BESS Brand can be at most 150 characters").default(""),
+    bess_model: z.string().trim().max(150, "BESS Model can be at most 150 characters").default(""),
     bess_brand_model: optionalText,
     bess_function_trading: optionalText,
 
-    bess_function: z.enum([
-      "TRADING",
-      "UPS",
-      "PEAK_SHAVING",
-      "BACKUP",
-      "OTHER",
-    ]),
+    // Name from Setup › Energy › BESS Function
+    bess_function: z.string().trim().max(150, "BESS Function can be at most 150 characters").default(""),
 
     ups_enabled: z.boolean(),
     status: z.union([z.literal(0), z.literal(1)]),
@@ -142,7 +139,7 @@ export const SiteSchema = z
 
     meters: z
       .array(SiteMeterSchema)
-      .max(2, "A maximum of two MPANs is allowed"),
+      .max(5, "A maximum of five meters is allowed"),
 
     bess_units: z.array(SiteBessUnitSchema),
     services: z.array(SiteServiceRecordSchema),

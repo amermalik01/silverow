@@ -22,6 +22,9 @@ interface Props {
   isReadonly?: boolean;
 }
 
+/** Meters a site can have. */
+const MAX_METERS = 5;
+
 const meterTypes: { value: MeterType; label: string }[] = [
   { value: "IMPORT", label: "Import" },
   { value: "EXPORT", label: "Export" },
@@ -43,7 +46,7 @@ export default function SiteMeterSection({
 }: Props) {
   const addMeter = () => {
     setSiteRec((prev) => {
-      if (prev.meters.length >= 2) return prev;
+      if (prev.meters.length >= MAX_METERS) return prev;
 
       const meter: SiteMeter = {
         mpan_no: "",
@@ -99,7 +102,7 @@ export default function SiteMeterSection({
           <button
             type="button"
             onClick={addMeter}
-            disabled={site.meters.length >= 2}
+            disabled={site.meters.length >= MAX_METERS}
             className={siteAddButtonClass}
           >
             <Icon icon="lucide:plus" />
@@ -238,7 +241,7 @@ export default function SiteMeterSection({
       )}
 
       <p className="text-[11px] text-slate-500 dark:text-slate-400">
-        Maximum two meters per site. Select one as the primary meter.
+        Maximum five meters per site. Select one as the primary meter.
       </p>
     </section>
   );
