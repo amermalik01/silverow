@@ -328,9 +328,9 @@ export default function LeaveRequestDialog({
                             ? "Their entitled holidays"
                             : t.days_allowed > 0
                             ? `${t.days_allowed} days a year`
-                            : "No yearly limit"
+                            : "Taken as needed"
                           : left === null
-                            ? "No yearly limit"
+                            ? "Taken as needed"
                             : left <= 0
                               ? "None left this year"
                               : `${formatLeaveDays(left)} left`}

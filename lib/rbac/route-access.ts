@@ -27,7 +27,6 @@ const ROUTE_RULES: Record<string, RouteRequirement> = {
   "/sales/invoices": "sales_invoice.view",
   "/sales/returns": "sales_return.view",
   "/sales/posted-credit-notes": "posted_sales_return.view",
-  "/sales/support-ticket": "support_ticket.view",
   "/sales": "sales.view",
 
   "/purchases/srm": "srm.view",
@@ -41,6 +40,9 @@ const ROUTE_RULES: Record<string, RouteRequirement> = {
   "/inventory/items": "product.view",
   "/inventory/transfer-stock": "transfer_stock.view",
   "/inventory": "inventory.view",
+
+  "/support/tickets": "support_ticket.view",
+  "/support": "support.view",
 
   "/reports": "any-report",
 

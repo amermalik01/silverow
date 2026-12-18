@@ -14,7 +14,6 @@ import { toast } from "sonner";
 
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 import MyDayDialog, { describeRequest } from "@/app/components/profile/MyDayDialog";
-import ChangePasswordCard from "@/app/components/profile/ChangePasswordCard";
 import AttachmentLinks from "@/app/components/shared/AttachmentLinks";
 import MyDayCard from "@/app/components/hr/attendance/MyDayCard";
 import { STATE_STYLES, dayState, duration, shiftMonth } from "@/app/components/hr/attendance/attendanceUi";
@@ -49,7 +48,7 @@ function Detail({ icon, label, value }: { icon: string; label: string; value: st
     <div className="flex items-start gap-2.5">
       <Icon icon={icon} className="mt-0.5 shrink-0 text-lg text-emerald-700" />
       <div className="min-w-0">
-        <div className="text-[12px] font-medium tracking-wide text-slate-500">{label}</div>
+        <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</div>
         <div className="truncate text-sm text-slate-900 dark:text-slate-100">{value || "—"}</div>
       </div>
     </div>
@@ -250,8 +249,6 @@ export default function MyProfile() {
         </div>
       </section>
 
-      <ChangePasswordCard email={profile.user.email} slug={slug} />
-
       {profile.is_company_admin && (
         <section className={`${cardClass} p-4`}>
           <SectionTitle icon="tabler:crown" title="Admin shortcuts" />
@@ -324,10 +321,12 @@ export default function MyProfile() {
                           <span className="truncate">{b.leave_type_name}</span>
                         </div>
                         <div className="mt-1 text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                          {b.remaining === null ? "No limit" : `${formatLeaveDays(Math.max(b.remaining, 0))} left`}
+                          {b.remaining === null
+                            ? `${formatLeaveDays(b.taken)} taken`
+                            : `${formatLeaveDays(Math.max(b.remaining, 0))} left`}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          {formatLeaveDays(b.taken)} taken
+                          {b.remaining === null ? "Taken as needed" : `${formatLeaveDays(b.taken)} taken`}
                           {b.pending > 0 ? ` · ${formatLeaveDays(b.pending)} waiting` : ""}
                         </div>
                       </div>
@@ -482,7 +481,7 @@ export default function MyProfile() {
 
             <div className="grid grid-cols-7 gap-1 text-center">
               {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
-                <div key={d} className="pb-1 text-[12px] font-semibold text-slate-400">
+                <div key={d} className="pb-1 text-[11px] font-semibold uppercase text-slate-400">
                   {d}
                 </div>
               ))}

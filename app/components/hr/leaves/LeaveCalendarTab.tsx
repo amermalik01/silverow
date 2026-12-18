@@ -91,8 +91,12 @@ export default function LeaveCalendarTab({
 
   const focusName = focus ? legend.people.find((p) => p.id === focus)?.name : undefined;
 
-  const chipColor = (r: LeaveRequest) =>
-    colorBy === "person" ? personStyle(r.employee_id).soft : COLOR_STYLES[r.leave_type_color].soft;
+  /** The coloured stripe on a chip: the person's colour, or the leave type's. */
+  const stripeColor = (r: LeaveRequest) =>
+    colorBy === "person" ? personStyle(r.employee_id).dot : COLOR_STYLES[r.leave_type_color].dot;
+
+  const navButton =
+    "flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-emerald-950/40";
 
   const onDay = (day: Date) => {
     const key = format(day, "yyyy-MM-dd");
@@ -109,22 +113,25 @@ export default function LeaveCalendarTab({
   return (
     <div className="p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setMonth((m) => addMonths(m, -1))}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+            className={navButton}
             aria-label="Previous month"
           >
             <Icon icon="tabler:chevron-left" />
           </button>
-          <h3 className="min-w-[150px] text-center text-base font-bold text-slate-900 dark:text-slate-100">
+          <h3 className="flex min-w-[170px] items-center justify-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+              <Icon icon="tabler:calendar-month" className="text-lg" />
+            </span>
             {format(month, "MMMM yyyy")}
           </h3>
           <button
             type="button"
             onClick={() => setMonth((m) => addMonths(m, 1))}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+            className={navButton}
             aria-label="Next month"
           >
             <Icon icon="tabler:chevron-right" />
@@ -132,7 +139,8 @@ export default function LeaveCalendarTab({
           <button
             type="button"
             onClick={() => setMonth(startOfMonth(new Date()))}
-            className="ml-1 h-9 rounded-lg px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+            disabled={isSameMonth(month, new Date())}
+            className="ml-1 h-9 rounded-lg border border-emerald-700 px-3 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50 disabled:cursor-default disabled:border-emerald-200 disabled:bg-emerald-50 disabled:text-emerald-700 dark:border-emerald-500 dark:text-emerald-300 dark:hover:bg-emerald-950/40 dark:disabled:border-emerald-900 dark:disabled:bg-emerald-950/40"
           >
             Today
           </button>
@@ -146,16 +154,16 @@ export default function LeaveCalendarTab({
 
         <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
           <span className="flex items-center gap-1.5">
-            <span className="h-3 w-5 rounded border border-slate-300 bg-slate-200 dark:border-slate-600 dark:bg-slate-700" />
+            <span className="h-3.5 w-6 rounded border border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/40" />
             Approved
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-3 w-5 rounded border border-dashed border-slate-400 bg-slate-100 opacity-70 dark:bg-slate-800" />
+            <span className="h-3.5 w-6 rounded border border-dashed border-amber-400 bg-amber-50/60 dark:bg-amber-950/30" />
             Waiting for approval
           </span>
           <div className="flex items-center gap-1.5">
             <span className="font-medium text-slate-600 dark:text-slate-400">Colour by</span>
-            <div className="inline-flex rounded-lg border border-slate-200 p-0.5 dark:border-slate-700">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-900">
               {COLOR_BY.map((o) => (
                 <button
                   key={o.value}
@@ -164,8 +172,8 @@ export default function LeaveCalendarTab({
                   aria-pressed={colorBy === o.value}
                   className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition ${
                     colorBy === o.value
-                      ? "bg-emerald-800 text-white"
-                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                      ? "bg-emerald-800 text-white shadow-sm"
+                      : "text-slate-600 hover:bg-white hover:text-emerald-800 dark:text-slate-300 dark:hover:bg-slate-800"
                   }`}
                 >
                   <Icon icon={o.icon} />
@@ -197,7 +205,7 @@ export default function LeaveCalendarTab({
                         ? "border-emerald-700 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200"
                         : focus
                           ? "border-slate-200 text-slate-400 hover:text-slate-700 dark:border-slate-700"
-                          : "border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                          : "border-slate-200 text-slate-700 hover:border-emerald-400 hover:bg-emerald-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-emerald-950/40"
                     }`}
                   >
                     <span className={`h-2.5 w-2.5 rounded-full ${personStyle(p.id).dot}`} />
@@ -230,10 +238,10 @@ export default function LeaveCalendarTab({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-        <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs font-semibold tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/60">
-          {WEEKDAYS.map((d) => (
-            <div key={d} className="py-2">
+      <div className="overflow-hidden rounded-xl border border-slate-200 shadow-sm dark:border-slate-800">
+        <div className="grid grid-cols-7 border-b border-emerald-100 bg-emerald-50 text-center text-xs font-bold uppercase tracking-wide text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+          {WEEKDAYS.map((d, i) => (
+            <div key={d} className={`py-2.5 ${settings.working_days.includes(i + 1) ? "" : "text-emerald-700/60 dark:text-emerald-400/60"}`}>
               {d}
             </div>
           ))}
@@ -244,22 +252,30 @@ export default function LeaveCalendarTab({
             const people = onDay(day);
             const inMonth = isSameMonth(day, month);
             const weekend = !settings.working_days.includes(isoWeekday(format(day, "yyyy-MM-dd")));
+            const today = isToday(day);
 
             return (
               <div
                 key={day.toISOString()}
-                className={`min-h-[104px] border-b border-r border-slate-100 p-1.5 dark:border-slate-800 [&:nth-child(7n)]:border-r-0 ${
-                  weekend
-                    ? "bg-slate-50/80 dark:bg-slate-900/40"
-                    : "bg-white dark:bg-transparent"
+                className={`min-h-[104px] border-b border-r border-slate-100 p-1.5 transition-colors dark:border-slate-800 [&:nth-child(7n)]:border-r-0 ${
+                  today
+                    ? "bg-emerald-50/70 shadow-[inset_0_0_0_2px_rgb(4_120_87)] dark:bg-emerald-950/30"
+                    : weekend
+                      ? "bg-emerald-50/30 dark:bg-emerald-950/10"
+                      : "bg-white hover:bg-emerald-50/30 dark:bg-transparent"
                 } ${inMonth ? "" : "opacity-40"}`}
               >
-                <div className="mb-1 flex justify-end">
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="text-[10px] font-semibold uppercase text-emerald-700 dark:text-emerald-400">
+                    {today ? "Today" : ""}
+                  </span>
                   <span
                     className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
-                      isToday(day)
+                      today
                         ? "bg-emerald-800 text-white"
-                        : "text-slate-600 dark:text-slate-400"
+                        : weekend
+                          ? "text-slate-400 dark:text-slate-500"
+                          : "text-slate-700 dark:text-slate-300"
                     }`}
                   >
                     {format(day, "d")}
@@ -281,15 +297,16 @@ export default function LeaveCalendarTab({
                           .join(" · ")}
                       >
                         <div
-                          className={`flex items-center gap-1 truncate rounded border px-1.5 py-0.5 text-[11px] font-medium ${chipColor(r)} ${
-                            r.status === "pending" ? "border-dashed opacity-70" : ""
+                          className={`flex items-center gap-1.5 overflow-hidden rounded-md border py-0.5 pl-0 pr-1.5 text-[11px] font-semibold ${
+                            r.status === "pending"
+                              ? "border-dashed border-amber-400 bg-amber-50/60 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+                              : "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100"
                           }`}
                         >
-                          {colorBy === "person" && (
-                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${COLOR_STYLES[r.leave_type_color].dot}`} />
-                          )}
+                          <span className={`w-1 self-stretch shrink-0 ${stripeColor(r)}`} />
                           <span className="truncate">{r.employee_name.split(" ")[0]}</span>
-                          {partTag(r, settings)}
+                          <span className="shrink-0 font-normal opacity-80">{partTag(r, settings)}</span>
+                          {r.status === "pending" && <Icon icon="tabler:hourglass" className="ml-auto shrink-0 text-amber-600" />}
                         </div>
                       </Hint>
                     ))}
@@ -300,7 +317,7 @@ export default function LeaveCalendarTab({
                           .map((r) => r.employee_name)
                           .join(", ")}
                       >
-                        <div className="w-fit px-1 text-[11px] font-semibold text-slate-500">
+                        <div className="w-fit rounded px-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-50 dark:text-emerald-300">
                           +{people.length - MAX_PER_DAY} more
                         </div>
                       </Hint>

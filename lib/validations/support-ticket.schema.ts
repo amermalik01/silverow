@@ -2,93 +2,115 @@
 
 import { z } from "zod";
 
-export const SUPPORT_TICKET_STAGES = [
-  "Open",
-  "In Progress",
-  "Waiting Return",
-  "Repair",
-  "Closed",
-] as const;
+import {
+  NEW_TICKET_STATUSES,
+  TICKET_CATEGORIES,
+  TICKET_DEPARTMENTS,
+  TICKET_PRIORITIES,
+  TICKET_RANGES,
+  TICKET_SOURCES,
+  TICKET_STATUSES,
+  TICKET_TABS,
+  TICKET_TYPES,
+} from "@/lib/support/ticket-options";
 
-export const SUPPORT_TICKET_WARRANTY = [
-  "In Warranty",
-  "Out of Warranty",
-  "N/A",
-] as const;
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date");
 
-const optionalText = z.string().trim().optional().default("");
-
-const optionalUuid = z
-  .union([z.string().uuid(), z.literal(""), z.null(), z.undefined()])
-  .transform((value) => (value ? value : null));
-
-export const SupportTicketSchema = z.object({
-  ticket_no: z.string().optional().default(""),
-
-  customer_no: z.string().uuid("Please select a valid customer."),
-  customer_name: z.string().trim().max(255).default(""),
-
-  apply_to_si: optionalText,
-  apply_to_item: optionalText,
-  ref_no: optionalText,
-  batch_frame_no: optionalText,
-
-  address_1: optionalText,
-  address_2: optionalText,
-  city: optionalText,
-  county: optionalText,
-  postcode: optionalText,
-  country: optionalText,
-  cons_no: optionalText,
-
-  contact_person: optionalText,
-  telephone: optionalText,
-  email: z
-    .union([z.string().trim().email(), z.literal("")])
+const optionalText = (max: number, label: string) =>
+  z
+    .string()
+    .trim()
+    .max(max, `${label} can be at most ${max} characters`)
     .optional()
-    .default(""),
+    .transform((value) => (value ? value : null));
 
-  assign_person_id: optionalUuid,
-  assign_person: optionalText,
+/** "" or a known choice; "" is stored as no value. */
+const optionalChoice = <T extends readonly [string, ...string[]]>(choices: T, message: string) =>
+  z
+    .union([z.enum(choices, message), z.literal("")])
+    .optional()
+    .transform((value) => (value ? value : null));
 
-  cust_order_no: optionalText,
+const ticketFields = {
+  subject: z.string().trim().min(1, "Enter a subject").max(255, "The subject can be at most 255 characters"),
 
-  partner_id: optionalUuid,
-  partner: optionalText,
+  customer_id: z
+    .union([z.guid("Choose a customer from the list"), z.literal("")])
+    .optional()
+    .transform((value) => (value ? value : null)),
+  customer_name: z.string().trim().min(1, "Enter the customer").max(255, "The customer name is too long"),
+  email: z
+    .union([z.email("Enter a valid email address").max(255), z.literal("")])
+    .optional()
+    .transform((value) => (value ? value : null)),
+  phone: optionalText(50, "The phone number"),
 
-  open_date: z.string().min(1, "Open date is required."),
-  close_date: z
-    .union([z.string(), z.null(), z.undefined()])
-    .transform((value) => (value?.trim() ? value : null)),
+  /* Product and order are picked from the system. The names only matter for an old
+     ticket whose product or order was typed before they were linked. */
+  item_id: z
+    .union([z.guid("Choose a product from the list"), z.literal("")])
+    .optional()
+    .transform((value) => (value ? value : null)),
+  product_name: optionalText(255, "The product"),
+  sales_order_id: z
+    .union([z.guid("Choose an order from the list"), z.literal("")])
+    .optional()
+    .transform((value) => (value ? value : null)),
+  order_no: optionalText(100, "The order number"),
+  serial_no: optionalText(100, "The serial number"),
 
-  issue_type: z.union([z.string(), z.number()]).optional().default(""),
-  warranty_check: z.enum(SUPPORT_TICKET_WARRANTY).default("In Warranty"),
+  ticket_type: z.enum(TICKET_TYPES, "Choose a ticket type"),
+  category: optionalChoice(TICKET_CATEGORIES, "Choose a category from the list"),
+  priority: z.enum(TICKET_PRIORITIES, "Choose a priority"),
+  assigned_to: z
+    .union([z.guid("Choose who it is assigned to"), z.literal("")])
+    .optional()
+    .transform((value) => (value ? value : null)),
+  department: optionalChoice(TICKET_DEPARTMENTS, "Choose a department from the list"),
+  source: z.enum(TICKET_SOURCES, "Choose where the ticket came from"),
 
-  link_to_so: optionalText,
-  link_to_po: optionalText,
-  link_to_cn: optionalText,
+  description: z.string().trim().max(5000, "The description can be at most 5000 characters").optional().default(""),
+  next_action: optionalText(255, "The next action"),
+  due_date: z
+    .union([isoDate, z.literal("")])
+    .optional()
+    .transform((value) => (value ? value : null)),
+};
 
-  general_description: z.string().optional().default(""),
-
-  status: z.enum(SUPPORT_TICKET_STAGES).default("Open"),
+export const supportTicketCreateSchema = z.object({
+  ...ticketFields,
+  status: z.enum(NEW_TICKET_STATUSES, "Choose a status"),
 });
 
-export const SupportTicketNoteSchema = z.object({
-  id: z.string().uuid().optional(),
-  ticket_no: z.string().optional().default(""),
-  author: z.string().trim().max(255).default(""),
-  title: z.string().trim().max(255).default("General Note Entry"),
-  content: z.string().trim().min(1, "Note content cannot be empty."),
-  timestamp: z.string().optional().default(""),
+/** Editing can use every status, including Resolved and Closed. */
+export const supportTicketUpdateSchema = z.object({
+  ...ticketFields,
+  status: z.enum(TICKET_STATUSES, "Choose a status"),
 });
 
-export const SupportTicketPayloadSchema = z.object({
-  ticket: SupportTicketSchema,
-  notes: z.array(SupportTicketNoteSchema).optional().default([]),
+/** Quick change from the ⋮ menu or the status button: one or both. */
+export const supportTicketQuickChangeSchema = z
+  .object({
+    status: z.enum(TICKET_STATUSES, "Choose a status").optional(),
+    priority: z.enum(TICKET_PRIORITIES, "Choose a priority").optional(),
+  })
+  .refine((v) => v.status !== undefined || v.priority !== undefined, "Choose a status or a priority");
+
+export const supportTicketFilterSchema = z.object({
+  tab: z.enum(TICKET_TABS).optional().default("all"),
+  type: z.enum(TICKET_TYPES).optional(),
+  priority: z.enum(TICKET_PRIORITIES).optional(),
+  status: z.enum(TICKET_STATUSES).optional(),
+  range: z.enum(TICKET_RANGES).optional().default("30d"),
+  search: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).max(100000).optional().default(1),
 });
 
-export type SupportTicketInput = z.infer<typeof SupportTicketSchema>;
-export type SupportTicketNoteInput = z.infer<typeof SupportTicketNoteSchema>;
-export type SupportTicketPayload = z.infer<typeof SupportTicketPayloadSchema>;
+export const supportTicketSummarySchema = z.object({
+  range: z.enum(TICKET_RANGES).optional().default("30d"),
+});
 
-export type SupportTicketStage = (typeof SUPPORT_TICKET_STAGES)[number];
+export type SupportTicketCreateInput = z.infer<typeof supportTicketCreateSchema>;
+export type SupportTicketUpdateInput = z.infer<typeof supportTicketUpdateSchema>;
+export type SupportTicketQuickChange = z.infer<typeof supportTicketQuickChangeSchema>;
+export type SupportTicketFilter = z.infer<typeof supportTicketFilterSchema>;

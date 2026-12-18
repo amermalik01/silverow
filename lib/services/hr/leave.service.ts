@@ -443,7 +443,7 @@ export class LeaveService {
     const scope = await resolveScope(ctx);
     const cond = scopeCondition(scope, 2);
 
-    const [pending, offToday, upcoming, taken, balances] = await Promise.all([
+    const [pending, offToday, upcoming, taken, monthly, balances] = await Promise.all([
       runQuery<{ count: number }>(
         `
         SELECT COUNT(*)::int AS count
@@ -486,8 +486,39 @@ export class LeaveService {
         `,
         [ctx.companyId, ...cond.params, year],
       ),
+      // A request that runs over a month end is split between the months by calendar days.
+      runQuery<{ year: number; month: number; days: number }>(
+        `
+        SELECT
+          date_part('year', m)::int AS year,
+          date_part('month', m)::int AS month,
+          SUM(
+            r.total_days
+            * (LEAST(r.end_date, (m + INTERVAL '1 month - 1 day')::date) - GREATEST(r.start_date, m::date) + 1)
+            / (r.end_date - r.start_date + 1)
+          )::float8 AS days
+        FROM hr_leave_requests r
+        INNER JOIN employees e ON e.id = r.employee_id
+        CROSS JOIN LATERAL generate_series(
+          date_trunc('month', r.start_date), date_trunc('month', r.end_date), INTERVAL '1 month'
+        ) AS m
+        WHERE r.company_id = $1 AND ${cond.sql}
+          AND r.status = 'approved'
+          AND r.end_date >= make_date($${cond.params.length + 2}::int - 1, 1, 1)
+          AND r.start_date <= make_date($${cond.params.length + 2}::int, 12, 31)
+        GROUP BY 1, 2
+        `,
+        [ctx.companyId, ...cond.params, year],
+      ),
       this.balances(ctx.companyId, scope, year),
     ]);
+
+    const trend = { thisYear: Array<number>(12).fill(0), lastYear: Array<number>(12).fill(0) };
+    for (const row of monthly.rows) {
+      const days = Math.round(row.days * 10) / 10;
+      if (row.year === year) trend.thisYear[row.month - 1] = days;
+      else if (row.year === year - 1) trend.lastYear[row.month - 1] = days;
+    }
 
     return {
       year,
@@ -495,6 +526,7 @@ export class LeaveService {
       offToday: offToday.rows,
       upcoming: upcoming.rows,
       daysTakenThisYear: taken.rows[0].days,
+      trend,
       balances,
     };
   }

@@ -14,6 +14,8 @@ export type RowContext = {
   selected: Set<string>;
   onToggle: (ids: string[]) => void;
   readOnly: boolean;
+  /** Column names, for the tick labels read out by screen readers. */
+  meta?: typeof ACTION_META;
 };
 
 type CellsProps = RowContext & {
@@ -27,6 +29,7 @@ function Cells({
   selected,
   onToggle,
   readOnly,
+  meta = ACTION_META,
   idsFor,
   everythingIds,
   label,
@@ -53,7 +56,7 @@ function Cells({
                 <Tick
                   state={tickState(ids, selected)}
                   onChange={() => onToggle(ids)}
-                  label={`${ACTION_META[action].label} – ${label}`}
+                  label={`${meta[action].label} – ${label}`}
                   disabled={readOnly}
                 />
               </div>
@@ -112,7 +115,7 @@ export function GroupRow({
   return (
     <tr className="bg-slate-50/80 dark:bg-slate-800/40">
       <td className="py-2 pr-2" style={{ paddingLeft: 16 + indent * 20 }}>
-        <span className="flex items-center gap-2 text-[12px] font-semibold tracking-wide text-slate-500">
+        <span className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-slate-500">
           <Icon
             icon="solar:folder-with-files-linear"
             width={15}

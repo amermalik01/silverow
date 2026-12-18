@@ -1,6 +1,6 @@
 // app/components/sales/tickets/supportTicketCellRenderers.tsx
 
-import Link from "next/link";
+/* import Link from "next/link";
 
 import type { SupportTicketListRecord } from "@/lib/services/sales/support-ticket/support-ticket.service";
 
@@ -146,4 +146,4 @@ export function supportTicketCellRenderer({
     default:
       return undefined;
   }
-}
+} */

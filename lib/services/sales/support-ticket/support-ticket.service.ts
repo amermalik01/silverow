@@ -1,6 +1,6 @@
 // lib/services/sales/support-ticket/support-ticket.service.ts
 
-import { pool } from "@/lib/db";
+/* import { pool } from "@/lib/db";
 import type { PoolClient, QueryResultRow } from "pg";
 import type { FetchParams, FetchResponse } from "@/types/table";
 
@@ -817,4 +817,4 @@ export class SupportTicketService {
       );
     }
   }
-}
+} */

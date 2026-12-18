@@ -16,6 +16,7 @@ import type { LeaveOptions, LeaveRequest, LeaveSettings, LeaveSummary } from "@/
 
 import LeaveBalancesTab from "./LeaveBalancesTab";
 import LeaveCalendarTab from "./LeaveCalendarTab";
+import { LeaveStatCards, LeaveTrendCard, LeaveUtilisationCard, type LeaveStat } from "./LeaveDashboard";
 import LeaveDecisionDialog, { type LeaveDecision } from "./LeaveDecisionDialog";
 import LeaveRequestDialog from "./LeaveRequestDialog";
 import LeaveRequestsTab, { type RequestFilters } from "./LeaveRequestsTab";
@@ -168,11 +169,11 @@ export default function LeaveManagement() {
     }
   };
 
-  const kpis = [
+  const kpis: LeaveStat[] = [
     {
       label: "Waiting for approval",
       value: summary?.pendingCount,
-      icon: "tabler:clock-hour-4",
+      icon: "tabler:hourglass",
       tone: "bg-amber-50 text-amber-600 dark:bg-amber-950/40",
       onClick: () => {
         setTab("requests");
@@ -183,7 +184,7 @@ export default function LeaveManagement() {
     {
       label: "Off today",
       value: summary?.offToday.length,
-      icon: "tabler:beach",
+      icon: "tabler:calendar-user",
       tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40",
       onClick: () => setTab("calendar"),
       hint: "See the calendar",
@@ -192,15 +193,15 @@ export default function LeaveManagement() {
       label: "Coming up (30 days)",
       value: summary?.upcoming.length,
       icon: "tabler:calendar-event",
-      tone: "bg-sky-50 text-sky-600 dark:bg-sky-950/40",
+      tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40",
       onClick: () => setTab("calendar"),
       hint: "Approved and waiting",
     },
     {
       label: `Days taken in ${year}`,
       value: summary ? formatLeaveDays(summary.daysTakenThisYear) : undefined,
-      icon: "tabler:chart-bar",
-      tone: "bg-violet-50 text-violet-600 dark:bg-violet-950/40",
+      icon: "tabler:circle-check",
+      tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40",
       onClick: () => setTab("balances"),
       hint: "See balances",
     },
@@ -212,11 +213,16 @@ export default function LeaveManagement() {
 
       {/* HEADER */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Leave Management</h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-            Book time off, approve requests and see who&apos;s away.
-          </p>
+        <div className="flex items-center gap-3">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <Icon icon="tabler:calendar-month" className="text-[26px]" />
+          </span>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Leave Management</h1>
+            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+              Book time off, approve requests and see who&apos;s away.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -271,48 +277,32 @@ export default function LeaveManagement() {
         </div>
       </div>
 
-      {/* KPI CARDS */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {kpis.map((k) => (
-          <button
-            key={k.label}
-            type="button"
-            onClick={k.onClick}
-            className={`${cardClass} group flex items-center gap-3 p-4 text-left transition hover:border-emerald-400 hover:shadow`}
-          >
-            <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${k.tone}`}>
-              <Icon icon={k.icon} className="text-2xl" />
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-xs font-medium text-slate-500 dark:text-slate-400">{k.label}</span>
-              <span className="block text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                {k.value === undefined ? (
-                  <span className="inline-block h-6 w-10 animate-pulse rounded bg-slate-100 align-middle dark:bg-slate-800" />
-                ) : (
-                  k.value
-                )}
-              </span>
-              <span className="block text-[11px] text-emerald-700 opacity-0 transition group-hover:opacity-100 dark:text-emerald-400">
-                {k.hint} →
-              </span>
-            </span>
-          </button>
-        ))}
+      {/* STAT CARDS */}
+      <LeaveStatCards items={kpis} />
+
+      {/* CHARTS */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <div className="min-w-0 xl:col-span-7">
+          <LeaveTrendCard summary={summary} year={year} />
+        </div>
+        <div className="min-w-0 xl:col-span-5">
+          <LeaveUtilisationCard summary={summary} year={year} />
+        </div>
       </div>
 
       {/* MAIN */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <section className={`${cardClass} min-w-0 xl:col-span-9`}>
-          <div className="flex gap-1 border-b border-slate-100 px-4 pt-3 dark:border-slate-800">
+          <div className="flex gap-1 border-b border-slate-200 px-3 pt-2 dark:border-slate-800">
             {TABS.map((t) => (
               <button
                 key={t.key}
                 type="button"
                 onClick={() => setTab(t.key)}
-                className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 pb-2.5 text-sm font-semibold transition ${
+                className={`-mb-px flex items-center gap-1.5 rounded-t-lg border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
                   tab === t.key
-                    ? "border-emerald-700 text-emerald-800 dark:border-emerald-400 dark:text-emerald-300"
-                    : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    ? "border-emerald-700 bg-emerald-50 text-emerald-800 dark:border-emerald-400 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    : "border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-200"
                 }`}
               >
                 <Icon icon={t.icon} className="text-lg" />

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { GroupRow, LeafRow, type RowContext } from "./Rows";
 import type { TreeNode } from "./tree";
+import { OWN_ROW_LABELS } from "./constants";
 
 export type RowFilter = {
   query: string;
@@ -46,7 +47,7 @@ export function buildRows(
         key={`${node.name}-own`}
         ctx={ctx}
         node={node}
-        label={node.children.length ? `${node.label} (main area)` : node.label}
+        label={node.children.length ? (OWN_ROW_LABELS[node.name] ?? `${node.label} (main area)`) : node.label}
         indent={indent}
       />,
     );

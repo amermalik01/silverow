@@ -10,7 +10,14 @@ import { usePermissions } from "@/lib/hooks/usePermissions";
 import { PERMISSION_ACTIONS, type RbacCatalog, type RbacRole } from "@/types/rbac";
 
 import { isNodeVisible } from "./matrix/buildRows";
-import { MODULE_ICONS, REPORT_ACTIONS, REPORTS_MODULE } from "./matrix/constants";
+import {
+  DATA_MIGRATION_ACTIONS,
+  DATA_MIGRATION_META,
+  DATA_MIGRATION_MODULE,
+  MODULE_ICONS,
+  REPORT_ACTIONS,
+  REPORTS_MODULE,
+} from "./matrix/constants";
 import CopyRoleDialog from "./matrix/CopyRoleDialog";
 import FullAccessBar from "./matrix/FullAccessBar";
 import MatrixHeader from "./matrix/MatrixHeader";
@@ -92,6 +99,7 @@ export default function PermissionMatrix({
   const subGroups = searching ? [] : getSubGroups(activeRoot);
   const activeSubNode = subGroups.find((g) => g.name === activeSub) ?? subGroups[0];
   const isReports = !searching && activeRoot?.name === REPORTS_MODULE;
+  const isDataMigration = !searching && activeRoot?.name === DATA_MIGRATION_MODULE;
   const iconOf = (name: string) =>
     MODULE_ICONS[name] ?? MODULE_ICONS[activeRoot?.name ?? ""] ?? "solar:folder-linear";
 
@@ -159,7 +167,8 @@ export default function PermissionMatrix({
         />
 
         <MatrixTable
-          columns={isReports ? REPORT_ACTIONS : [...PERMISSION_ACTIONS]}
+          columns={isReports ? REPORT_ACTIONS : isDataMigration ? DATA_MIGRATION_ACTIONS : [...PERMISSION_ACTIONS]}
+          meta={isDataMigration ? DATA_MIGRATION_META : undefined}
           firstColumnTitle={searching ? "Search results" : isReports ? "Report" : "Screen"}
           sections={sections}
           outer={outer}

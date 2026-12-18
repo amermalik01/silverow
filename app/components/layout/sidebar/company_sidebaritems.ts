@@ -144,12 +144,12 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
             // icon: "solar:bill-check-linear",
             url: `/${slug}/sales/posted-credit-notes`,
           },
-          {
-            id: "Support Tickets",
-            name: "Support Tickets",
-            // icon: "solar:chat-round-dots-linear",
-            url: `/${slug}/sales/support-ticket`,
-          },
+          // {
+          //   id: "Support Tickets",
+          //   name: "Support Tickets",
+          //   // icon: "solar:chat-round-dots-linear",
+          //   url: `/${slug}/sales/support-ticket`,
+          // },
         ],
       },
 
@@ -217,6 +217,19 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
             name: "Transfer Stock",
             // icon: "solar:transfer-horizontal-linear",
             url: `/${slug}/inventory/transfer-stock`,
+          },
+        ],
+      },
+
+      {
+        id: "Support",
+        name: "Support",
+        icon: "solar:headphones-round-linear",
+        children: [
+          {
+            id: "Tickets",
+            name: "Tickets",
+            url: `/${slug}/support/tickets`,
           },
         ],
       },
