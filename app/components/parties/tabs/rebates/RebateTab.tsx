@@ -67,9 +67,8 @@ export default function RebateTab({
         : data.rebates || data.data || [];
       const filtered = records.filter((x) => x.rebate_type === rebateType);
       setRows(filtered);
-      setSelected(
-        (old) => filtered.find((x) => x.id === old?.id) || filtered[0] || null,
-      );
+      // Stay on the agreement that is open (if any); otherwise show the list
+      setSelected((old) => (old ? filtered.find((x) => x.id === old.id) || null : null));
     } catch (e) {
       toast.error(getError(e));
     } finally {
@@ -125,6 +124,13 @@ export default function RebateTab({
     setErrors({});
   };
 
+  /** Leave the agreement screen and go back to the list. */
+  const backToList = () => {
+    cancel();
+    setSelected(null);
+    setShowTransactions(false);
+  };
+
   const save = async () => {
     if (!draft || isReadonly) return;
     const parsed = rebateSchema.safeParse(draft);
@@ -152,6 +158,8 @@ export default function RebateTab({
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Unable to save rebate");
       toast.success("Rebate saved successfully");
+      const saved = (body.data ?? body.rebate ?? null) as RebateDraft | null;
+      if (saved?.id) setSelected(saved);
       setEditing(false);
       setDraft(null);
       await load();
@@ -191,6 +199,8 @@ export default function RebateTab({
 
   return (
     <div className="space-y-4">
+      {!current && (
+        <>
       {/* TOP KPI STRIP */}
       <div className="flex flex-col xl:flex-row xl:items-center gap-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-black dark:text-slate-100 shrink-0 px-1">
@@ -229,12 +239,38 @@ export default function RebateTab({
         selectedId={selected?.id}
         onSelect={choose}
         onAdd={add}
-        readonly={isReadonly || editing}
+        readonly={isReadonly}
         loading={loading}
       />
+        </>
+      )}
 
       {current && (
-        <>
+        <div className="space-y-4">
+          {/* Back to the list */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/40">
+            <div className="flex min-w-0 items-center gap-2 text-sm">
+              <button
+                type="button"
+                onClick={backToList}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-semibold text-emerald-800 transition hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+              >
+                <Icon icon="tabler:arrow-left" className="text-base" />
+                {partyLabel} Rebates
+              </button>
+              <Icon icon="tabler:chevron-right" className="shrink-0 text-slate-400" />
+              <span className="truncate font-medium text-slate-700 dark:text-slate-300">
+                {editing && !draft?.id ? "New rebate agreement" : current.rebate_no || current.name || "Rebate"}
+              </span>
+            </div>
+            {editing && (
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Unsaved changes are lost when you go back.
+              </span>
+            )}
+          </div>
+
           {/* Selected agreement header + actions */}
           <section
             className={`${cardClass} flex flex-wrap items-center justify-between gap-3 ${
@@ -381,12 +417,6 @@ export default function RebateTab({
             categoryLookupUrl={categoryLookupUrl}
             itemLookupUrl={itemLookupUrl}
           />
-        </>
-      )}
-
-      {!current && !loading && rows.length > 0 && (
-        <div className="p-8 text-center text-sm border border-dashed rounded-xl border-slate-300 dark:border-slate-800 bg-white/50 dark:bg-[#11161D]/50 text-slate-400">
-          Select a rebate agreement to view its details.
         </div>
       )}
 
