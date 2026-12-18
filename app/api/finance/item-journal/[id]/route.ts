@@ -85,6 +85,8 @@ export async function PUT(
       description:
         input.description == null ? undefined : String(input.description),
 
+      notes: input.notes == null ? undefined : String(input.notes),
+
       is_posted: false,
 
       lines: input.lines,

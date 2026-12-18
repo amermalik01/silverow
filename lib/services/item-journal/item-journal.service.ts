@@ -3,6 +3,7 @@
 import { PoolClient } from "pg";
 
 import { pool } from "@/lib/db";
+import { ensureJournalNotesColumn } from "@/lib/services/journal.service";
 
 import { ItemJournalValidationService } from "./item-journal-validation.service";
 import type {
@@ -165,6 +166,7 @@ export class ItemJournalService {
    * This method does NOT modify inventory.
    */
   static async create(companyId: string, payload: ItemJournalPayload) {
+    if (payload.notes !== undefined) await ensureJournalNotesColumn();
     const client = await pool.connect();
 
     try {
@@ -195,6 +197,14 @@ export class ItemJournalService {
         sequenceCode,
         normalized,
       );
+
+      if (payload.notes !== undefined) {
+        await client.query(`UPDATE journal_entries SET notes = $1 WHERE id = $2 AND company_id = $3`, [
+          payload.notes?.trim() || null,
+          journal.id,
+          companyId,
+        ]);
+      }
 
       for (let index = 0; index < normalized.lines.length; index++) {
         const line = normalized.lines[index];
@@ -237,6 +247,7 @@ export class ItemJournalService {
     journalId: string,
     payload: ItemJournalPayload,
   ) {
+    if (payload.notes !== undefined) await ensureJournalNotesColumn();
     const client = await pool.connect();
 
     try {
@@ -328,6 +339,14 @@ export class ItemJournalService {
           companyId,
         ],
       );
+
+      if (payload.notes !== undefined) {
+        await client.query(`UPDATE journal_entries SET notes = $1 WHERE id = $2 AND company_id = $3`, [
+          payload.notes?.trim() || null,
+          journalId,
+          companyId,
+        ]);
+      }
 
       /**
        * Insert replacement lines.

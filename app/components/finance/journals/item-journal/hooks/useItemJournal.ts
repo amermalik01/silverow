@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -13,6 +13,7 @@ import { useStockAllocation } from "./useStockAllocation";
 
 import type {
   ItemJournalFormProps,
+  UseItemJournalOptions,
   ItemJournalAllocationRecord,
   ItemJournalLineRow,
   JournalMetadata,
@@ -43,13 +44,20 @@ import type {
   StockAllocationRecord,
 } from "@/app/components/shared/modals/StockAllocationModal";
 
-export function useItemJournal({
-  journalId,
-  apiBase,
-  redirectPath,
-  readOnly = false,
-}: ItemJournalFormProps) {
+export function useItemJournal(
+  {
+    journalId,
+    apiBase,
+    redirectPath,
+    readOnly = false,
+  }: ItemJournalFormProps,
+  options: UseItemJournalOptions = {},
+) {
   const router = useRouter();
+
+  // Latest afterSave callback (e.g. upload files picked before the first save)
+  const afterSaveRef = useRef(options.afterSave);
+  afterSaveRef.current = options.afterSave;
   const { show, hide } = useLoader();
 
   const [loading, setLoading] = useState(false);
@@ -113,7 +121,7 @@ export function useItemJournal({
         const response = await fetch(
           `/api/lookups/locations?warehouse_id=${encodeURIComponent(
             warehouseId,
-          )}`,
+          )}&limit=500`,
         );
 
         if (!response.ok) {
@@ -478,6 +486,10 @@ export function useItemJournal({
             setMetadata({
               entry_no: "",
               entry_date: entryDate,
+              reference: "",
+              notes: "",
+              balancing_account_id: "",
+              balancing_display_name: "",
             });
 
             setLines([createInitialRow(entryDate)]);
@@ -509,9 +521,27 @@ export function useItemJournal({
         setIsEditing(!posted && !readOnly);
         const entryDate = normalizeDate(journal?.entry_date) || today();
 
+        // The balancing account is kept on every line: show the first one in the header
+        const firstAccountLine = (
+          (data?.lines ?? data?.data?.lines ?? journal?.lines ?? []) as Record<string, unknown>[]
+        ).find((l) => l && (l.balancing_account_id || l.account_id));
+        const headerAccountCode = String(firstAccountLine?.account_code ?? "");
+        const headerAccountName = String(firstAccountLine?.account_name ?? "");
+
         setMetadata({
           entry_no: String(journal?.entry_no ?? ""),
           entry_date: entryDate,
+          reference: String(journal?.reference ?? ""),
+          notes: String(journal?.notes ?? ""),
+          balancing_account_id: String(
+            firstAccountLine?.balancing_account_id ?? firstAccountLine?.account_id ?? "",
+          ),
+          balancing_display_name: String(
+            firstAccountLine?.balancing_display_name ||
+              (headerAccountCode && headerAccountName
+                ? `${headerAccountCode} - ${headerAccountName}`
+                : headerAccountName || headerAccountCode),
+          ),
         });
 
         const apiLines =
@@ -770,6 +800,16 @@ export function useItemJournal({
             }
           }
 
+          // In and out allocations differ: start the allocation again
+          if (
+            field === "transaction_type" &&
+            value !== existingLine.transaction_type
+          ) {
+            updatedLine.allocations = [];
+            updatedLine.stock_status = "unallocated";
+            updatedLine.is_allocated = false;
+          }
+
           if (field === "item_id" && !String(value || "")) {
             updatedLine.allocations = [];
             updatedLine.stock_status = "unallocated";
@@ -882,6 +922,13 @@ export function useItemJournal({
         return "At least one journal line is required.";
       }
 
+      if (
+        !metadata.balancing_account_id &&
+        lines.some((line) => !line.balancing_account_id)
+      ) {
+        return "Balancing G/L account is required.";
+      }
+
       for (let index = 0; index < lines.length; index++) {
         const line = lines[index];
 
@@ -911,7 +958,7 @@ export function useItemJournal({
           return `Line ${lineNumber}: Cost per unit cannot be negative.`;
         }
 
-        if (!line.balancing_account_id) {
+        if (!line.balancing_account_id && !metadata.balancing_account_id) {
           return `Line ${lineNumber}: Balancing G/L account is required.`;
         }
 
@@ -965,7 +1012,7 @@ export function useItemJournal({
 
       return null;
     },
-    [metadata.entry_date, lines],
+    [metadata.entry_date, metadata.balancing_account_id, lines],
   );
 
   const buildPayload = useCallback(
@@ -1339,6 +1386,8 @@ export function useItemJournal({
   const buildApiPayload = useCallback(
     () => ({
       entry_date: metadata.entry_date,
+      reference: metadata.reference ?? "",
+      notes: metadata.notes ?? "",
       is_posted: false,
       source: "ITEM",
       lines: lines.map((line) => ({
@@ -1356,8 +1405,12 @@ export function useItemJournal({
         uom: line.uom,
         cost_per_unit: Number(line.cost_per_unit || 0),
         amount: Number(line.amount || 0),
-        balancing_account_id: line.balancing_account_id,
-        balancing_display_name: line.balancing_display_name,
+        // The header's Balancing G/L Account applies to every line
+        balancing_account_id:
+          metadata.balancing_account_id || line.balancing_account_id,
+        balancing_display_name: metadata.balancing_account_id
+          ? metadata.balancing_display_name || ""
+          : line.balancing_display_name,
 
         allocations: line.allocations.map((allocation) => ({
           id: allocation.id ?? null,
@@ -1393,7 +1446,7 @@ export function useItemJournal({
         // })),
       })),
     }),
-    [metadata.entry_date, lines],
+    [metadata, lines],
   );
 
   const saveDraft = useCallback(async (): Promise<boolean> => {
@@ -1442,6 +1495,16 @@ export function useItemJournal({
             responsePayload?.error ||
             "Failed to save item journal.",
         );
+      }
+
+      const savedRecord = ((responsePayload as Record<string, unknown> | null)
+        ?.journal ??
+        (responsePayload as Record<string, unknown> | null)?.data ??
+        responsePayload) as Record<string, unknown> | null;
+      const savedId = journalId || String(savedRecord?.id || "");
+
+      if (savedId && afterSaveRef.current) {
+        await afterSaveRef.current(savedId);
       }
 
       toast.success("Item journal saved successfully.");
@@ -1539,6 +1602,11 @@ export function useItemJournal({
       }
 
       setCurrentJournalId(id);
+
+      if (afterSaveRef.current) {
+        await afterSaveRef.current(id);
+      }
+
       show("Posting Journal...");
 
       const postResponse = await fetch(`${apiBase}/${id}/post`, {
@@ -1876,7 +1944,173 @@ export function useItemJournal({
     [activeModal, formDisabled],
   );
 
+  /** Header Balancing G/L Account (used for every line). */
+  const setBalancingAccount = useCallback(
+    (record: GLAccountLookupRecord) => {
+      if (formDisabled) return;
+      const code = record.code || "";
+      const name = record.name || "";
+      const id = String(record.id || "");
+      const display = code && name ? `${code} - ${name}` : name || code;
+      setMetadata((previous) => ({
+        ...previous,
+        balancing_account_id: id,
+        balancing_display_name: display,
+      }));
+      setLines((previous) =>
+        previous.map((line) => ({
+          ...line,
+          balancing_account_id: id,
+          balancing_display_name: display,
+        })),
+      );
+    },
+    [formDisabled],
+  );
+
+  /** Warehouse and location from the line's Warehouse dropdown. */
+  const setLineWarehouseLocation = useCallback(
+    (targetIndex: number, warehouseId: string, locationId: string) => {
+      if (formDisabled) return;
+      const warehouse = warehouses.find((w) => w.id === warehouseId);
+      const location = (locationsByWarehouse[warehouseId] ?? []).find(
+        (l) => l.id === locationId,
+      );
+      setLines((previous) =>
+        previous.map((line, index) => {
+          if (index !== targetIndex) return line;
+          if (
+            line.warehouse_id === warehouseId &&
+            line.location_id === (location?.id ?? "")
+          ) {
+            return line;
+          }
+          return {
+            ...line,
+            warehouse_id: warehouseId,
+            warehouse_code: warehouse?.code || "",
+            warehouse_name: warehouse?.name || "",
+            location_id: location?.id ?? "",
+            location_name: location?.title ?? "",
+            allocations: [],
+            initialAllocations: [],
+            stock_status: "unallocated",
+            is_allocated: false,
+          };
+        }),
+      );
+    },
+    [formDisabled, warehouses, locationsByWarehouse],
+  );
+
+  /* Quantity on hand of each line item, per warehouse (Warehouse dropdown) */
+  const [stockByItem, setStockByItem] = useState<
+    Record<string, Record<string, number>>
+  >({});
+  const requestedStock = useRef(new Set<string>());
+
+  useEffect(() => {
+    const itemIds = Array.from(
+      new Set(lines.map((line) => line.item_id).filter(Boolean)),
+    ).filter((id) => !requestedStock.current.has(id));
+    if (!itemIds.length) return;
+    itemIds.forEach((id) => requestedStock.current.add(id));
+
+    void Promise.all(
+      itemIds.map(async (itemId) => {
+        try {
+          const response = await fetch(
+            `/api/lookups/warehouses?itemId=${encodeURIComponent(itemId)}&limit=100`,
+          );
+          if (!response.ok) throw new Error("stock");
+          const payload = await response.json();
+          const rows: Record<string, unknown>[] = Array.isArray(payload?.data)
+            ? payload.data
+            : [];
+          const byWarehouse: Record<string, number> = {};
+          for (const row of rows) {
+            const qty = Number(row.total_stock);
+            byWarehouse[String(row.id ?? "")] = Number.isFinite(qty) ? qty : 0;
+          }
+          return { itemId, byWarehouse };
+        } catch {
+          requestedStock.current.delete(itemId);
+          return null;
+        }
+      }),
+    ).then((results) => {
+      setStockByItem((previous) => {
+        const next = { ...previous };
+        for (const r of results) if (r) next[r.itemId] = r.byWarehouse;
+        return next;
+      });
+    });
+  }, [lines]);
+
+  /* Locations of every warehouse, for the line Warehouse dropdown */
+  useEffect(() => {
+    const missing = warehouses
+      .map((w) => w.id)
+      .filter((id) => id && !locationsByWarehouse[id]);
+    if (!missing.length) return;
+    let cancelled = false;
+    void Promise.all(
+      missing.map(async (id) => ({
+        id,
+        locations: await fetchLocationsForWarehouse(id),
+      })),
+    ).then((results) => {
+      if (cancelled) return;
+      setLocationsByWarehouse((previous) => {
+        const next = { ...previous };
+        for (const r of results) next[r.id] = next[r.id] ?? r.locations;
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warehouses, fetchLocationsForWarehouse]);
+
+  /* A line with a warehouse but no location takes the warehouse's first location */
+  useEffect(() => {
+    if (formDisabled) return;
+    setLines((previous) => {
+      let changed = false;
+      const next = previous.map((line) => {
+        if (!line.warehouse_id || line.location_id) return line;
+        const first = locationsByWarehouse[line.warehouse_id]?.[0];
+        if (!first) return line;
+        changed = true;
+        return { ...line, location_id: first.id, location_name: first.title };
+      });
+      return changed ? next : previous;
+    });
+  }, [lines, locationsByWarehouse, formDisabled]);
+
+  /* New lines use the header's balancing account */
+  useEffect(() => {
+    if (formDisabled || !metadata.balancing_account_id) return;
+    setLines((previous) => {
+      let changed = false;
+      const next = previous.map((line) => {
+        if (line.balancing_account_id) return line;
+        changed = true;
+        return {
+          ...line,
+          balancing_account_id: metadata.balancing_account_id || "",
+          balancing_display_name: metadata.balancing_display_name || "",
+        };
+      });
+      return changed ? next : previous;
+    });
+  }, [lines, metadata.balancing_account_id, metadata.balancing_display_name, formDisabled]);
+
   return {
+    stockByItem,
+    setBalancingAccount,
+    setLineWarehouseLocation,
     loading,
     isPosted,
     errorMsg,

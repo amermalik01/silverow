@@ -197,8 +197,8 @@ export async function GET(req: NextRequest) {
       ORDER BY combined.posting_date DESC, combined.created_at DESC
     `;
 
-    console.log("query ===", query);
-    console.log("queryParams ===", queryParams);
+    // console.log("query ===", query);
+    // console.log("queryParams ===", queryParams);
 
     const result = await pool.query(query, queryParams);
 

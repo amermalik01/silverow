@@ -65,6 +65,16 @@ export type LocationOption = {
 export type JournalMetadata = {
   entry_no: string;
   entry_date: string;
+  reference?: string;
+  notes?: string;
+  /** Balancing G/L account for every line (header field). */
+  balancing_account_id?: string;
+  balancing_display_name?: string;
+};
+
+export type UseItemJournalOptions = {
+  /** Runs after a successful save, before leaving the page (e.g. upload files). */
+  afterSave?: (journalId: string) => Promise<void>;
 };
 
 export type ItemModalState = {

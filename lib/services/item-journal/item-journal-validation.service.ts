@@ -60,6 +60,8 @@ export interface ItemJournalPayload {
   entry_date: string;
   reference?: string;
   description?: string;
+  /** Journal notes (journal_entries.notes); undefined leaves them as they are. */
+  notes?: string;
   is_posted?: boolean;
   lines: ItemJournalLineInput[];
 }
