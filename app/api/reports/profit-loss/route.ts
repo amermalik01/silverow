@@ -3,7 +3,9 @@
 // Profit & Loss from the general ledger (gl_ledger_entries, by each entry's posting
 // date: the same figures as the chart of accounts and the trial balance).
 //
-// POST { fromDate, toDate, fromAccount?, toAccount?, comparePrior?, format? }
+// POST { fromDate, toDate, fromAccount?, toAccount?, comparePrior?, compareMode?, format? }
+//   compareMode "year" (default): the same dates a year earlier;
+//               "period": the period of the same length just before.
 //   format "json" (default) → { data, summary, prior }
 //   format "pdf" | "xlsx"   → the jsreport templates, as before.
 
@@ -31,8 +33,16 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY = 86_400_000;
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 
-/** The period of the same length just before [from, to]. */
-function priorRange(from: string, to: string) {
+/** The same date a year earlier (29 Feb -> 28 Feb). */
+function lastYear(date: string) {
+  const [y, m, d] = date.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(y - 1, m, 0)).getUTCDate();
+  return `${y - 1}-${String(m).padStart(2, "0")}-${String(Math.min(d, lastDay)).padStart(2, "0")}`;
+}
+
+/** The comparison period: the same dates last year, or the period of the same length just before. */
+function priorRange(from: string, to: string, mode: "year" | "period" = "period") {
+  if (mode === "year") return { from: lastYear(from), to: lastYear(to) };
   const f = new Date(`${from}T00:00:00Z`);
   const t = new Date(`${to}T00:00:00Z`);
   const days = Math.round((t.getTime() - f.getTime()) / DAY) + 1;
@@ -64,6 +74,7 @@ export async function POST(request: Request) {
     const fromAccount = String(body.fromAccount ?? "").trim();
     const toAccount = String(body.toAccount ?? "").trim();
     const comparePrior = Boolean(body.comparePrior);
+    const compareMode = body.compareMode === "period" ? "period" : "year";
     const format = String(body.format ?? "json");
 
     if (!DATE.test(fromDate) || !DATE.test(toDate)) {
@@ -73,7 +84,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "The From date must be on or before the To date." }, { status: 400 });
     }
 
-    const prior = priorRange(fromDate, toDate);
+    const prior = priorRange(fromDate, toDate, compareMode);
 
     // 1. Net movement (debit − credit) per P&L account, this period and the prior one
     const dbResult = await pool.query<{
@@ -194,7 +205,7 @@ export async function POST(request: Request) {
           data: payload,
           summary,
           prior: comparePrior
-            ? { ...prior, totalTurnover: pTurnover, costOfSales: pCost, grossProfit: pGross, expenses: pExpenses, netProfit: pNet }
+            ? { ...prior, mode: compareMode, totalTurnover: pTurnover, costOfSales: pCost, grossProfit: pGross, expenses: pExpenses, netProfit: pNet }
             : null,
         },
         { headers: { "Cache-Control": "no-store" } },
