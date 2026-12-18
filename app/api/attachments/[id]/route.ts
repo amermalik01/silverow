@@ -6,6 +6,8 @@ import { pool } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { UTApi } from "uploadthing/server";
+import { AttachmentError, authorizeAttachment, isAttachmentModule } from "@/lib/services/attachments/attachment-access";
+import { folderScopeOf } from "@/lib/services/attachments/attachment-folder.service";
 
 const utapi = new UTApi();
 
@@ -135,6 +137,77 @@ export async function DELETE(
   }
 }
 
+/**
+ * Moves a file to another folder of its module (drag and drop on the Attachments tab).
+ * ?module=&record_id=   body: { folder: "<folder name>" }
+ */
+export async function PATCH(req: NextRequest, { params }: Context) {
+  try {
+    const { id } = await params;
+    const { searchParams } = req.nextUrl;
+    const currentModule = searchParams.get("module");
+    const recordId = searchParams.get("record_id");
+
+    if (!currentModule || !recordId) {
+      return NextResponse.json({ error: "Missing attachment context." }, { status: 400 });
+    }
+
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.company_id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    let companyId: string = session.user.company_id;
+
+    // Modules with their own attachment rules: moving a file needs the right to add one
+    if (isAttachmentModule(currentModule)) {
+      companyId = (await authorizeAttachment(currentModule, recordId, "upload")).companyId;
+    }
+
+    const body = (await req.json().catch(() => ({}))) as { folder?: unknown };
+    const requested = String(body.folder ?? "").trim();
+    if (!requested) {
+      return NextResponse.json({ error: "Choose a folder to move the file to." }, { status: 400 });
+    }
+
+    // The folder must be one set up for this module (stored with its exact name)
+    const folders = await pool.query<{ name: string }>(
+      `SELECT name FROM attachment_folders WHERE company_id = $1 AND scope = $2`,
+      [companyId, folderScopeOf(currentModule)],
+    );
+    const match = folders.rows.find((f) => f.name.toLowerCase() === requested.toLowerCase());
+    const folder =
+      match?.name ?? (!folders.rows.length && requested.toLowerCase() === "general" ? "General" : null);
+
+    if (!folder) {
+      return NextResponse.json({ error: `There is no "${requested}" folder.` }, { status: 400 });
+    }
+
+    const updated = await pool.query<{ id: string; folder: string }>(
+      `
+      UPDATE attachments
+         SET folder = $1
+       WHERE id = $2
+         AND company_id = $3
+         AND module = $4
+         AND record_id = $5
+      RETURNING id, folder
+      `,
+      [folder, id, companyId, currentModule, recordId],
+    );
+
+    if (!updated.rows.length) {
+      return NextResponse.json({ error: "Attachment not found." }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, folder: updated.rows[0].folder });
+  } catch (error) {
+    if (error instanceof AttachmentError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    console.error("PATCH Attachment Error:", error);
+    return NextResponse.json({ error: "Failed to move the file." }, { status: 500 });
+  }
+}
 
 /* import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";

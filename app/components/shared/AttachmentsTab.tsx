@@ -158,6 +158,12 @@ export default function AttachmentsTab({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Attachment | null>(null);
 
+  /* Drag a file onto a folder card to move it there */
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropFolder, setDropFolder] = useState<string | null>(null);
+  const [movingId, setMovingId] = useState<string | null>(null);
+  const [moveMessage, setMoveMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
   /* Folders: per module, configurable at runtime (Manage folders) */
   const isPartyModule = PARTY_MODULES.includes(module.toLowerCase());
   /* Parties (and modules that ask for it) get the upload area and the listing side by side */
@@ -287,6 +293,51 @@ export default function AttachmentsTab({
         activeFolderFilter.toLowerCase(),
     );
   }, [files, activeFolderFilter, folderNames, isPartyModule]);
+
+  /* Files can be moved when folders are shown and the record can be edited */
+  const canMoveFiles = showFolders && !readonly && folderNames.length > 1;
+
+  useEffect(() => {
+    if (!moveMessage) return;
+    const timer = window.setTimeout(() => setMoveMessage(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [moveMessage]);
+
+  const endDrag = () => {
+    setDraggingId(null);
+    setDropFolder(null);
+  };
+
+  const moveFile = async (fileId: string, folderName: string) => {
+    const file = files.find((f) => f.id === fileId);
+    if (!file) return;
+    const from = inferFolderFromFile(file, folderNames, isPartyModule);
+    if (from.toLowerCase() === folderName.toLowerCase()) return;
+
+    // Show it in the new folder straight away; put it back if the server refuses
+    setFiles((prev) => prev.map((f) => (f.id === fileId ? { ...f, folder: folderName } : f)));
+    setMovingId(fileId);
+
+    try {
+      const params = new URLSearchParams({ module, record_id: recordId });
+      const res = await fetch(`/api/attachments/${fileId}?${params.toString()}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder: folderName }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "Could not move the file.");
+
+      setFiles((prev) => prev.map((f) => (f.id === fileId ? { ...f, folder: data.folder || folderName } : f)));
+      setMoveMessage({ tone: "ok", text: `Moved "${file.file_name}" to ${data.folder || folderName}.` });
+      onChanged?.();
+    } catch (err) {
+      setFiles((prev) => prev.map((f) => (f.id === fileId ? { ...f, folder: file.folder } : f)));
+      setMoveMessage({ tone: "error", text: err instanceof Error ? err.message : "Could not move the file." });
+    } finally {
+      setMovingId(null);
+    }
+  };
 
   const handleDeleteClick = (attachment: Attachment) => {
     setDeleteTarget(attachment);
@@ -440,11 +491,30 @@ export default function AttachmentsTab({
           {displayFolders.map((folderName) => {
             const count = folderCounts[folderName.toLowerCase()] || 0;
             const isSelectedFilter = activeFolderFilter === folderName;
+            // Only folders set up for the module take files
+            const canDrop = !!draggingId && folderNames.includes(folderName);
+            const isDropTarget = canDrop && dropFolder === folderName;
 
             return (
               <button
                 key={folderName}
                 type="button"
+                onDragOver={(event) => {
+                  if (!canDrop) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                  if (dropFolder !== folderName) setDropFolder(folderName);
+                }}
+                onDragLeave={() => {
+                  if (dropFolder === folderName) setDropFolder(null);
+                }}
+                onDrop={(event) => {
+                  if (!canDrop) return;
+                  event.preventDefault();
+                  const fileId = event.dataTransfer.getData("application/x-attachment-id") || draggingId;
+                  endDrag();
+                  if (fileId) void moveFile(fileId, folderName);
+                }}
                 onClick={() => {
                   setSelectedFolder(folderName);
                   setActiveFolderFilter((prev) =>
@@ -453,14 +523,18 @@ export default function AttachmentsTab({
                 }}
                 title={`${folderName} (${count} ${count === 1 ? "file" : "files"})`}
                 className={`${cardClass} ${compactFolders ? "px-3 py-2.5" : "px-2.5 py-2"} flex items-center gap-2 text-left group min-w-0 hover:border-emerald-600/60 dark:hover:border-emerald-500/60 ${
-                  isSelectedFilter
-                    ? "ring-1 ring-emerald-600 dark:ring-emerald-500 border-emerald-600/70 dark:border-emerald-500/70 bg-emerald-50/20 dark:bg-emerald-950/20"
-                    : ""
+                  isDropTarget
+                    ? "ring-2 ring-emerald-500 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 scale-[1.02]"
+                    : canDrop
+                      ? "border-dashed border-emerald-400 dark:border-emerald-700"
+                      : isSelectedFilter
+                        ? "ring-1 ring-emerald-600 dark:ring-emerald-500 border-emerald-600/70 dark:border-emerald-500/70 bg-emerald-50/20 dark:bg-emerald-950/20"
+                        : ""
                 }`}
               >
                 <div className="w-7 h-7 shrink-0 rounded-md bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/60 flex items-center justify-center">
                   <Icon
-                    icon={isSelectedFilter ? "tabler:folder-open" : "tabler:folder"}
+                    icon={isDropTarget ? "tabler:folder-down" : isSelectedFilter ? "tabler:folder-open" : "tabler:folder"}
                     className="text-emerald-800 dark:text-emerald-400 text-base"
                   />
                 </div>
@@ -477,6 +551,26 @@ export default function AttachmentsTab({
           })}
         </div>
         </div>
+
+        {(canMoveFiles && files.length > 0) || moveMessage ? (
+          <div className="flex min-h-5 items-center gap-1.5 text-[11px]">
+            {moveMessage ? (
+              <span
+                className={`inline-flex items-center gap-1.5 font-semibold ${
+                  moveMessage.tone === "ok" ? "text-emerald-700 dark:text-emerald-400" : "text-red-600 dark:text-red-400"
+                }`}
+              >
+                <Icon icon={moveMessage.tone === "ok" ? "tabler:circle-check" : "tabler:alert-circle"} className="text-sm" />
+                {moveMessage.text}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                <Icon icon="tabler:drag-drop" className="text-sm text-emerald-700 dark:text-emerald-500" />
+                {draggingId ? "Drop the file on a folder to move it there." : "Drag a file onto a folder to move it."}
+              </span>
+            )}
+          </div>
+        ) : null}
 
         {(() => {
           const filesHeader = (
@@ -508,13 +602,35 @@ export default function AttachmentsTab({
                 isPartyModule,
               );
 
+              const draggable = canMoveFiles && !!item.id && movingId !== item.id;
+
               return (
                 <div
                   key={item.id || item.file_key || item.file_name}
-                  className={`${cardClass} p-3.5 transition-colors hover:border-slate-300 dark:hover:border-slate-700`}
+                  draggable={draggable}
+                  onDragStart={(event) => {
+                    if (!item.id) return;
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("application/x-attachment-id", item.id);
+                    setDraggingId(item.id);
+                  }}
+                  onDragEnd={endDrag}
+                  title={draggable ? "Drag onto a folder to move this file" : undefined}
+                  className={`${cardClass} p-3.5 transition-colors hover:border-slate-300 dark:hover:border-slate-700 ${
+                    draggable ? "cursor-grab active:cursor-grabbing" : ""
+                  } ${draggingId === item.id ? "opacity-50 ring-1 ring-emerald-400" : ""} ${
+                    movingId === item.id ? "animate-pulse" : ""
+                  }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
+                      {draggable && (
+                        <Icon
+                          icon="tabler:grip-vertical"
+                          className="-ml-1 shrink-0 text-lg text-slate-400"
+                          aria-hidden
+                        />
+                      )}
                       <div
                         className={`w-10 h-10 rounded-lg border flex items-center justify-center text-[10px] font-bold tracking-tight shrink-0 ${getFileIconColor(
                           item.mime_type,
