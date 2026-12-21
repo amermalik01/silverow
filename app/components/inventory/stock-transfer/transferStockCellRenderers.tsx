@@ -107,9 +107,9 @@ export function getStockTransferCellRenderers(
     transfer_no: (row: StockTransferRecord) => (
       <Link
         href={`${basePath}/${row.id}`}
-        className="text-emerald-600 dark:text-emerald-400 hover:underline font-mono"
+        className="font-mono font-semibold text-emerald-700 hover:text-emerald-900 hover:underline dark:text-emerald-400 dark:hover:text-emerald-300"
       >
-        {row.transfer_no}
+        #{row.transfer_no}
       </Link>
     ),
 
@@ -150,7 +150,9 @@ export function getStockTransferCellRenderers(
 
     in_transit_code: (row: StockTransferRecord) => (
       <span className="text-slate-500 dark:text-slate-400 font-mono text-xs">
-        {row.in_transit_code || "Direct"}
+        {({ "1": "Road", "2": "Air", "3": "Sea", "4": "Rail" } as Record<string, string>)[String(row.in_transit_code ?? "")] ||
+          row.in_transit_code ||
+          "Direct"}
       </span>
     ),
 
@@ -174,12 +176,13 @@ export function getStockTransferCellRenderers(
 
     is_posted: (row: StockTransferRecord) => (
       <span
-        className={`inline-flex items-center px-2 py-0.5 rounded text-xs border ${
+        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${
           row.is_posted
-            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400 border-emerald-800/20"
-            : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-400 border-amber-800/20"
+            ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-950/50 dark:text-emerald-400"
+            : "bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-950/50 dark:text-amber-400"
         }`}
       >
+        <span className={`h-1.5 w-1.5 rounded-full ${row.is_posted ? "bg-emerald-500" : "bg-amber-500"}`} />
         {row.is_posted ? "Posted" : "Draft"}
       </span>
     ),

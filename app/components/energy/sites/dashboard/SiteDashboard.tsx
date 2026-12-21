@@ -100,11 +100,11 @@ const nice = (map: Record<string, string>, v: string | null) =>
         : v)
     : "—";
 
-/** Connection capacity in kWh (MWh from 1,000 kWh). */
+/** Connection capacity in kW (MWh from 1,000 kW). */
 const power = (kwh: number) =>
   kwh >= 1000
     ? `${(kwh / 1000).toLocaleString("en-GB", { maximumFractionDigits: 2 })} MWh`
-    : `${kwh.toLocaleString("en-GB", { maximumFractionDigits: 1 })} kWh`;
+    : `${kwh.toLocaleString("en-GB", { maximumFractionDigits: 1 })} kW`;
 
 const shortDate = (iso: string | null) => {
   if (!iso) return "—";

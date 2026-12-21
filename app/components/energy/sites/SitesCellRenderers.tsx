@@ -17,11 +17,11 @@ const displayText = (
   return String(value);
 };
 
-/** Connection sizes are kWh for energy sites. */
-const withKwh = (value: string | number | null | undefined): string => {
+/** Connection sizes are KW for energy sites. */
+const withkW = (value: string | number | null | undefined): string => {
   if (value === null || value === undefined || value === "") return "-";
   const n = Number(value);
-  return Number.isFinite(n) ? `${n.toLocaleString("en-GB", { maximumFractionDigits: 3 })} kWh` : `${value} kWh`;
+  return Number.isFinite(n) ? `${n.toLocaleString("en-GB", { maximumFractionDigits: 3 })} kW` : `${value} kW`;
 };
 
 export function getSitesCellRenderers(slug: string) {
@@ -75,13 +75,13 @@ export function getSitesCellRenderers(slug: string) {
 
     connection_size: (row: SitesListRow) => (
       <span className="text-xs tabular-nums">
-        {withKwh(row.connection_size)}
+        {withkW(row.connection_size)}
       </span>
     ),
 
     connection_size_approved: (row: SitesListRow) => (
       <span className="text-xs tabular-nums">
-        {withKwh(row.connection_size_approved)}
+        {withkW(row.connection_size_approved)}
       </span>
     ),
 

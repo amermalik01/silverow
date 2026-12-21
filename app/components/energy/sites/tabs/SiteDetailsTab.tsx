@@ -399,7 +399,7 @@ export default function SiteDetailsTab({
         <div className="grid grid-cols-1 items-start gap-x-8 gap-y-3 lg:grid-cols-2">
           <div className="space-y-3">
             <FormField
-              label="Connection Size (kWh)"
+              label="Connection Size (kW)"
               error={errors.connection_size}
             >
               <NumericTextInput
@@ -419,7 +419,7 @@ export default function SiteDetailsTab({
 
           <div className="space-y-3">
             <FormField
-              label="Approved Connection (kWh)"
+              label="Approved Connection (kW)"
               error={errors.connection_size_approved}
             >
               <NumericTextInput
@@ -470,20 +470,6 @@ export default function SiteDetailsTab({
               />
             </FormField>
 
-            <FormField label="BESS Model" error={errors.bess_model}>
-              <input
-                type="text"
-                value={site.bess_model}
-                disabled={isReadonly}
-                onChange={(e) => updateSite("bess_model", e.target.value)}
-                placeholder="e.g. Megapack 2"
-                maxLength={150}
-                className={inputClass}
-              />
-            </FormField>
-          </div>
-
-          <div className="space-y-3">
             <FormField label="BESS Function" error={errors.bess_function}>
               <SetupListSelect
                 listType="bess_functions"
@@ -493,6 +479,21 @@ export default function SiteDetailsTab({
                 onAdded={(option) => addOption("bess_functions", option)}
                 placeholder="Select BESS Function"
                 disabled={isReadonly}
+              />
+            </FormField>
+          </div>
+
+          <div className="space-y-3">
+
+            <FormField label="BESS Model" error={errors.bess_model}>
+              <input
+                type="text"
+                value={site.bess_model}
+                disabled={isReadonly}
+                onChange={(e) => updateSite("bess_model", e.target.value)}
+                placeholder="e.g. Megapack 2"
+                maxLength={150}
+                className={inputClass}
               />
             </FormField>
           </div>

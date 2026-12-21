@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { ItemLookupRecord } from "@/app/components/shared/modals/ItemLookupModal";
@@ -25,6 +25,8 @@ import type {
   WarehouseOption,
   LocationOption,
   TransferValidationErrors,
+  TransferTemplateData,
+  UseTransferStockOptions,
 } from "../types";
 
 import {
@@ -37,11 +39,14 @@ import {
   today,
 } from "../utils";
 
-export function useTransferStock({
-  transferStockId,
-  mode = "create",
-  onSuccess,
-}: TransferStockFormProps) {
+export function useTransferStock(
+  { transferStockId, mode = "create", onSuccess }: TransferStockFormProps,
+  options: UseTransferStockOptions = {},
+) {
+  // Latest afterSave callback (attachments picked before the first save)
+  const afterSaveRef = useRef(options.afterSave);
+  afterSaveRef.current = options.afterSave;
+
   const [loading, setLoading] = useState(false);
   const [isPosted, setIsPosted] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -91,6 +96,7 @@ export function useTransferStock({
     po_no: "",
     shipping_agent: "",
     shipping_charge: 0,
+    notes: "",
   });
 
   const [lines, setLines] = useState<TransferStockLine[]>(() => [
@@ -171,7 +177,7 @@ export function useTransferStock({
       const response = await fetch(
         `/api/lookups/locations?warehouse_id=${encodeURIComponent(
           warehouseId,
-        )}`,
+        )}&limit=500`,
       );
 
       if (!response.ok) {
@@ -234,6 +240,7 @@ export function useTransferStock({
           po_no: String(transfer.po_no ?? ""),
           shipping_agent: String(transfer.shipping_agent ?? ""),
           shipping_charge: normalizeNumber(transfer.shipping_charge),
+          notes: String(transfer.notes ?? ""),
         });
 
         setIsPosted(Boolean(transfer.is_posted));
@@ -844,6 +851,7 @@ export function useTransferStock({
       poNo: metadata.po_no,
       shippingAgent: metadata.shipping_agent,
       shippingCharge: normalizeNumber(metadata.shipping_charge),
+      notes: metadata.notes,
 
       lines: lines.map((line) => ({
         itemId: line.item_id,
@@ -901,6 +909,10 @@ export function useTransferStock({
         }
 
         setCurrentTransferId(id);
+
+        if (afterSaveRef.current) {
+          await afterSaveRef.current(id);
+        }
 
         setMetadata((previous) => ({
           ...previous,
@@ -1001,7 +1013,62 @@ export function useTransferStock({
     }
   }, [onSuccess, persistDraft, validateForm]);
 
+  /**
+   * Start from a saved template: its warehouses, transit method, shipping agent, notes and
+   * lines (with their locations when they still exist). Date, P.O. and charge stay as they are.
+   */
+  const applyTemplate = useCallback(
+    async (data: TransferTemplateData) => {
+      if (formDisabled) return;
+
+      setMetadata((previous) => ({
+        ...previous,
+        warehouse_from_id: data.warehouse_from_id || "",
+        warehouse_to_id: data.warehouse_to_id || "",
+        in_transit_code: data.in_transit_code || "",
+        shipping_agent: data.shipping_agent || "",
+        notes: data.notes || previous.notes,
+      }));
+      setValidationErrors({});
+      setActiveAllocationLineId(null);
+      setIsAllocationModalOpen(false);
+
+      const [fromList, toList] = await Promise.all([
+        data.warehouse_from_id ? loadLocations(data.warehouse_from_id).catch(() => [] as LocationOption[]) : Promise.resolve([] as LocationOption[]),
+        data.warehouse_to_id ? loadLocations(data.warehouse_to_id).catch(() => [] as LocationOption[]) : Promise.resolve([] as LocationOption[]),
+      ]);
+      setFromLocations(fromList);
+      setToLocations(toList);
+
+      const keep = (list: LocationOption[], locationId: string) =>
+        list.find((l) => l.id === locationId);
+
+      const next: TransferStockLine[] = data.lines.map((l) => {
+        const from = keep(fromList, l.from_location_id);
+        const to = keep(toList, l.to_location_id);
+        return {
+          ...createInitialLine(),
+          _stableKey: createStableKey(),
+          item_id: l.item_id,
+          item_code: l.item_code,
+          item_description: l.item_description,
+          uom: l.uom || "Pcs",
+          qty: normalizeNumber(l.qty),
+          from_location_id: from ? from.id : "",
+          from_location_name: from ? from.title || from.name || "" : "",
+          to_location_id: to ? to.id : "",
+          to_location_name: to ? to.title || to.name || "" : "",
+          allocations: [],
+          initialAllocations: [],
+        };
+      });
+      setLines(next.length ? next : [createInitialLine()]);
+    },
+    [formDisabled, loadLocations],
+  );
+
   return {
+    applyTemplate,
     loading,
     isPosted,
     errorMsg,

@@ -119,8 +119,8 @@ export const EnergySiteFieldsSchema = z.object({
   segments: text,
   connection_size: numberOrNull,
   connection_size_approved: numberOrNull,
-  // Always kWh for energy sites; older units still accepted when reading
-  connection_size_unit: z.enum(["KWH", "KW", "KVA", "MW", "MVA"]).default("KWH"),
+  // Always kW for energy sites; older units still accepted when reading
+  connection_size_unit: z.enum(["KWH", "kW", "KVA", "MW", "MVA"]).default("kW"),
   bess_brand: z.string().trim().max(150).default(""),
   bess_model: z.string().trim().max(150).default(""),
   bess_brand_model: text,

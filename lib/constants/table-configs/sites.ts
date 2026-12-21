@@ -69,7 +69,7 @@ export const sitesColumnsConfig: ColumnConfig[] = [
   },
   {
     columnKey: "connection_size",
-    label: "Connection Size (kWh)",
+    label: "Connection Size (kW)",
     dataType: "number",
     isVisible: true,
     isPinned: false,
@@ -78,7 +78,7 @@ export const sitesColumnsConfig: ColumnConfig[] = [
   },
   {
     columnKey: "connection_size_approved",
-    label: "Approved Connection (kWh)",
+    label: "Approved Connection (kW)",
     dataType: "number",
     isVisible: true,
     isPinned: false,

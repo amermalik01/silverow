@@ -11,7 +11,10 @@ export default async function TransferStockCreatePage({
 
   return (
     <div className="space-y-6 ">
-      <TransferStockForm mode="create" />
+      <TransferStockForm
+        slug={slug}
+        redirectPath={`/${slug}/inventory/transfer-stock`} mode="create"
+      />
       {/* <TransferStockForm
         slug={slug}
         apiBase="/api/finance/item-journal"

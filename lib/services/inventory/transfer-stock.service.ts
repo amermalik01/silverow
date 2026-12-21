@@ -33,6 +33,8 @@ export interface CreateTransferDTO {
   poNo?: string;
   shippingAgent?: string;
   shippingCharge?: number;
+  /** Notes on the transfer (transfer_headers.notes). */
+  notes?: string;
   lines: Array<{
     itemId: string;
     itemCode: string;
@@ -121,6 +123,19 @@ export interface PaginatedTransfersResult {
     total: number;
     totalPages: number;
   };
+}
+
+/** transfer_headers.notes is newer than the table: add it once per server process. */
+let notesReady: Promise<void> | null = null;
+export function ensureTransferNotesColumn(): Promise<void> {
+  notesReady ??= pool
+    .query(`ALTER TABLE public.transfer_headers ADD COLUMN IF NOT EXISTS notes TEXT`)
+    .then(() => undefined)
+    .catch((err) => {
+      notesReady = null;
+      throw err;
+    });
+  return notesReady;
 }
 
 export class TransferStockService {
@@ -401,6 +416,7 @@ export class TransferStockService {
   }
 
   static async getTransferById(companyId: string, id: string) {
+    await ensureTransferNotesColumn();
     const headerResult = await pool.query(
       `SELECT * FROM public.transfer_headers WHERE id = $1 AND company_id = $2`,
       [id, companyId],
@@ -428,6 +444,7 @@ export class TransferStockService {
    * Phase 1: Create a simple Draft Transfer document (Unposted)
    */
   static async createDraftTransfer(companyId: string, data: CreateTransferDTO) {
+    await ensureTransferNotesColumn();
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -445,9 +462,9 @@ export class TransferStockService {
         INSERT INTO public.transfer_headers (
           company_id, transfer_no, transfer_date, warehouse_from_id, 
           warehouse_to_id, in_transit_code, po_no, shipping_agent, 
-          shipping_charge, is_posted
+          shipping_charge, notes, is_posted
         ) 
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, false)
         RETURNING *
         `,
         [
@@ -460,6 +477,7 @@ export class TransferStockService {
           data.poNo || null,
           data.shippingAgent || null,
           data.shippingCharge || 0,
+          data.notes?.trim() || null,
         ],
       );
       const header = headerResult.rows[0];
@@ -668,6 +686,7 @@ export class TransferStockService {
     id: string,
     data: CreateTransferDTO,
   ) {
+    await ensureTransferNotesColumn();
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -700,6 +719,7 @@ export class TransferStockService {
         po_no = $5,
         shipping_agent = $6,
         shipping_charge = $7,
+        notes = $10,
         updated_at = NOW()
       WHERE id = $8 AND company_id = $9
       RETURNING *
@@ -714,6 +734,7 @@ export class TransferStockService {
         data.shippingCharge || 0,
         id,
         companyId,
+        data.notes?.trim() || null,
       ]);
 
       // 3. Atomically drop the old stale line items before re-mapping

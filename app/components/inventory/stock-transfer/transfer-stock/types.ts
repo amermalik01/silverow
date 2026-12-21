@@ -62,6 +62,7 @@ export type TransferMetadata = {
   po_no: string;
   shipping_agent: string;
   shipping_charge: number;
+  notes: string;
 };
 
 export type DBTransferLine = {
@@ -99,6 +100,7 @@ export type DBTransferHeader = {
   po_no?: string | null;
   shipping_agent?: string | null;
   shipping_charge?: number | string | null;
+  notes?: string | null;
 
   is_posted?: boolean | null;
 };
@@ -116,10 +118,38 @@ export type TransferApiResponse = {
 };
 
 export type TransferStockFormProps = {
+  slug?: string;
   transferStockId?: string;
   mode?: TransferStockFormMode;
   redirectPath?: string;
   onSuccess?: () => void;
+};
+
+/** Saved template (see lib/services/inventory/transfer-template.service.ts). */
+export type TransferTemplateLine = {
+  item_id: string;
+  item_code: string;
+  item_description: string;
+  uom: string;
+  qty: number;
+  from_location_id: string;
+  from_location_name: string;
+  to_location_id: string;
+  to_location_name: string;
+};
+
+export type TransferTemplateData = {
+  warehouse_from_id: string;
+  warehouse_to_id: string;
+  in_transit_code: string;
+  shipping_agent: string;
+  notes: string;
+  lines: TransferTemplateLine[];
+};
+
+export type UseTransferStockOptions = {
+  /** Runs after each successful save with the transfer id (e.g. upload attachments). */
+  afterSave?: (transferId: string) => Promise<void>;
 };
 
 export type TransferItemModalState = {

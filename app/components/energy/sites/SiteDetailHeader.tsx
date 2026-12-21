@@ -129,7 +129,7 @@ export default function SiteDetailHeader({
       value: String(site.bess_units.length),
       subtitle:
         bessKw || bessKwh
-          ? [bessKw ? `${bessKw.toLocaleString("en-GB")} kW` : "", bessKwh ? `${bessKwh.toLocaleString("en-GB")} kWh` : ""].filter(Boolean).join(" · ")
+          ? [bessKw ? `${bessKw.toLocaleString("en-GB")} kW` : "", bessKwh ? `${bessKwh.toLocaleString("en-GB")} kW` : ""].filter(Boolean).join(" · ")
           : [site.bess_brand, site.bess_model].filter(Boolean).join(" ") || site.bess_brand_model || "Battery storage",
       icon: "tabler:battery-charging",
       tab: "details",

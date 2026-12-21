@@ -109,7 +109,7 @@ export default function SiteBessAllocation({
                 Serial Number <span className="text-red-500">*</span>
               </th>
               <th className="w-[10%] p-3">Power (kW)</th>
-              <th className="w-[10%] p-3">Capacity (kWh)</th>
+              <th className="w-[10%] p-3">Capacity (kW)</th>
               <th className="w-[13%] p-3">Allocation Date</th>
               <th className="w-24 p-3 text-center">Action</th>
             </tr>
@@ -490,7 +490,7 @@ export default function SiteBessAllocation({
 
             <div>
               <label className="mb-1.5 block text-xs font-medium">
-                Energy Capacity (kWh)
+                Energy Capacity (kW)
               </label>
               <input
                 type="number"

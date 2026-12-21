@@ -214,7 +214,7 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
           },
           {
             id: "Transfer Stock",
-            name: "Transfer Stock",
+            name: "Stock Transfer",
             // icon: "solar:transfer-horizontal-linear",
             url: `/${slug}/inventory/transfer-stock`,
           },

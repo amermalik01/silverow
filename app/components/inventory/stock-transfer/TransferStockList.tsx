@@ -5,7 +5,7 @@
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 
-import { Button } from "@/components/ui/button";
+import { Icon } from "@iconify/react";
 import { DataTable } from "@/app/components/DataTable/DataTable";
 import { ColumnConfig, FetchParams, FetchResponse } from "@/types/table";
 
@@ -17,6 +17,12 @@ import {
 } from "./transferStockCellRenderers";
 
 type StatusFilter = "unposted" | "posted" | "all";
+
+const STATUS_TABS: { key: StatusFilter; label: string; icon: string; hint: string }[] = [
+  { key: "unposted", label: "Open", icon: "tabler:file-pencil", hint: "Draft transfers waiting to be posted" },
+  { key: "posted", label: "Posted", icon: "tabler:circle-check", hint: "Transfers that have moved the stock" },
+  { key: "all", label: "All Transfers", icon: "tabler:list-details", hint: "Every stock transfer" },
+];
 
 type Props = {
   slug?: string;
@@ -204,82 +210,71 @@ export default function StockTransferList({
   };
 
   const basePath = createPath.replace("/create", "");
+  const activeTab = STATUS_TABS.find((tab) => tab.key === status) ?? STATUS_TABS[0];
 
   return (
-    <div className="space-y-6">
-      {/* -------------------------------------------------------
-          Breadcrumbs
-          ------------------------------------------------------- */}
-      <Breadcrumbs
-        items={[
-          {
-            label: title,
-            href: basePath,
-          },
-        ]}
-      />
+    <div className="space-y-5">
+      <Breadcrumbs items={[{ label: title, href: basePath }]} />
 
-      {/* -------------------------------------------------------
-          Header
-          ------------------------------------------------------- */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
-        <div>
-          <h2 className="text-xl font-semibold">{title}</h2>
+      {/* Header */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex items-center gap-3.5">
+          <div className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-600 to-emerald-800 text-white shadow-sm sm:flex">
+            <Icon icon="tabler:transfer" className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">{title}</h1>
+            <p className="text-sm text-emerald-800/80 dark:text-emerald-300/80">Move stock between warehouses and locations.</p>
+          </div>
         </div>
 
-        <Button
-          asChild
-          size="sm"
-          className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold shadow-sm gap-1.5"
-        >
-          <Link href={createPath}>+ Create</Link>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href={createPath}
+            className="flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900"
+          >
+            <Icon icon="tabler:plus" className="text-base" />
+            New Transfer
+          </Link>
+        </div>
       </div>
 
-      {/* -------------------------------------------------------
-          Lifecycle / Status section
-          ------------------------------------------------------- */}
-      <div className="space-y-2 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl shadow-sm pt-2">
-        {/* Status Tabs */}
-        <div className="flex border-b border-slate-200 dark:border-slate-800 text-xs gap-1 mx-4">
-          {(["unposted", "posted", "all"] as StatusFilter[]).map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => handleStatusChange(tab)}
-              className={`px-4 py-2 font-medium border-b-2 -mb-[2px] transition capitalize ${
-                status === tab
-                  ? "border-emerald-600 text-emerald-600 font-bold"
-                  : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300"
-              }`}
-            >
-              {tab === "unposted"
-                ? "Open"
-                : tab === "posted"
-                  ? "Posted Transfers"
-                  : "All Transfers"}
-            </button>
-          ))}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
+        {/* Lifecycle status tabs */}
+        <div className="flex flex-col gap-2 border-b border-slate-200/90 px-4 pt-2 dark:border-slate-800 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex gap-1">
+            {STATUS_TABS.map((tab) => {
+              const active = status === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => handleStatusChange(tab.key)}
+                  className={`-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+                    active
+                      ? "border-emerald-600 text-emerald-700 dark:border-emerald-500 dark:text-emerald-400"
+                      : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:hover:text-slate-200"
+                  }`}
+                >
+                  <Icon icon={tab.icon} className={`h-4.5 w-4.5 ${active ? "text-emerald-600 dark:text-emerald-400" : "text-slate-400"}`} />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="hidden pb-3 text-xs text-slate-500 dark:text-slate-400 sm:block">{activeTab.hint}</p>
         </div>
 
-        {/* -----------------------------------------------------
-            Data Table
-            ----------------------------------------------------- */}
-        <div className="rounded-xl border dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-          <DataTable<StockTransferRecord>
-            /*
-             * Reset DataTable's internal pagination/filter state
-             * whenever lifecycle status changes.
-             */
-            key={status}
-            moduleKey={moduleKey}
-            fetchApi={fetchTransfers}
-            columnsConfigApi={columnsConfigApi}
-            renderRowCell={renderRowCell}
-            enableRowSelection={true}
-            rowKey="id"
-          />
-        </div>
+        {/* Data table (key resets paging and filters when the tab changes) */}
+        <DataTable<StockTransferRecord>
+          key={status}
+          moduleKey={moduleKey}
+          fetchApi={fetchTransfers}
+          columnsConfigApi={columnsConfigApi}
+          renderRowCell={renderRowCell}
+          enableRowSelection={true}
+          rowKey="id"
+        />
       </div>
     </div>
   );

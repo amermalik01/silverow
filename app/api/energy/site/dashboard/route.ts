@@ -36,7 +36,7 @@ const pctChange = (current: number, previous: number): number | null => {
   return Math.round(((current - previous) / Math.abs(previous)) * 1000) / 10;
 };
 
-/** Connection size in kWh (sites use kWh; older MW / MVA records count as 1,000). */
+/** Connection size in KW (sites use KW; older MW / MVA records count as 1,000). */
 const KW = (col: string) =>
   `COALESCE(${col}, 0) * CASE WHEN UPPER(COALESCE(s.connection_unit::text, '')) LIKE 'M%' THEN 1000 ELSE 1 END`;
 

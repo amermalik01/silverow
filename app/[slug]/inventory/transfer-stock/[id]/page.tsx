@@ -12,7 +12,10 @@ export default async function TransferStockEditPage({
   return (
     <div className="space-y-6 ">
 
-      <TransferStockForm transferStockId={id} mode="edit" />
+      <TransferStockForm
+        slug={slug}
+        redirectPath={`/${slug}/inventory/transfer-stock`} transferStockId={id} mode="edit"
+      />
 
       {/* <TransferStockForm
         slug={slug}

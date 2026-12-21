@@ -164,7 +164,7 @@ async function recordOptimizerChange(
   );
 }
 
-/** Adds 'kWh' to connection_unit when it is an enum, and drops any CHECK that limits it. */
+/** Adds 'kW' to connection_unit when it is an enum, and drops any CHECK that limits it. */
 const ALLOW_KWH_UNIT_SQL = `
 DO $$
 DECLARE
@@ -176,7 +176,7 @@ BEGIN
     FROM information_schema.columns
    WHERE table_schema = current_schema() AND table_name = 'energy_sites' AND column_name = 'connection_unit';
   IF dtype = 'USER-DEFINED' THEN
-    EXECUTE format('ALTER TYPE %I ADD VALUE IF NOT EXISTS %L', typ, 'kWh');
+    EXECUTE format('ALTER TYPE %I ADD VALUE IF NOT EXISTS %L', typ, 'kW');
   END IF;
   FOR c IN
     SELECT conname FROM pg_constraint
@@ -228,7 +228,7 @@ function ensureClientSiteNoColumn(): Promise<void> {
       .then(() => pool.query(METER_POSITIONS_SQL))
       .then(() => pool.query(SPLIT_BRAND_MODEL_SQL))
       .then(() => pool.query(OPTIMIZER_HISTORY_SQL))
-      // Connection sizes are always kWh now: let connection_unit hold 'kWh'
+      // Connection sizes are always kW now: let connection_unit hold 'kW'
       .then(() => pool.query(ALLOW_KWH_UNIT_SQL))
       .then(() => undefined)
       .catch((error: unknown) => {
@@ -273,14 +273,14 @@ const nullable = (value: string): string | null =>
   value.trim() ? value.trim() : null;
 
 const unitToDb = (value: string): string => {
-  if (value === "KWH") return "kWh";
+  if (value === "KWH") return "kW";
   if (value === "KW") return "kW";
   if (value === "KVA") return "kVA";
   return value;
 };
 
 const unitFromDb = (value: unknown): "KWH" | "KW" | "KVA" | "MW" | "MVA" => {
-  if (value === "kWh" || value === null || value === undefined || value === "") return "KWH";
+  if (value === "kW" || value === null || value === undefined || value === "") return "KWH";
   if (value === "kVA") return "KVA";
   if (value === "MW") return "MW";
   if (value === "MVA") return "MVA";
@@ -563,8 +563,8 @@ function siteValues(companyId: string, payload: EnergySitePayload): unknown[] {
     nullable(site.distributor_network_operator),
     site.connection_size,
     site.connection_size_approved,
-    // Energy sites always use kWh
-    unitToDb("KWH"),
+    // Energy sites always use kW
+    unitToDb("kW"),
     nullable(site.bess_brand ?? ""),
     nullable(site.bess_model ?? ""),
     payload.bess_units[0]?.capacity_kw ?? null,

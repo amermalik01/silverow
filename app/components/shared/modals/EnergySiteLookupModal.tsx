@@ -30,8 +30,8 @@ type Props = {
   onClear?: () => void;
 };
 
-/** Energy sites use kWh. */
-const unitLabel = () => "kWh";
+/** Energy sites use kW. */
+const unitLabel = () => "kW";
 
 export default function EnergySiteLookupModal({ open, onClose, onSelect, selectedId, onClear }: Props) {
   const [loading, setLoading] = useState(false);
