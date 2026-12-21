@@ -39,6 +39,7 @@ export default function SequenceList() {
   const [prefix, setPrefix] = useState("");
   const [padding, setPadding] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [nextNo, setNextNo] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -61,6 +62,7 @@ export default function SequenceList() {
     setPrefix(row.prefix || "");
     setPadding(String(row.padding ?? ""));
     setDisplayName(row.display_name || "");
+    setNextNo(String((Number(row.current_value) || 0) + 1));
   };
 
   const cancel = () => {
@@ -68,6 +70,7 @@ export default function SequenceList() {
     setPrefix("");
     setPadding("");
     setDisplayName("");
+    setNextNo("");
   };
 
   const update = async () => {
@@ -81,13 +84,29 @@ export default function SequenceList() {
       toast.error("Padding must be a whole number between 0 and 12.");
       return;
     }
+    const row = data.find((r) => r.id === editingId);
+    const used = Number(row?.current_value) || 0;
+    const next = Number(nextNo);
+    if (!Number.isInteger(next) || next < 1) {
+      toast.error("Next No. must be a whole number of 1 or more.");
+      return;
+    }
+    if (next <= used) {
+      toast.error(`Numbers up to ${used} are already used. Next No. must be ${used + 1} or higher.`);
+      return;
+    }
 
     setSaving(true);
     try {
       const res = await fetch(`/api/setup/sequences/${editingId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prefix, padding: pad, display_name: displayName.trim() }),
+        body: JSON.stringify({
+          prefix,
+          padding: pad,
+          display_name: displayName.trim(),
+          ...(next !== used + 1 ? { next_number: next } : {}),
+        }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Failed to update the sequence.");
@@ -130,9 +149,9 @@ export default function SequenceList() {
                 <tr className={tableHeadRowClass}>
                   <th className="px-4 py-2.5">Name</th>
                   <th className="w-32 px-3 py-2.5">Prefix</th>
-                  <th className="w-28 px-3 py-2.5 text-right">Current</th>
+                  <th className="w-28 px-3 py-2.5 text-right">Last Used</th>
                   <th className="w-28 px-3 py-2.5">Padding</th>
-                  <th className="px-3 py-2.5">Next Number</th>
+                  <th className="px-3 py-2.5">Next No.</th>
                   <th className="w-28 px-4 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
@@ -140,7 +159,7 @@ export default function SequenceList() {
                 {rows.map((row) => {
                   const isEditing = editingId === row.id;
                   const next = isEditing
-                    ? preview(prefix, row.current_value, Number(padding))
+                    ? preview(prefix, (Number(nextNo) || row.current_value + 1) - 1, Number(padding))
                     : preview(row.prefix, row.current_value, row.padding);
 
                   return (
@@ -176,9 +195,21 @@ export default function SequenceList() {
                         )}
                       </td>
                       <td className="px-3 py-2">
-                        <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-xs font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
-                          {next}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          {isEditing && (
+                            <input
+                              type="number"
+                              min={row.current_value + 1}
+                              value={nextNo}
+                              onChange={(e) => setNextNo(e.target.value)}
+                              title="Number the series continues from (can only move forward)"
+                              className={`${inputClass} w-24 tabular-nums`}
+                            />
+                          )}
+                          <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-xs font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
+                            {next}
+                          </span>
+                        </div>
                       </td>
                       <td className="px-4 py-2">
                         <div className="flex justify-end gap-1">

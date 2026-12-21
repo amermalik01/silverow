@@ -645,4 +645,32 @@ export const setupConfig = {
     fields: [{ name: "name", label: "Basis of Occupation (Agreement)", required: true }],
     columns: [{ name: "name", label: "Basis of Occupation (Agreement)", sortable: true }],
   } satisfies SetupConfig,
+
+  /* ---------------- Fixed Assets ---------------- */
+
+  faLocations: {
+    title: "Asset Locations",
+    api: "/api/setup/fixed-assets/locations",
+    fields: [
+      { name: "code", label: "Code" },
+      { name: "name", label: "Location", required: true },
+    ],
+    columns: [
+      { name: "code", label: "Code", sortable: true },
+      { name: "name", label: "Location", sortable: true },
+    ],
+  } satisfies SetupConfig,
+
+  faDepartments: {
+    title: "Asset Departments",
+    api: "/api/setup/fixed-assets/departments",
+    fields: [
+      { name: "code", label: "Code" },
+      { name: "name", label: "Department", required: true },
+    ],
+    columns: [
+      { name: "code", label: "Code", sortable: true },
+      { name: "name", label: "Department", sortable: true },
+    ],
+  } satisfies SetupConfig,
 };

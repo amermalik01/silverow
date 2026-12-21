@@ -37,6 +37,7 @@ import { partyLedgerActivityColumnsConfig } from "./party-ledger-activity";
 import { stockTransferColumnsConfig } from "./stock-transfer";
 
 import { sitesColumnsConfig } from "./sites";
+import { fixedAssetsColumnsConfig } from "./fixed-assets";
 
 export const DEFAULT_CONFIGS: Record<string, ColumnConfig[]> = {
   purchase_orders: purchaseOrdersConfig,
@@ -70,6 +71,7 @@ export const DEFAULT_CONFIGS: Record<string, ColumnConfig[]> = {
 
   inventory_items: itemColumnsConfig,
   energy_sites: sitesColumnsConfig,
+  fixed_assets: fixedAssetsColumnsConfig,
 
   hr_employees: EmployeeConfig,
 

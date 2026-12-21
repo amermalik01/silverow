@@ -7,6 +7,7 @@ import { useParams } from "next/navigation";
 import { Star, FileText, Search } from "lucide-react";
 import { ReportHero } from "@/app/components/reports/ReportTheme";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
+import { usePermissions } from "@/lib/hooks/usePermissions";
 
 // 1. Define strict TypeScript interfaces for our reports metadata
 interface ReportItem {
@@ -21,6 +22,7 @@ interface ReportGroups {
 export default function ReportsPage() {
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
+  const { ready: permissionsReady, can } = usePermissions();
 
   // 2. Client-side state handling search and bookmarks (favorites)
   const [searchQuery, setSearchQuery] = useState("");
@@ -188,12 +190,22 @@ export default function ReportsPage() {
       { id: "INV_STATS", name: "Inventory Statistics" },
       { id: "INV_MONTHLY", name: "Monthly Items Sales" },
     ],
+    "Fixed Assets": [
+      { id: "FA_DEPRECIATION", name: "Depreciation Schedule" },
+      { id: "FA_MOVEMENT", name: "Asset Movement Report" },
+      { id: "FA_DISPOSAL", name: "Asset Disposal Report" },
+      { id: "FA_TRANSFER", name: "Asset Transfer Report" },
+      { id: "FA_SUMMARY", name: "Asset Summary" },
+    ],
     "Human Resources": [
       { id: "HR_EMP_LIST", name: "Employee List" },
       { id: "HR_ABSENCE", name: "Employee Absence Report" },
       { id: "HR_BENEFITS", name: "Employee Benefits" },
     ],
   };
+
+  // Fixed asset reports are only listed for people who may run them (Setup › Roles)
+  if (!permissionsReady || !can("rpt_fixed_assets.view")) delete reportData["Fixed Assets"];
 
   return (
     <div className="w-full space-y-5">

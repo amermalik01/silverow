@@ -104,6 +104,14 @@ export default function CompanySetupForm() {
   const [activeTab, setActiveTab] =
     useState<CompanyTabType>("general");
 
+  /* ?tab=modules-code opens a tab directly (e.g. from the Fixed Asset form) */
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    if (requested && tabs.some((tab) => tab.id === requested)) {
+      setActiveTab(requested as CompanyTabType);
+    }
+  }, []);
+
   const [profile, setProfile] = useState<CompanyProfile | null>(null);
 
   const [loading, setLoading] = useState(true);

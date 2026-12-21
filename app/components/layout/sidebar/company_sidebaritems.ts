@@ -222,6 +222,39 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
       },
 
       {
+        id: "Fixed Assets",
+        name: "Fixed Assets",
+        icon: "solar:buildings-2-linear",
+        children: [
+          {
+            id: "Fixed Assets Dashboard",
+            name: "Dashboard",
+            url: `/${slug}/fixed-assets`,
+          },
+          {
+            id: "Asset Register",
+            name: "Assets",
+            url: `/${slug}/fixed-assets/assets`,
+          },
+          {
+            id: "Asset Depreciation",
+            name: "Depreciation",
+            url: `/${slug}/fixed-assets/depreciation`,
+          },
+          {
+            id: "Asset Transfer",
+            name: "Asset Transfer",
+            url: `/${slug}/fixed-assets/transfers`,
+          },
+          {
+            id: "Asset Disposal",
+            name: "Disposal",
+            url: `/${slug}/fixed-assets/disposals`,
+          },
+        ],
+      },
+
+      {
         id: "Support",
         name: "Support",
         icon: "solar:headphones-round-linear",
@@ -360,6 +393,13 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
             name: "Energy",
             icon: "solar:bolt-circle-linear",
             url: `/${slug}/setup/energy`,
+          },
+
+          {
+            id: "Fixed Assets Setup",
+            name: "Fixed Assets",
+            icon: "solar:buildings-2-linear",
+            url: `/${slug}/setup/fixed-assets`,
           },
 
           {

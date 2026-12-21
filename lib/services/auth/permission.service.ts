@@ -3,6 +3,7 @@
 import { runQuery } from "@/lib/db";
 import { PermissionCacheService } from "@/lib/services/auth/permission-cache.service";
 import { ensureDashboardSetup } from "@/lib/services/dashboard/dashboard-setup";
+import { ensureFaReportPermission } from "@/lib/services/fixed-assets/fa-report.service";
 import type {
   PermissionScope,
   RbacCatalog,
@@ -63,6 +64,8 @@ export class PermissionService {
   static async catalog(): Promise<RbacCatalog> {
     // Makes sure "Company Dashboard → View" is listed on the Roles screen.
     await ensureDashboardSetup();
+    // Makes sure "Fixed Asset Reports → View / Export" is listed too.
+    await ensureFaReportPermission();
 
     const [modules, permissions] = await Promise.all([
       runQuery<RbacModule>(
