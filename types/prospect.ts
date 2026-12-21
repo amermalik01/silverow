@@ -241,6 +241,30 @@ export type ProspectDashboardData = {
   } | null;
   followUps: ProspectDashboardFollowUp[];
   recentActivity: ProspectDashboardActivity[];
+  /** Extra dashboard widgets (sources, salespeople, top deals, trend, conversion). */
+  insights?: ProspectDashboardInsights;
+};
+
+export type ProspectDashboardInsights = {
+  /** Prospects created in the range (converted included), converted and lost among them. */
+  totals: { created: number; converted: number; lost: number; open: number; openValue: number };
+  /** Created in the range, by source. */
+  bySource: { source: string; total: number; converted: number; value: number }[];
+  /** Created in the range, by salesperson. */
+  bySalesperson: { name: string; open: number; converted: number; lost: number; value: number }[];
+  /** Largest open deals created in the range. */
+  topDeals: {
+    id: string;
+    prospect_no: string | null;
+    company_name: string;
+    status: ProspectStatus;
+    priority: string | null;
+    estimated_deal_value: number;
+    currency_code: string | null;
+    assigned_to_name: string | null;
+  }[];
+  /** Last six months: prospects created and converted each month. */
+  trend: { month: string; created: number; converted: number }[];
 };
 
 // -----------------------------------------------------------------------------

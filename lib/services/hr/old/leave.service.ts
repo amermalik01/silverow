@@ -39,10 +39,10 @@ import {
   scopeCondition,
   withTransaction,
   type ActorScope,
-} from "./hr-scope";
-import { LeaveError, type AttendanceClash } from "./leave-error";
-import { LeaveSettingsService } from "./leave-settings.service";
-import { LeaveTypeService } from "./leave-type.service";
+} from "../hr-scope";
+import { LeaveError, type AttendanceClash } from "../leave-error";
+import { LeaveSettingsService } from "../leave-settings.service";
+import { LeaveTypeService } from "../leave-type.service";
 
 /** Annual leave follows each person's entitled holidays (HR record); other types use their own yearly days. */
 const ALLOWANCE = `

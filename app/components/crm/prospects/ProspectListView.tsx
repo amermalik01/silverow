@@ -3,7 +3,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@iconify/react";
 
 import { DataTable } from "@/app/components/DataTable/DataTable";
@@ -22,6 +22,13 @@ import ProspectKpiCards from "./dashboard/ProspectKpiCards";
 import ProspectPipelineCard from "./dashboard/ProspectPipelineCard";
 import ProspectFollowUpsCard from "./dashboard/ProspectFollowUpsCard";
 import ProspectRecentActivityCard from "./dashboard/ProspectRecentActivityCard";
+import {
+  ProspectConversionCard,
+  ProspectSalespeopleCard,
+  ProspectSourcesCard,
+  ProspectTopDealsCard,
+  ProspectTrendCard,
+} from "./dashboard/ProspectInsightCards";
 import {
   DateRangePicker,
   FilterMenu,
@@ -156,7 +163,24 @@ const defaultColumns: ColumnConfig[] = [
 
 export default function ProspectListView({ slug }: Props) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const tableRef = useRef<HTMLElement>(null);
+
+  /* ?view=list shows the full-page listing; otherwise the dashboard (same as customers / suppliers) */
+  const isList = searchParams.get("view") === "list";
+
+  const changeView = useCallback(
+    (next: "list" | "dashboard") => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (next === "list") params.set("view", "list");
+      else params.delete("view");
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+      if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [pathname, router, searchParams],
+  );
 
   /* ---------------- Dashboard state ---------------- */
 
@@ -318,12 +342,17 @@ export default function ProspectListView({ slug }: Props) {
 
   /* ---------------- Actions ---------------- */
 
-  const scrollToTable = () =>
-    tableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  /** Open the listing (from a dashboard widget). */
+  const openList = () => changeView("list");
 
   const selectStatus = (status: ProspectStatus | null) => {
     setQuickFilters((current) => ({ ...current, status }));
-    if (status) scrollToTable();
+    if (status && !isList) openList();
+  };
+
+  const selectSource = (source: string) => {
+    setQuickFilters((current) => ({ ...current, source }));
+    openList();
   };
 
   const clearAll = () => {
@@ -387,118 +416,83 @@ export default function ProspectListView({ slug }: Props) {
      RENDER
   ============================================================ */
 
+  const btnPrimary =
+    "flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900";
+
   return (
     <div className="space-y-4">
-      <Breadcrumbs items={[{ label: "Prospects" }]} />
+      <Breadcrumbs
+        items={isList ? [{ label: "Prospects", href: pathname }, { label: "List" }] : [{ label: "Prospects" }, { label: "Dashboard" }]}
+      />
 
       {/* HEADER */}
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Prospect Dashboard
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-3xl">
+            {isList ? "Prospects List" : "Prospect Dashboard"}
           </h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Track potential customers through your sales pipeline.
+            {isList ? "Search, filter and open your prospects." : "Track potential customers through your sales pipeline."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-1 sm:w-72 sm:flex-none">
-            <Icon
-              icon="tabler:search"
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
-            />
-            <input
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-              placeholder="Search prospects, companies, contacts..."
-              className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-            />
-          </div>
-
-          <FilterMenu value={quickFilters} onChange={setQuickFilters} />
+          {isList && (
+            <>
+              <div className="relative min-w-[220px] flex-1 sm:w-72 sm:flex-none">
+                <Icon icon="tabler:search" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                <input
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                  placeholder="Search prospects, companies, contacts..."
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <FilterMenu value={quickFilters} onChange={setQuickFilters} />
+            </>
+          )}
 
           <DateRangePicker value={dateRange} onChange={setDateRange} />
 
-          <button
-            type="button"
-            onClick={() => router.push(`/${slug}/${BASE_PATH}/new`)}
-            className="flex h-10 items-center gap-1.5 rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-900"
-          >
+          {isList ? (
+            <button type="button" onClick={() => changeView("dashboard")} className={btnPrimary} title="Back to the dashboard">
+              <Icon icon="tabler:layout-dashboard" className="h-4.5 w-4.5" />
+              Dashboard
+            </button>
+          ) : (
+            <button type="button" onClick={openList} className={btnPrimary} title="Show all prospects">
+              <Icon icon="tabler:list-details" className="h-4.5 w-4.5" />
+              Prospects List
+            </button>
+          )}
+
+          <button type="button" onClick={() => router.push(`/${slug}/${BASE_PATH}/new`)} className={btnPrimary}>
             <Icon icon="tabler:plus" className="text-base" />
             Add Prospect
           </button>
         </div>
       </div>
 
-      {dashboardError && (
+      {dashboardError && !isList && (
         <div className="flex items-center justify-between rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
           {dashboardError}
-          <button
-            type="button"
-            onClick={() => void loadDashboard()}
-            className="font-semibold underline"
-          >
+          <button type="button" onClick={() => void loadDashboard()} className="font-semibold underline">
             Retry
           </button>
         </div>
       )}
 
-      {/* KPI CARDS */}
-      {/* <ProspectKpiCards
-        data={dashboard}
-        loading={dashboardLoading}
-        activeStatus={quickFilters.status}
-        onSelect={selectStatus}
-      /> */}
-
-      {/* PIPELINE + FOLLOW-UPS */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className=" xl:col-span-4">
-          {/* xl:col-span-5 */}
-          <ProspectPipelineCard
-            data={dashboard}
-            loading={dashboardLoading}
-            onSelectStatus={selectStatus}
-          />
-        </div>
-
-        <div className="xl:col-span-4">
-          <ProspectFollowUpsCard
-            slug={slug}
-            data={dashboard}
-            loading={dashboardLoading}
-            onViewAll={() => {
-              setFollowUpsOnly(true);
-              scrollToTable();
-            }}
-          />
-        </div>
-
-        <div className="xl:col-span-4">
-          <ProspectRecentActivityCard
-            slug={slug}
-            data={dashboard}
-            loading={dashboardLoading}
-          />
-        </div>
-      </div>
-
-      {/* PROSPECTS TABLE + RECENT ACTIVITY */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+      {isList ? (
+        /* ---------------- LISTING PAGE ---------------- */
         <section
           ref={tableRef}
-          className="min-w-0 scroll-mt-4 rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900  xl:col-span-12"
-        >{/*  xl:col-span-8 */}
+          className="min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
             <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
               <Icon icon="tabler:users" className="text-xl text-emerald-700" />
               Prospects
-              {totalRecords !== null && (
-                <span className="font-semibold text-slate-500">
-                  ({totalRecords.toLocaleString("en-GB")})
-                </span>
-              )}
+              {totalRecords !== null && <span className="font-semibold text-slate-500">({totalRecords.toLocaleString("en-GB")})</span>}
             </h3>
 
             {chips.length > 0 && (
@@ -509,22 +503,13 @@ export default function ProspectListView({ slug }: Props) {
                     className="inline-flex items-center gap-1 rounded-full bg-emerald-50 py-0.5 pl-2.5 pr-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
                   >
                     {chip.label}
-                    <button
-                      type="button"
-                      onClick={chip.clear}
-                      title="Remove filter"
-                      className="rounded-full p-0.5 hover:bg-emerald-100 dark:hover:bg-emerald-900"
-                    >
+                    <button type="button" onClick={chip.clear} title="Remove filter" className="rounded-full p-0.5 hover:bg-emerald-100 dark:hover:bg-emerald-900">
                       <Icon icon="tabler:x" className="h-3 w-3" />
                     </button>
                   </span>
                 ))}
                 {chips.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={clearAll}
-                    className="text-xs font-semibold text-slate-600 hover:underline"
-                  >
+                  <button type="button" onClick={clearAll} className="text-xs font-semibold text-slate-600 hover:underline">
                     Clear all
                   </button>
                 )}
@@ -541,35 +526,51 @@ export default function ProspectListView({ slug }: Props) {
             rowKey="id"
           />
         </section>
+      ) : (
+        /* ---------------- DASHBOARD ---------------- */
+        <>
+          {/* KPI cards are switched off for now:
+          <ProspectKpiCards data={dashboard} loading={dashboardLoading} activeStatus={quickFilters.status} onSelect={selectStatus} /> */}
 
-        {/* <div className="xl:col-span-4">
-          <div className="grid grid-cols-1 gap-4">
-            <ProspectPipelineCard
-              data={dashboard}
-              loading={dashboardLoading}
-              onSelectStatus={selectStatus}
-            />
-
-            <ProspectFollowUpsCard
-              slug={slug}
-              data={dashboard}
-              loading={dashboardLoading}
-              onViewAll={() => {
-                setFollowUpsOnly(true);
-                scrollToTable();
-              }}
-            />
+          {/* Pipeline · follow-ups · recent activity */}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="xl:col-span-4">
+              <ProspectPipelineCard data={dashboard} loading={dashboardLoading} onSelectStatus={selectStatus} />
+            </div>
+            <div className="xl:col-span-4">
+              <ProspectFollowUpsCard
+                slug={slug}
+                data={dashboard}
+                loading={dashboardLoading}
+                onViewAll={() => {
+                  setFollowUpsOnly(true);
+                  openList();
+                }}
+              />
+            </div>
+            <div className="xl:col-span-4">
+              <ProspectRecentActivityCard slug={slug} data={dashboard} loading={dashboardLoading} />
+            </div>
           </div>
-        </div>
 
-        <div className="xl:col-span-4">
-          <ProspectRecentActivityCard
-            slug={slug}
-            data={dashboard}
-            loading={dashboardLoading}
-          />
-        </div> */}
-      </div>
+          {/* Trend · conversion */}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="xl:col-span-8">
+              <ProspectTrendCard data={dashboard} loading={dashboardLoading} />
+            </div>
+            <div className="xl:col-span-4">
+              <ProspectConversionCard data={dashboard} loading={dashboardLoading} />
+            </div>
+          </div>
+
+          {/* Sources · top deals · salespeople */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+            <ProspectSourcesCard data={dashboard} loading={dashboardLoading} onSelectSource={selectSource} />
+            <ProspectTopDealsCard slug={slug} data={dashboard} loading={dashboardLoading} />
+            <ProspectSalespeopleCard data={dashboard} loading={dashboardLoading} />
+          </div>
+        </>
+      )}
     </div>
   );
 }

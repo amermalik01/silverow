@@ -2342,12 +2342,115 @@ export class ProspectService {
         ),
       ]);
 
+    const insights = await ProspectService.dashboardInsights(companyId, from, to);
+
     return {
       range: { from, to },
       current,
       previous,
       followUps: followUpsResult.rows,
       recentActivity: activityResult.rows,
+      insights,
+    };
+  }
+
+  /** Sources, salespeople, top deals, 6-month trend and conversion for the dashboard. */
+  static async dashboardInsights(
+    companyId: string,
+    from: string | null,
+    to: string | null,
+  ): Promise<NonNullable<ProspectDashboardData["insights"]>> {
+    const inRange = `p.company_id = $1
+      AND ($2::date IS NULL OR p.created_at >= $2::date)
+      AND ($3::date IS NULL OR p.created_at < ($3::date + INTERVAL '1 day'))`;
+    const isConverted = `(p.converted_party_id IS NOT NULL OR p.status = 'Converted')`;
+    const isOpen = `(NOT ${isConverted} AND p.status <> 'Lost')`;
+    const args = [companyId, from, to];
+
+    const [totals, bySource, bySalesperson, topDeals, trend] = await Promise.all([
+      pool.query(
+        `SELECT
+           COUNT(*)::int AS created,
+           COUNT(*) FILTER (WHERE ${isConverted})::int AS converted,
+           COUNT(*) FILTER (WHERE p.status = 'Lost')::int AS lost,
+           COUNT(*) FILTER (WHERE ${isOpen})::int AS open,
+           COALESCE(SUM(p.estimated_deal_value) FILTER (WHERE ${isOpen}), 0)::float8 AS open_value
+         FROM prospects p WHERE ${inRange}`,
+        args,
+      ),
+      pool.query(
+        `SELECT COALESCE(NULLIF(TRIM(p.source), ''), 'Not set') AS source,
+                COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE ${isConverted})::int AS converted,
+                COALESCE(SUM(p.estimated_deal_value), 0)::float8 AS value
+           FROM prospects p WHERE ${inRange}
+          GROUP BY 1
+          ORDER BY total DESC, source
+          LIMIT 8`,
+        args,
+      ),
+      pool.query(
+        `SELECT COALESCE(NULLIF(TRIM(p.assigned_to_name), ''), 'Unassigned') AS name,
+                COUNT(*) FILTER (WHERE ${isOpen})::int AS open,
+                COUNT(*) FILTER (WHERE ${isConverted})::int AS converted,
+                COUNT(*) FILTER (WHERE p.status = 'Lost')::int AS lost,
+                COALESCE(SUM(p.estimated_deal_value) FILTER (WHERE ${isOpen}), 0)::float8 AS value
+           FROM prospects p WHERE ${inRange}
+          GROUP BY 1
+          ORDER BY open DESC, converted DESC, name
+          LIMIT 8`,
+        args,
+      ),
+      pool.query(
+        `SELECT p.id, p.prospect_no, p.company_name, p.status, p.priority,
+                COALESCE(p.estimated_deal_value, 0)::float8 AS estimated_deal_value,
+                c.code AS currency_code, p.assigned_to_name
+           FROM prospects p
+           LEFT JOIN public.currencies c ON c.id = p.currency_id
+          WHERE ${inRange} AND ${isOpen} AND COALESCE(p.estimated_deal_value, 0) > 0
+          ORDER BY p.estimated_deal_value DESC, p.created_at DESC
+          LIMIT 6`,
+        args,
+      ),
+      pool.query(
+        `WITH months AS (
+           SELECT generate_series(
+             date_trunc('month', CURRENT_DATE) - INTERVAL '5 months',
+             date_trunc('month', CURRENT_DATE),
+             INTERVAL '1 month'
+           )::date AS m
+         )
+         SELECT to_char(months.m, 'YYYY-MM') AS month,
+                (SELECT COUNT(*)::int FROM prospects p
+                  WHERE p.company_id = $1 AND date_trunc('month', p.created_at)::date = months.m) AS created,
+                (SELECT COUNT(*)::int FROM prospects p
+                  WHERE p.company_id = $1 AND p.converted_at IS NOT NULL
+                    AND date_trunc('month', p.converted_at)::date = months.m) AS converted
+           FROM months
+          ORDER BY months.m`,
+        [companyId],
+      ),
+    ]);
+
+    const t0 = totals.rows[0] ?? {};
+    return {
+      totals: {
+        created: Number(t0.created) || 0,
+        converted: Number(t0.converted) || 0,
+        lost: Number(t0.lost) || 0,
+        open: Number(t0.open) || 0,
+        openValue: Number(t0.open_value) || 0,
+      },
+      bySource: bySource.rows.map((r) => ({ source: r.source, total: Number(r.total) || 0, converted: Number(r.converted) || 0, value: Number(r.value) || 0 })),
+      bySalesperson: bySalesperson.rows.map((r) => ({
+        name: r.name,
+        open: Number(r.open) || 0,
+        converted: Number(r.converted) || 0,
+        lost: Number(r.lost) || 0,
+        value: Number(r.value) || 0,
+      })),
+      topDeals: topDeals.rows.map((r) => ({ ...r, estimated_deal_value: Number(r.estimated_deal_value) || 0 })),
+      trend: trend.rows.map((r) => ({ month: r.month, created: Number(r.created) || 0, converted: Number(r.converted) || 0 })),
     };
   }
 
