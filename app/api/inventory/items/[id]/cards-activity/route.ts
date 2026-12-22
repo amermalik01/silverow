@@ -70,6 +70,10 @@ function getTransactionLabel(
 }
 
 function getAllocationLabel(allocation: ItemAllocation): string {
+  if (allocation.transfer_id) {
+    return "Stock Transfer (Draft)";
+  }
+
   if (allocation.allocation_category === "CONSUMPTION") {
     return "Posted Stock Consumption";
   }
@@ -149,9 +153,9 @@ function mapAllocation(allocation: ItemAllocation): StockDetailRow {
   return {
     id: allocation.id,
     document_type: getAllocationLabel(allocation),
-    document_url: null,
+    document_url: allocation.transfer_id ? `/inventory/transfer-stock/${allocation.transfer_id}` : null,
     date: allocation.created_at,
-    document_no: null,
+    document_no: allocation.transfer_no ?? null,
     invoice_no: null,
     invoice_url: null,
     consignment_no: null,

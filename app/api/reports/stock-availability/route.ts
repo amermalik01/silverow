@@ -6,6 +6,7 @@ import type { QueryResultRow } from "pg";
 
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
+import { ensureTransferAllocationSchema } from "@/lib/services/inventory/transfer-stock-allocation.service";
 
 /* =========================================================
    TYPES
@@ -176,6 +177,9 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    // Draft stock transfers hold stock (lib/services/inventory/stock-position.service.ts)
+    await ensureTransferAllocationSchema();
+
     await client.query(
       "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY",
     );
@@ -225,6 +229,10 @@ export async function GET(req: NextRequest) {
         ? `AND sol.warehouse_id = ANY($${queryParams.length}::uuid[])`
         : "";
 
+    // Same filters for stock held by draft stock transfers
+    const transferItemFilter = allocationItemFilter.replace("ia.item_id", "tl.item_id");
+    const transferWarehouseFilter = allocationWarehouseFilter.replace("sol.warehouse_id", "h.warehouse_from_id");
+
     /* =====================================================
        COMMON STOCK QUERY
 
@@ -235,7 +243,8 @@ export async function GET(req: NextRequest) {
          IN cost - OUT cost
 
        Allocated quantity:
-         Outstanding sales-order reservations only.
+         Outstanding sales-order reservations plus stock held by
+         unposted stock transfers.
     ===================================================== */
 
     const stockCte = `
@@ -374,21 +383,47 @@ export async function GET(req: NextRequest) {
           sol.quantity_reserved
       ),
 
+      /*
+       * Stock held by unposted stock transfers (allocated, not yet moved).
+       */
+      transfer_holds AS (
+        SELECT
+          h.company_id,
+          tl.item_id,
+          h.warehouse_from_id AS warehouse_id,
+          SUM(a.quantity) AS held_quantity
+        FROM transfer_line_allocations a
+        JOIN transfer_headers h
+          ON h.id::text = a.transfer_id
+         AND h.company_id::text = a.company_id
+        JOIN transfer_lines tl
+          ON tl.id::text = a.transfer_line_id
+        WHERE h.company_id = $1
+          AND COALESCE(h.is_posted, false) = false
+          ${transferItemFilter}
+          ${transferWarehouseFilter}
+        GROUP BY h.company_id, tl.item_id, h.warehouse_from_id
+      ),
+
       allocation_summary AS (
         SELECT
           company_id,
           item_id,
           warehouse_id,
+          SUM(allocated_qty) AS allocated_qty
+        FROM (
+          SELECT
+            company_id,
+            item_id,
+            warehouse_id,
+            LEAST(allocation_quantity, remaining_reserved_quantity) AS allocated_qty
+          FROM reservation_totals
 
-          SUM(
-            LEAST(
-              allocation_quantity,
-              remaining_reserved_quantity
-            )
-          ) AS allocated_qty
+          UNION ALL
 
-        FROM reservation_totals
-
+          SELECT company_id, item_id, warehouse_id, held_quantity
+          FROM transfer_holds
+        ) allocations
         GROUP BY
           company_id,
           item_id,

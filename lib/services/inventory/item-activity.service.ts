@@ -3,6 +3,8 @@
 import type { PoolClient, QueryResultRow } from "pg";
 import { pool } from "@/lib/db";
 
+import { ensureTransferAllocationSchema } from "./transfer-stock-allocation.service";
+
 type NumericValue = string | number | null;
 
 export interface ItemStockSummary {
@@ -92,6 +94,9 @@ export interface ItemAllocation {
   credit_note_line_id: string | null;
   journal_line_id: string | null;
   allocation_category: "RESERVATION" | "CONSUMPTION" | "OTHER";
+  /** Set when the stock is held by an unposted stock transfer. */
+  transfer_id?: string | null;
+  transfer_no?: string | null;
 }
 
 export interface ItemActivityResult {
@@ -354,6 +359,26 @@ export const warehouseStockQuery = `
       company_id,
       item_id,
       warehouse_id
+  ),
+
+  /*
+   * Stock held by unposted stock transfers (allocated in the
+   * transfer's allocation modal, not yet moved).
+   */
+  transfer_holds AS (
+    SELECT
+      h.warehouse_from_id AS warehouse_id,
+      SUM(a.quantity) AS held_quantity
+    FROM transfer_line_allocations a
+    JOIN transfer_headers h
+      ON h.id::text = a.transfer_id
+     AND h.company_id::text = a.company_id
+    JOIN transfer_lines tl
+      ON tl.id::text = a.transfer_line_id
+    WHERE h.company_id = $1
+      AND tl.item_id = $2
+      AND COALESCE(h.is_posted, false) = false
+    GROUP BY h.warehouse_from_id
   )
 
   SELECT
@@ -369,11 +394,13 @@ export const warehouseStockQuery = `
 
     COALESCE(ps.physical_qty, 0) AS quantity,
 
-    COALESCE(r.reserved_quantity, 0) AS reserved_quantity,
+    COALESCE(r.reserved_quantity, 0)
+      + COALESCE(th.held_quantity, 0) AS reserved_quantity,
 
     GREATEST(
       COALESCE(ps.physical_qty, 0)
-      - COALESCE(r.reserved_quantity, 0),
+      - COALESCE(r.reserved_quantity, 0)
+      - COALESCE(th.held_quantity, 0),
       0
     ) AS available_quantity,
 
@@ -397,10 +424,14 @@ export const warehouseStockQuery = `
     ON r.company_id = w.company_id
    AND r.warehouse_id = w.id
 
+  LEFT JOIN transfer_holds th
+    ON th.warehouse_id = w.id
+
   WHERE w.company_id = $1
     AND (
       ps.warehouse_id IS NOT NULL
       OR r.warehouse_id IS NOT NULL
+      OR th.warehouse_id IS NOT NULL
     )
 
   ORDER BY w.name ASC
@@ -812,6 +843,7 @@ export class ItemActivityService {
     companyId: string,
     itemId: string,
   ): Promise<ItemActivityResult> {
+    await ensureTransferAllocationSchema();
     const client: PoolClient = await pool.connect();
 
     let transactionStarted = false;
@@ -931,6 +963,7 @@ export class ItemActivityService {
     companyId: string,
     itemId: string,
   ): Promise<ItemStockSummary> {
+    await ensureTransferAllocationSchema();
     const client = await pool.connect();
 
     try {
@@ -994,6 +1027,7 @@ export class ItemActivityService {
     itemId: string,
     type: ItemCardActivityType,
   ): Promise<ItemCardActivityResult> {
+    await ensureTransferAllocationSchema();
     const client = await pool.connect();
 
     try {
@@ -1033,7 +1067,7 @@ export class ItemActivityService {
           true,
         ]);
 
-        const allocations: ItemAllocation[] = result.rows.map((row) => ({
+        const reservations: ItemAllocation[] = result.rows.map((row) => ({
           ...row,
           allocated_quantity: toNumber(row.allocated_quantity),
           unit_cost: toNumber(row.unit_cost),
@@ -1041,6 +1075,108 @@ export class ItemActivityService {
           physical_layer_unit_cost: toNumber(row.physical_layer_unit_cost),
           valuation_unit_cost: toNumber(row.valuation_unit_cost),
         }));
+
+        /*
+         * The card total caps each sales-order line at its remaining
+         * quantity_reserved (part shipped lines keep their original
+         * allocation rows). Apply the same cap here, oldest rows first,
+         * so the list adds up to the card.
+         */
+        const lineIds = [...new Set(reservations.map((r) => r.sales_order_line_id).filter(Boolean))] as string[];
+        const remainingByLine = new Map<string, number>();
+        if (lineIds.length) {
+          const reserved = await client.query<{ id: string; quantity_reserved: NumericValue }>(
+            `SELECT id::text AS id, GREATEST(COALESCE(quantity_reserved, 0), 0) AS quantity_reserved
+               FROM sales_order_lines
+              WHERE company_id = $1 AND id::text = ANY($2::text[])`,
+            [companyId, lineIds],
+          );
+          for (const r of reserved.rows) remainingByLine.set(r.id, toNumber(r.quantity_reserved));
+        }
+        const capped: ItemAllocation[] = [];
+        for (const r of [...reservations].reverse()) {
+          const lineId = r.sales_order_line_id ? String(r.sales_order_line_id) : "";
+          const left = remainingByLine.get(lineId) ?? 0;
+          const quantity = Math.min(r.allocated_quantity, left);
+          remainingByLine.set(lineId, Math.max(0, left - quantity));
+          if (quantity > 0) {
+            const unit = r.allocated_quantity > 0 ? r.total_cost / r.allocated_quantity : r.unit_cost;
+            capped.push({ ...r, allocated_quantity: quantity, total_cost: Math.round(unit * quantity * 100) / 100 });
+          }
+        }
+        capped.reverse();
+
+        // Stock held by unposted stock transfers
+        const held = await client.query(
+          `SELECT
+             a.id::text AS id,
+             h.id::text AS transfer_id,
+             h.transfer_no,
+             h.warehouse_from_id::text AS warehouse_id,
+             COALESCE(w.name, '') AS warehouse_name,
+             a.location_id AS warehouse_location_id,
+             wl.title AS location_name,
+             a.batch_no,
+             a.bin_code,
+             TO_CHAR(a.expiry_date, 'YYYY-MM-DD') AS expiry_date,
+             TO_CHAR(a.date_received, 'YYYY-MM-DD') AS date_received,
+             TO_CHAR(a.prod_date, 'YYYY-MM-DD') AS prod_date,
+             a.quantity,
+             a.unit_cost,
+             TO_CHAR(a.created_at, 'YYYY-MM-DD') AS created_at,
+             a.inbound_entry_id
+           FROM transfer_line_allocations a
+           JOIN transfer_headers h ON h.id::text = a.transfer_id AND h.company_id::text = a.company_id
+           JOIN transfer_lines tl ON tl.id::text = a.transfer_line_id
+           LEFT JOIN warehouses w ON w.id = h.warehouse_from_id
+           LEFT JOIN warehouse_locations wl ON wl.id::text = a.location_id
+           WHERE h.company_id = $1
+             AND tl.item_id = $2
+             AND COALESCE(h.is_posted, false) = false
+           ORDER BY a.created_at DESC, a.id DESC`,
+          [companyId, itemId],
+        );
+        const transferHolds: ItemAllocation[] = held.rows.map((r) => {
+          const quantity = toNumber(r.quantity);
+          const unit = toNumber(r.unit_cost);
+          return {
+            id: `transfer-${r.id}`,
+            warehouse_id: String(r.warehouse_id),
+            warehouse_name: String(r.warehouse_name),
+            warehouse_location_id: r.warehouse_location_id ?? null,
+            location_name: r.location_name ?? null,
+            batch_no: r.batch_no ?? null,
+            bin_code: r.bin_code ?? null,
+            serial_no: r.bin_code ?? null,
+            tracking_code: r.bin_code ?? null,
+            expiry_date: r.expiry_date ?? null,
+            date_received: r.date_received ?? null,
+            prod_date: r.prod_date ?? null,
+            allocated_quantity: quantity,
+            unit_cost: unit,
+            total_cost: Math.round(unit * quantity * 100) / 100,
+            physical_layer_unit_cost: unit,
+            valuation_unit_cost: unit,
+            allocation_method: null,
+            status: "ACTIVE",
+            created_at: String(r.created_at ?? ""),
+            outbound_entry_id: null,
+            outbound_line_id: null,
+            inbound_entry_id: r.inbound_entry_id ?? null,
+            source_allocation_id: null,
+            purchase_order_line_id: null,
+            purchase_invoice_line_id: null,
+            debit_note_line_id: null,
+            sales_order_line_id: null,
+            credit_note_line_id: null,
+            journal_line_id: null,
+            allocation_category: "RESERVATION",
+            transfer_id: String(r.transfer_id),
+            transfer_no: r.transfer_no ? String(r.transfer_no) : null,
+          };
+        });
+
+        const allocations = [...capped, ...transferHolds];
 
         await client.query("COMMIT");
 

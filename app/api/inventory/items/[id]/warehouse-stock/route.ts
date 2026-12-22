@@ -1,73 +1,49 @@
-// api/inventory/items/[id]/warehouse-stock/route.ts
+// app/api/inventory/items/[id]/warehouse-stock/route.ts
+//
+// An item's stock per warehouse for the signed-in company: on hand (stock ledger),
+// reserved (sales-order reservations + draft stock transfers) and available.
+// Same figures as the item card (ItemActivityService / warehouseStockQuery).
 
 import { NextResponse } from "next/server";
-import { withItemPermission } from "@/lib/services/inventory/item-access";
+
+import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
+import { warehouseStockQuery } from "@/lib/services/inventory/item-activity.service";
+import { ensureTransferAllocationSchema } from "@/lib/services/inventory/transfer-stock-allocation.service";
 
-type Params = {
-  params: Promise<{
-    id: string;
-  }>;
-};
+type Params = { params: Promise<{ id: string }> };
 
-async function handleGET(request: Request, { params }: Params) {
-  const session = await getServerSession(authOptions);
-
-  if (!session) {
-    return NextResponse.json(
-      {
-        error: "Unauthorized",
-      },
-      {
-        status: 401,
-      },
-    );
-  }
+async function handleGET(_request: Request, { params }: Params) {
+  const companyId = await getCompanyId();
+  if (!companyId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
+  if (!id) return NextResponse.json({ error: "Item ID is required" }, { status: 400 });
 
-  const result = await pool.query(
-    `
-    SELECT
-      wi.id,
-
-      wi.warehouse_id,
-      w.name AS warehouse_name,
-
-      wi.location_id,
-      wl.title AS location_name,
-
-      wi.quantity,
-      wi.reserved_quantity,
-      wi.available_quantity,
-
-      wi.average_cost,
-
-      wi.batch_no,
-      wi.serial_no,
-
-      wi.last_movement_at
-
-    FROM warehouse_inventory wi
-
-    LEFT JOIN warehouses w
-      ON w.id = wi.warehouse_id
-
-    LEFT JOIN warehouse_locations wl
-      ON wl.id = wi.location_id
-
-    WHERE wi.item_id = $1
-
-    ORDER BY
-      w.name,
-      wl.name
-    `,
-    [id],
-  );
-
-  return NextResponse.json(result.rows);
+  try {
+    await ensureTransferAllocationSchema();
+    const result = await pool.query(warehouseStockQuery, [companyId, id]);
+    return NextResponse.json(
+      result.rows.map((row) => ({
+        warehouse_id: row.warehouse_id,
+        warehouse_name: row.warehouse_name,
+        warehouse_code: row.warehouse_code,
+        location_id: row.location_id,
+        location_name: row.location_title,
+        quantity: Number(row.quantity) || 0,
+        reserved_quantity: Number(row.reserved_quantity) || 0,
+        available_quantity: Number(row.available_quantity) || 0,
+        average_cost: Number(row.average_cost) || 0,
+        batch_no: row.batch_no,
+        serial_no: row.serial_no,
+        last_movement_at: row.last_movement_at,
+      })),
+    );
+  } catch (error) {
+    console.error("Item warehouse stock error:", error);
+    return NextResponse.json({ error: "Failed to load warehouse stock" }, { status: 500 });
+  }
 }
 
 // Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts

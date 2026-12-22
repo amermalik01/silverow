@@ -3,6 +3,7 @@
 import type { QueryResultRow } from "pg";
 
 import { pool } from "@/lib/db";
+import { ensureTransferAllocationSchema } from "./transfer-stock-allocation.service";
 import type { FetchParams, FetchResponse } from "@/types/table";
 
 import {
@@ -400,6 +401,7 @@ export class ItemActivityListingService {
     params: FetchParams,
   ): Promise<FetchResponse<ItemWarehouseStockListing>> {
     await assertItemExists(companyId, itemId);
+    await ensureTransferAllocationSchema();
 
     const { pageSize, offset } = getPagination(params);
 

@@ -17,6 +17,9 @@ export type WarehouseLookupRecord = {
   total_stock?: number;
   allocated_stock?: number;
   available_stock?: number;
+  /** Parts of allocated_stock: sales-order reservations and draft stock transfers. */
+  sales_reserved_stock?: number;
+  transfer_held_stock?: number;
 };
 
 type Props = {
@@ -331,7 +334,10 @@ export default function WarehouseLookupModal({
                     <td className="p-2.5 text-right font-medium text-slate-900 dark:text-slate-100">
                       {Number(wh.total_stock || 0).toLocaleString()}
                     </td>
-                    <td className="p-2.5 text-right font-medium text-amber-600 dark:text-amber-400">
+                    <td
+                      className="p-2.5 text-right font-medium text-amber-600 dark:text-amber-400"
+                      title={`Sales orders: ${Number(wh.sales_reserved_stock || 0).toLocaleString()} · Draft transfers: ${Number(wh.transfer_held_stock || 0).toLocaleString()}`}
+                    >
                       {Number(wh.allocated_stock || 0).toLocaleString()}
                     </td>
                     <td className="p-2.5 text-right font-semibold text-emerald-600 dark:text-emerald-400">
