@@ -51,8 +51,8 @@ export function ensureItemPermissions(): Promise<void> {
     ready = (async () => {
       await pool.query(
         `INSERT INTO ref_modules (name, display_name, default_prefix, default_start, default_padding, status, parent_module)
-         SELECT $1, 'Items', 'IT', 1, 4, true, (SELECT name FROM ref_modules WHERE name = 'inventory' LIMIT 1)
-         WHERE NOT EXISTS (SELECT 1 FROM ref_modules WHERE name = $1)`,
+         SELECT $1::varchar, 'Items', 'IT', 1, 4, true, (SELECT name FROM ref_modules WHERE name = 'inventory' LIMIT 1)
+         WHERE NOT EXISTS (SELECT 1 FROM ref_modules WHERE name = $1::varchar)`,
         [ITEM_MODULE],
       );
       for (const action of ITEM_ACTIONS) {

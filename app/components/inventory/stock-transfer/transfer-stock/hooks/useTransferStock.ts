@@ -24,6 +24,7 @@ import type {
   TransferStockLine,
   WarehouseOption,
   LocationOption,
+  LocationStock,
   TransferValidationErrors,
   TransferTemplateData,
   UseTransferStockOptions,
@@ -125,6 +126,58 @@ export function useTransferStock(
   // );
 
   const formDisabled = mode === "view" || isPosted || !isEditing || loading;
+
+  /* ---------------------------------------------------------------
+   * Stock by location (stock ledger) for every item on the lines,
+   * in the source and destination warehouses: "Location (qty)".
+   * ------------------------------------------------------------- */
+  const [locationStock, setLocationStock] = useState<Record<string, LocationStock[]>>({});
+  const [stockVersion, setStockVersion] = useState(0);
+  const requestedStock = useRef(new Set<string>());
+  const autoPicked = useRef(new Set<string>());
+
+  const stockKey = (warehouseId: string, itemId: string) => `${warehouseId}|${itemId}`;
+
+  const refreshLocationStock = useCallback(() => {
+    requestedStock.current.clear();
+    setLocationStock({});
+    setStockVersion((v) => v + 1);
+  }, []);
+
+  useEffect(() => {
+    const wanted = new Set<string>();
+    for (const line of lines) {
+      if (!line.item_id) continue;
+      if (metadata.warehouse_from_id) wanted.add(stockKey(metadata.warehouse_from_id, line.item_id));
+      if (metadata.warehouse_to_id) wanted.add(stockKey(metadata.warehouse_to_id, line.item_id));
+    }
+    for (const key of wanted) {
+      if (requestedStock.current.has(key)) continue;
+      requestedStock.current.add(key);
+      const [warehouseId, itemId] = key.split("|");
+      const params = new URLSearchParams({ item_id: itemId, warehouse_id: warehouseId });
+      if (currentTransferId) params.set("transfer_id", currentTransferId);
+      void fetch(`/api/inventory/transfer-stock/location-stock?${params.toString()}`, { cache: "no-store" })
+        .then(async (res) => {
+          const json = (await res.json().catch(() => ({}))) as { data?: LocationStock[]; error?: string };
+          if (!res.ok) throw new Error(json.error || "Could not load location stock.");
+          setLocationStock((prev) => ({ ...prev, [key]: json.data ?? [] }));
+        })
+        .catch(() => {
+          requestedStock.current.delete(key);
+        });
+    }
+  }, [lines, metadata.warehouse_from_id, metadata.warehouse_to_id, currentTransferId, stockVersion]);
+
+  /** Stock of a line's item in the source (from) or destination (to) warehouse; undefined = loading. */
+  const stockFor = useCallback(
+    (side: "from" | "to", itemId: string): LocationStock[] | undefined => {
+      const warehouseId = side === "from" ? metadata.warehouse_from_id : metadata.warehouse_to_id;
+      if (!warehouseId || !itemId) return undefined;
+      return locationStock[stockKey(warehouseId, itemId)];
+    },
+    [locationStock, metadata.warehouse_from_id, metadata.warehouse_to_id],
+  );
 
   const activeAllocationLine = useMemo(() => {
     if (!activeAllocationLineId) {
@@ -534,6 +587,33 @@ export function useTransferStock(
     [formDisabled, fromLocations],
   );
 
+  // A new item whose stock sits in just one source location: choose that location
+  useEffect(() => {
+    if (formDisabled || !metadata.warehouse_from_id || !fromLocations.length) return;
+    setLines((previous) => {
+      let changed = false;
+      const next = previous.map((line) => {
+        if (!line.item_id || line.from_location_id) return line;
+        const tried = `${line._stableKey}|${line.item_id}|${metadata.warehouse_from_id}`;
+        const stock = locationStock[stockKey(metadata.warehouse_from_id, line.item_id)];
+        if (!stock || autoPicked.current.has(tried)) return line;
+        autoPicked.current.add(tried);
+        const withStock = stock.filter((s) => s.available > 0 && fromLocations.some((l) => l.id === s.location_id));
+        if (withStock.length !== 1) return line;
+        const location = fromLocations.find((l) => l.id === withStock[0].location_id);
+        changed = true;
+        return {
+          ...line,
+          from_location_id: withStock[0].location_id,
+          from_location_name: location?.title || location?.name || withStock[0].location_name,
+          allocations: [],
+          initialAllocations: [],
+        };
+      });
+      return changed ? next : previous;
+    });
+  }, [formDisabled, locationStock, fromLocations, metadata.warehouse_from_id]);
+
   const handleToLocationChange = useCallback(
     (index: number, locationId: string) => {
       if (formDisabled) {
@@ -613,6 +693,14 @@ export function useTransferStock(
         return;
       }
 
+      if (!formDisabled) {
+        const stock = stockFor("from", line.item_id)?.find((s) => s.location_id === line.from_location_id);
+        if (stock && stock.available <= 0) {
+          toast.error(`There is no available stock of ${line.item_code} in ${line.from_location_name || "this location"}.`);
+          return;
+        }
+      }
+
       setActiveAllocationLineId(line._stableKey);
       setIsAllocationModalOpen(true);
 
@@ -626,7 +714,7 @@ export function useTransferStock(
       // setExistingSequences([]);
       // setAvailableStock([]);
     },
-    [metadata.warehouse_from_id],
+    [metadata.warehouse_from_id, formDisabled, stockFor],
   );
 
   const handleSaveAllocations = useCallback(
@@ -790,6 +878,16 @@ export function useTransferStock(
           );
         }
 
+        const available = line.item_id && line.from_location_id
+          ? stockFor("from", line.item_id)?.find((s) => s.location_id === line.from_location_id)?.available
+          : undefined;
+        if (forPosting && available !== undefined && qty > available) {
+          addError(
+            `${prefix}qty`,
+            `Line ${number}: only ${available} is available in ${line.from_location_name || "the From location"}.`,
+          );
+        }
+
         if (forPosting && qty > 0 && Number.isFinite(qty)) {
           const allocated = getAllocationTotal(line.allocations);
 
@@ -836,7 +934,7 @@ export function useTransferStock(
         firstError: Object.values(errors)[0] ?? null,
       };
     },
-    [fromLocations, lines, metadata, toLocations],
+    [fromLocations, lines, metadata, toLocations, stockFor],
   );
 
   const buildPayload = useCallback(() => {
@@ -860,10 +958,12 @@ export function useTransferStock(
         uom: line.uom,
         fromLocationId: line.from_location_id || null,
         toLocationId: line.to_location_id || null,
-        allocations: line.allocations.map((allocation) => ({
-          ...allocation,
-          quantity: normalizeNumber(allocation.quantity),
-        })),
+        allocations: line.allocations
+          .filter((allocation) => allocation.inbound_entry_id && normalizeNumber(allocation.quantity) > 0)
+          .map((allocation) => ({
+            inbound_entry_id: allocation.inbound_entry_id,
+            quantity: normalizeNumber(allocation.quantity),
+          })),
       })),
     };
   }, [lines, metadata]);
@@ -921,6 +1021,7 @@ export function useTransferStock(
 
         setValidationErrors({});
         setIsEditing(true);
+        refreshLocationStock();
 
         if (!silent) {
           toast.success(
@@ -947,7 +1048,7 @@ export function useTransferStock(
         setLoading(false);
       }
     },
-    [buildPayload, currentTransferId, onSuccess, validateForm],
+    [buildPayload, currentTransferId, onSuccess, validateForm, refreshLocationStock],
   );
 
   const saveDraft = useCallback(async (): Promise<boolean> => {
@@ -992,6 +1093,7 @@ export function useTransferStock(
       setIsPosted(true);
       setIsEditing(false);
       setValidationErrors({});
+      refreshLocationStock();
 
       toast.success(result.message || "Stock Transfer posted successfully.");
 
@@ -1011,7 +1113,7 @@ export function useTransferStock(
     } finally {
       setLoading(false);
     }
-  }, [onSuccess, persistDraft, validateForm]);
+  }, [onSuccess, persistDraft, validateForm, refreshLocationStock]);
 
   /**
    * Start from a saved template: its warehouses, transit method, shipping agent, notes and
@@ -1085,6 +1187,10 @@ export function useTransferStock(
     warehouses,
     fromLocations,
     toLocations,
+
+    locationStock,
+    stockFor,
+    refreshLocationStock,
 
     formDisabled,
 

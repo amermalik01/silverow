@@ -133,6 +133,7 @@ export default function TransferStockForm(props: TransferStockFormProps) {
     lines,
     warehouses,
     fromLocations,
+    stockFor,
     toLocations,
     formDisabled,
     validationErrors,
@@ -462,6 +463,7 @@ export default function TransferStockForm(props: TransferStockFormProps) {
                 hasFromWarehouse={Boolean(metadata.warehouse_from_id)}
                 hasToWarehouse={Boolean(metadata.warehouse_to_id)}
                 validationErrors={validationErrors}
+                stockFor={stockFor}
                 onLineChange={handleLineChange}
                 onOpenItem={(index) => setItemActiveModal({ index, type: "item", target: "item" })}
                 onFromLocationChange={handleFromLocationChange}
@@ -673,6 +675,7 @@ export default function TransferStockForm(props: TransferStockFormProps) {
         formDisabled={formDisabled}
         warehouseFromId={metadata.warehouse_from_id}
         warehouseFromName={fromName}
+        transferId={currentTransferId}
         onCloseItem={() => setItemActiveModal(null)}
         onItemSelect={handleItemSelect}
         onCloseAllocation={() => {

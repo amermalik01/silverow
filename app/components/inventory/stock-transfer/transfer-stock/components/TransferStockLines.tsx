@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
 
 import { getAllocationTotal, getStockStatus } from "../utils";
-import type { LocationOption, TransferStockLine, TransferValidationErrors } from "../types";
+import type { LocationOption, LocationStock, TransferStockLine, TransferValidationErrors } from "../types";
 
 type Props = {
   lines: TransferStockLine[];
@@ -20,6 +20,8 @@ type Props = {
   hasFromWarehouse: boolean;
   hasToWarehouse: boolean;
   validationErrors: TransferValidationErrors;
+  /** An item's stock by location in the source / destination warehouse (undefined while loading). */
+  stockFor?: (side: "from" | "to", itemId: string) => LocationStock[] | undefined;
   onLineChange: (index: number, field: keyof TransferStockLine, value: string | number) => void;
   onOpenItem: (index: number) => void;
   onFromLocationChange: (index: number, locationId: string) => void;
@@ -31,6 +33,20 @@ type Props = {
 const inputCls =
   "h-10 w-full rounded-lg border bg-white px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:bg-slate-950 dark:text-slate-100 dark:disabled:bg-slate-900";
 const border = (bad: boolean) => (bad ? "border-rose-400" : "border-slate-200 dark:border-slate-700");
+const qtyText = (n: number) => n.toLocaleString("en-GB", { maximumFractionDigits: 3 });
+
+/** "Location (qty)" when the item's stock is known; locations with stock first for the source. */
+function locationChoices(locations: LocationOption[], stock: LocationStock[] | undefined, side: "from" | "to") {
+  const byId = new Map((stock ?? []).map((s) => [s.location_id, s]));
+  const list = locations.map((l) => {
+    const s = byId.get(l.id);
+    const qty = stock ? (side === "from" ? (s?.available ?? 0) : (s?.on_hand ?? 0)) : null;
+    const name = l.title || l.name;
+    return { id: l.id, qty, label: qty === null ? name : `${name} (${qtyText(qty)})` };
+  });
+  if (side === "from" && stock) list.sort((a, b) => Number((b.qty ?? 0) > 0) - Number((a.qty ?? 0) > 0));
+  return list;
+}
 
 /** Whole-number quantity input that keeps what is typed. */
 function QtyInput({ value, onChange, disabled, invalid }: { value: number; onChange: (n: number) => void; disabled?: boolean; invalid?: boolean }) {
@@ -63,6 +79,7 @@ export default function TransferStockLines({
   hasFromWarehouse,
   hasToWarehouse,
   validationErrors,
+  stockFor,
   onLineChange,
   onOpenItem,
   onFromLocationChange,
@@ -100,6 +117,14 @@ export default function TransferStockLines({
                   : status === "overallocated"
                     ? "border-rose-400 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300"
                     : "border-emerald-600 bg-white text-emerald-800 hover:bg-emerald-50 dark:bg-slate-900 dark:text-emerald-300";
+
+            const fromStock = line.item_id ? stockFor?.("from", line.item_id) : undefined;
+            const toStock = line.item_id ? stockFor?.("to", line.item_id) : undefined;
+            const fromChoices = locationChoices(fromLocations, fromStock, "from");
+            const toChoices = locationChoices(toLocations, toStock, "to");
+            const atSource = line.from_location_id ? fromStock?.find((s) => s.location_id === line.from_location_id) : undefined;
+            const sourceAvailable = fromStock && line.from_location_id ? (atSource?.available ?? 0) : null;
+            const totalAvailable = fromStock ? fromStock.reduce((s, x) => s + x.available, 0) : null;
 
             return (
               <tr key={line._stableKey} className="align-top even:bg-slate-50/70 dark:even:bg-slate-900/40">
@@ -141,12 +166,18 @@ export default function TransferStockLines({
                     className={`${inputCls} ${border(Boolean(err("from_location_id")))} px-2`}
                   >
                     <option value="">{hasFromWarehouse ? (fromLocations.length ? "Select location" : "No locations") : "Choose From warehouse"}</option>
-                    {fromLocations.map((l) => (
+                    {fromChoices.map((l) => (
                       <option key={l.id} value={l.id}>
-                        {l.title || l.name}
+                        {l.label}
                       </option>
                     ))}
                   </select>
+                  {!formDisabled && line.item_id && sourceAvailable !== null && qty > sourceAvailable && (
+                    <p className="mt-1 px-1 text-[11px] font-medium text-rose-600">Only {qtyText(sourceAvailable)} available here</p>
+                  )}
+                  {!formDisabled && line.item_id && !line.from_location_id && totalAvailable === 0 && (
+                    <p className="mt-1 px-1 text-[11px] font-medium text-amber-700">No stock in this warehouse</p>
+                  )}
                 </td>
 
                 <td className="px-2 pb-1 pt-2.5">
@@ -157,9 +188,9 @@ export default function TransferStockLines({
                     className={`${inputCls} ${border(Boolean(err("to_location_id")))} px-2`}
                   >
                     <option value="">{hasToWarehouse ? (toLocations.length ? "Select location" : "No locations") : "Choose To warehouse"}</option>
-                    {toLocations.map((l) => (
+                    {toChoices.map((l) => (
                       <option key={l.id} value={l.id}>
-                        {l.title || l.name}
+                        {l.label}
                       </option>
                     ))}
                   </select>

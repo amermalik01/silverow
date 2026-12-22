@@ -71,8 +71,8 @@ export async function ensureFaSequences(companyId: string): Promise<void> {
       for (const s of series) {
         await pool.query(
           `INSERT INTO ref_modules (name, display_name, default_prefix, default_start, default_padding, status)
-           SELECT $1, $2, $3, 1, $4, true
-           WHERE NOT EXISTS (SELECT 1 FROM ref_modules WHERE name = $1)`,
+           SELECT $1::varchar, $2::varchar, $3::varchar, 1, $4::int, true
+           WHERE NOT EXISTS (SELECT 1 FROM ref_modules WHERE name = $1::varchar)`,
           [s.module, s.name, s.prefix, s.padding],
         );
       }

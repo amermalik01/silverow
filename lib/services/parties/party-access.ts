@@ -96,8 +96,8 @@ export function ensurePartyPermissions(): Promise<void> {
       for (const [module, d] of Object.entries(MODULE_DEFAULTS)) {
         await pool.query(
           `INSERT INTO ref_modules (name, display_name, default_prefix, default_start, default_padding, status, parent_module)
-           SELECT $1, $2, $3, 1, 4, true, (SELECT name FROM ref_modules WHERE name = $4 LIMIT 1)
-           WHERE NOT EXISTS (SELECT 1 FROM ref_modules WHERE name = $1)`,
+           SELECT $1::varchar, $2::varchar, $3::varchar, 1, 4, true, (SELECT name FROM ref_modules WHERE name = $4::varchar LIMIT 1)
+           WHERE NOT EXISTS (SELECT 1 FROM ref_modules WHERE name = $1::varchar)`,
           [module, d.display, d.prefix, d.parent],
         );
         for (const action of PARTY_ACTIONS) {

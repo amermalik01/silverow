@@ -155,7 +155,7 @@ function renderMovementCell(
     case "quantity":
       return (
         <span className="block text-right font-semibold tabular-nums">
-          {formatNumber(row.quantity)}
+          {row.quantity}
         </span>
       );
 

@@ -45,8 +45,8 @@ export function ensureFaPermissions(): Promise<void> {
       // The module row is shared with the Fixed Asset number series (Setup › Module Codes)
       await pool.query(
         `INSERT INTO ref_modules (name, display_name, default_prefix, default_start, default_padding, status)
-         SELECT $1, 'Fixed Assets', 'FA-', 1, 4, true
-         WHERE NOT EXISTS (SELECT 1 FROM ref_modules WHERE name = $1)`,
+         SELECT $1::varchar, 'Fixed Assets', 'FA-', 1, 4, true
+         WHERE NOT EXISTS (SELECT 1 FROM ref_modules WHERE name = $1::varchar)`,
         [FA_MODULE],
       );
       await pool.query(`UPDATE ref_modules SET display_name = 'Fixed Assets' WHERE name = $1 AND display_name = 'Fixed Asset'`, [FA_MODULE]);

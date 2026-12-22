@@ -1,28 +1,16 @@
-// app/services/inventory/transfer-stock.service.ts
+// lib/services/inventory/transfer-stock.service.ts
+
+import type { PoolClient } from "pg";
 
 import { pool } from "@/lib/db";
-import { InventoryAllocationEngineService } from "./inventory-allocation-engine.service";
 import {
-  InventoryMovementService,
-  PostInventoryTransactionInput,
-} from "./inventory-movement.service";
-import { InventoryAllocationService } from "./inventory-allocation.service";
-
-type InventoryMovementLineInput = {
-  item_id: string;
-  warehouse_id: string;
-  location_id?: string | null;
-  uom_id?: string | null;
-  quantity: number;
-  unit_cost?: number;
-  movement_direction: "IN" | "OUT";
-  batch_no?: string | null;
-  serial_no?: string | null;
-
-  expiry_date?: string | null;
-  date_received?: string | null;
-  prod_date?: string | null;
-};
+  ensureTransferAllocationSchema,
+  loadTransferAllocations,
+  moveTransferStock,
+  saveTransferAllocations,
+  type TransferAllocationInput,
+  type TransferLineForAllocation,
+} from "./transfer-stock-allocation.service";
 
 export interface CreateTransferDTO {
   transferNo?: string;
@@ -42,6 +30,8 @@ export interface CreateTransferDTO {
     uom: string;
     fromLocationId: string;
     toLocationId: string;
+    /** Stock picked in the allocation modal (stock ledger layers and quantities). */
+    allocations?: TransferAllocationInput[];
   }>;
 }
 
@@ -425,18 +415,33 @@ export class TransferStockService {
 
     const linesResult = await pool.query(
       `
-      SELECT *
-      FROM public.transfer_lines
-      WHERE transfer_id = $1
-        AND company_id = $2
-      ORDER BY id ASC
+      SELECT
+        tl.*,
+        COALESCE(fl.title, '') AS from_location_name,
+        COALESCE(tol.title, '') AS to_location_name,
+        COALESCE(i.name, '') AS item_name
+      FROM public.transfer_lines tl
+      LEFT JOIN public.warehouse_locations fl ON fl.id = tl.from_location_id
+      LEFT JOIN public.warehouse_locations tol ON tol.id = tl.to_location_id
+      LEFT JOIN public.items i ON i.id = tl.item_id
+      WHERE tl.transfer_id = $1
+        AND tl.company_id = $2
+      ORDER BY tl.id ASC
       `,
       [id, companyId],
+    ).catch(() =>
+      // Older schema without created_at / items join
+      pool.query(`SELECT * FROM public.transfer_lines WHERE transfer_id = $1 AND company_id = $2 ORDER BY id ASC`, [id, companyId]),
     );
+
+    const allocations = await loadTransferAllocations(companyId, id);
 
     return {
       transfer: headerResult.rows[0],
-      lines: linesResult.rows,
+      lines: linesResult.rows.map((line) => ({
+        ...line,
+        allocations: allocations.get(String(line.id)) ?? [],
+      })),
     };
   }
 
@@ -445,11 +450,13 @@ export class TransferStockService {
    */
   static async createDraftTransfer(companyId: string, data: CreateTransferDTO) {
     await ensureTransferNotesColumn();
+    await ensureTransferAllocationSchema();
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
 
       await this.validateTransfer(data);
+      await this.validateLocations(client, companyId, data);
 
       const seqResult = await client.query(
         `SELECT public.get_next_sequence($1, $2) AS sequence_code`,
@@ -482,26 +489,7 @@ export class TransferStockService {
       );
       const header = headerResult.rows[0];
 
-      for (const line of data.lines) {
-        await client.query(
-          `
-          INSERT INTO public.transfer_lines (
-            company_id, transfer_id, item_id, item_code, qty, uom, from_location_id, to_location_id
-          )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-          `,
-          [
-            companyId,
-            header.id,
-            line.itemId,
-            line.itemCode,
-            line.qty,
-            line.uom,
-            line.fromLocationId,
-            line.toLocationId,
-          ],
-        );
-      }
+      await this.writeLines(client, companyId, String(header.id), data);
 
       await client.query("COMMIT");
       return header;
@@ -560,91 +548,48 @@ export class TransferStockService {
         throw new Error("Transfer has no lines to post.");
       }
 
-      const movementLines: InventoryMovementLineInput[] = [];
+      const dateResult = await client.query<{ d: string }>(
+        `SELECT TO_CHAR(transfer_date, 'YYYY-MM-DD') AS d FROM public.transfer_headers WHERE id = $1 AND company_id = $2`,
+        [id, companyId],
+      );
+      const postingDate = dateResult.rows[0]?.d;
+      if (!postingDate) throw new Error("The transfer has no transfer date.");
 
-      for (const line of linesResult.rows) {
-        const quantity = Number(line.qty);
-
-        if (!Number.isFinite(quantity) || quantity <= 0) {
-          throw new Error(
-            `Transfer line ${line.id} must have a positive quantity.`,
-          );
+      // Destination locations must belong to the destination warehouse
+      for (const [index, line] of linesResult.rows.entries()) {
+        const where = await client.query(
+          `SELECT id::text AS id, warehouse_id::text AS warehouse_id FROM public.warehouse_locations WHERE id = ANY($1::uuid[]) AND company_id = $2`,
+          [[line.from_location_id, line.to_location_id].filter(Boolean), companyId],
+        );
+        const wh = new Map(where.rows.map((r) => [r.id, r.warehouse_id]));
+        if (wh.get(String(line.from_location_id)) !== String(transfer.warehouse_from_id)) {
+          throw new Error(`Line ${index + 1}: the From location is not in the source warehouse.`);
         }
-        // Reserve inventory temporarily
-        await InventoryAllocationService.createReservation(client, {
-          companyId,
-          itemId: line.item_id,
-          warehouseId: transfer.warehouse_from_id,
-          locationId: line.from_location_id,
-          quantity: Number(line.qty),
-          referenceType: "TRANSFER_ORDER",
-          referenceId: transfer.id,
-          lineReferenceId: line.id,
-        });
-
-        // Pull active stock layers matching remaining quantities via FIFO/FEFO
-        const engineAllocations =
-          await InventoryAllocationEngineService.allocate(
-            client,
-            companyId,
-            line.item_id,
-            transfer.warehouse_from_id,
-            Number(line.qty),
-            transfer.id,
-            line.id,
-            "FIFO",
-          );
-
-        for (const allocation of engineAllocations) {
-          movementLines.push({
-            item_id: line.item_id,
-            warehouse_id: transfer.warehouse_from_id,
-            location_id: line.from_location_id,
-            uom_id: line.uom || null,
-            quantity: allocation.quantity,
-            unit_cost: allocation.unit_cost,
-            movement_direction: "OUT",
-            batch_no: allocation.batch_no,
-            serial_no: allocation.serial_no,
-            expiry_date: allocation.expiry_date,
-          });
-
-          movementLines.push({
-            item_id: line.item_id,
-            warehouse_id: transfer.warehouse_to_id,
-            location_id: line.to_location_id,
-            uom_id: line.uom || null,
-            quantity: allocation.quantity,
-            unit_cost: allocation.unit_cost,
-            movement_direction: "IN",
-            batch_no: allocation.batch_no,
-            serial_no: allocation.serial_no,
-            expiry_date: allocation.expiry_date,
-          });
+        if (wh.get(String(line.to_location_id)) !== String(transfer.warehouse_to_id)) {
+          throw new Error(`Line ${index + 1}: the To location is not in the destination warehouse.`);
         }
       }
 
-      // Finalize ledger updates inside the transaction ecosystem wrapper
-      const movementPayload: PostInventoryTransactionInput = {
-        company_id: companyId,
-        transaction_type: "TRANSFER",
-        posting_date: new Date(transfer.transfer_date)
-          .toISOString()
-          .split("T")[0],
-        reference_type: "TRANSFER_ORDER",
-        reference_id: transfer.id,
-        created_by: userId || null,
-        lines: movementLines,
-      };
-
-      await InventoryMovementService.postTransaction(client, movementPayload);
-
-      // Free reservations and flip posted flags permanently
-      await InventoryAllocationService.releaseByReference(
-        client,
-        "TRANSFER_ORDER",
-        transfer.id,
-      );
+      // Move the allocated stock layers (value-preserving; no G/L entry)
+      await moveTransferStock(client, {
+        companyId,
+        transferId: String(transfer.id),
+        transferNo: String(transfer.transfer_no ?? ""),
+        postingDate,
+        warehouseFromId: String(transfer.warehouse_from_id),
+        warehouseToId: String(transfer.warehouse_to_id),
+        userId: userId ?? null,
+        lines: linesResult.rows.map((line, index) => ({
+          id: String(line.id),
+          lineNo: index + 1,
+          item_id: String(line.item_id),
+          item_code: String(line.item_code ?? ""),
+          qty: Number(line.qty),
+          uom: line.uom ?? null,
+          from_location_id: String(line.from_location_id ?? ""),
+          to_location_id: String(line.to_location_id ?? ""),
+        })),
+      });
 
       const postedResult = await client.query(
         `
@@ -687,11 +632,13 @@ export class TransferStockService {
     data: CreateTransferDTO,
   ) {
     await ensureTransferNotesColumn();
+    await ensureTransferAllocationSchema();
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
 
       await this.validateTransfer(data);
+      await this.validateLocations(client, companyId, data);
 
       // 1. Pessimistically check validation permissions on target header draft row
       const checkResult = await client.query(
@@ -743,27 +690,8 @@ export class TransferStockService {
         [id, companyId],
       );
 
-      // 4. Batch append the fresh modified form array configurations
-      for (const line of data.lines) {
-        await client.query(
-          `
-        INSERT INTO public.transfer_lines (
-          company_id, transfer_id, item_id, item_code, qty, uom, from_location_id, to_location_id
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-        `,
-          [
-            companyId,
-            id,
-            line.itemId,
-            line.itemCode,
-            line.qty,
-            line.uom,
-            line.fromLocationId,
-            line.toLocationId,
-          ],
-        );
-      }
+      // 4. Write the lines again with their stock allocations
+      await this.writeLines(client, companyId, id, data);
 
       await client.query("COMMIT");
       return headerResult.rows[0];
@@ -773,6 +701,52 @@ export class TransferStockService {
     } finally {
       client.release();
     }
+  }
+
+  /** Insert the lines of a draft and save their stock allocations. */
+  private static async writeLines(client: PoolClient, companyId: string, transferId: string, data: CreateTransferDTO) {
+    const forAllocation: TransferLineForAllocation[] = [];
+    for (const [index, line] of data.lines.entries()) {
+      const inserted = await client.query<{ id: string }>(
+        `
+        INSERT INTO public.transfer_lines (
+          company_id, transfer_id, item_id, item_code, qty, uom, from_location_id, to_location_id
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        RETURNING id
+        `,
+        [companyId, transferId, line.itemId, line.itemCode, line.qty, line.uom, line.fromLocationId, line.toLocationId],
+      );
+      forAllocation.push({
+        lineId: String(inserted.rows[0].id),
+        lineNo: index + 1,
+        itemId: line.itemId,
+        itemCode: line.itemCode,
+        qty: Number(line.qty),
+        fromLocationId: line.fromLocationId,
+        allocations: Array.isArray(line.allocations) ? line.allocations : [],
+      });
+    }
+    await saveTransferAllocations(client, companyId, transferId, data.warehouseFromId, forAllocation);
+  }
+
+  /** From locations must be in the source warehouse and To locations in the destination one. */
+  private static async validateLocations(client: PoolClient, companyId: string, data: CreateTransferDTO) {
+    const ids = [...new Set(data.lines.flatMap((l) => [l.fromLocationId, l.toLocationId]).filter(Boolean))];
+    if (!ids.length) return;
+    const { rows } = await client.query(
+      `SELECT id::text AS id, warehouse_id::text AS warehouse_id FROM public.warehouse_locations WHERE id = ANY($1::uuid[]) AND company_id = $2`,
+      [ids, companyId],
+    );
+    const wh = new Map(rows.map((r) => [r.id, r.warehouse_id]));
+    data.lines.forEach((line, index) => {
+      if (wh.get(line.fromLocationId) !== String(data.warehouseFromId)) {
+        throw new Error(`Line ${index + 1}: the From location is not in the source warehouse.`);
+      }
+      if (wh.get(line.toLocationId) !== String(data.warehouseToId)) {
+        throw new Error(`Line ${index + 1}: the To location is not in the destination warehouse.`);
+      }
+    });
   }
 
   static async validateTransfer(data: CreateTransferDTO) {

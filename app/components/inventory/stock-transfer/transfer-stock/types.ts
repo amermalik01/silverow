@@ -18,6 +18,15 @@ export type WarehouseOption = {
   code: string;
 };
 
+/** An item's stock in one location (stock ledger), for the "Location (qty)" labels. */
+export type LocationStock = {
+  location_id: string;
+  location_name: string;
+  on_hand: number;
+  /** On hand less what other unposted transfers already hold. */
+  available: number;
+};
+
 export type LocationOption = {
   id: string;
   warehouse_id: string;
