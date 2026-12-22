@@ -13,6 +13,7 @@ import RebateList from "./RebateList";
 import RebateForm from "./RebateForm";
 import RebateHistoryModal from "./RebateHistoryModal";
 import RebateTransactions from "./RebateTransactions";
+import { GeneralConfirmModal } from "@/app/components/shared/modals/GeneralConfirmModal";
 import {
   SCOPE_LABELS,
   cardClass,
@@ -51,6 +52,8 @@ export default function RebateTab({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [showTransactions, setShowTransactions] = useState(false);
+  const [txKey, setTxKey] = useState(0);
+  const [confirmEnd, setConfirmEnd] = useState(false);
 
   const partyLabel = rebateType === "SALES" ? "Customer" : "Supplier";
 
@@ -181,6 +184,53 @@ export default function RebateTab({
       if (!res.ok) throw new Error(body.error || "Activation failed");
       toast.success("Rebate activated");
       await load();
+    } catch (e) {
+      toast.error(getError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Records rebates for invoices posted in the period that have none yet (safe to repeat). */
+  const recalculate = async () => {
+    if (!selected?.id || isReadonly) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/rebates/${selected.id}/recalculate`, { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Recalculate failed");
+      const d = body.data ?? {};
+      toast.success(
+        d.lines_added
+          ? `${d.lines_added} invoice line${d.lines_added === 1 ? "" : "s"} added from ${d.documents} posted document${d.documents === 1 ? "" : "s"}.`
+          : `Up to date: ${d.documents ?? 0} posted document${d.documents === 1 ? "" : "s"} checked, nothing new.`,
+      );
+      setShowTransactions(true);
+      setTxKey((k) => k + 1);
+    } catch (e) {
+      toast.error(getError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Active agreements can't be edited: end this one today and copy it into a new draft. */
+  const endAndCopy = async () => {
+    if (!selected?.id || isReadonly) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/rebates/${selected.id}/end-and-copy`, { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Could not end and copy the agreement");
+      const copy = (body.data?.copy ?? null) as RebateDraft | null;
+      toast.success(`Agreement ended. Draft ${copy?.rebate_no ?? ""} created for your changes.`);
+      setConfirmEnd(false);
+      await load();
+      if (copy?.id) {
+        setSelected(copy);
+        setDraft(copy);
+        setEditing(true);
+      }
     } catch (e) {
       toast.error(getError(e));
     } finally {
@@ -340,6 +390,24 @@ export default function RebateTab({
                     <Icon icon="tabler:arrows-exchange" className="text-base" />
                     Transactions
                   </button>
+                  {!isReadonly && (selected.status === "ACTIVE" || selected.status === "EXPIRED") && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className={secondaryButtonClass}
+                      onClick={() => void recalculate()}
+                      title="Record rebates for invoices, credit notes and debit notes posted in this agreement's period that have none yet (e.g. posted before activation). Safe to run again."
+                    >
+                      <Icon icon="tabler:refresh" className={`text-base ${busy ? "animate-spin" : ""}`} />
+                      Recalculate
+                    </button>
+                  )}
+                  {!isReadonly && selected.status === "ACTIVE" && (
+                    <button type="button" disabled={busy} className={secondaryButtonClass} onClick={() => setConfirmEnd(true)}>
+                      <Icon icon="tabler:copy" className="text-base" />
+                      End &amp; Copy
+                    </button>
+                  )}
                   {!isReadonly && selected.status === "DRAFT" && (
                     <>
                       <button
@@ -397,13 +465,14 @@ export default function RebateTab({
           {!editing && selected && selected.status !== "DRAFT" && !isReadonly && (
             <div className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 px-3 py-2 text-[12px] text-slate-600 dark:text-slate-400">
               <Icon icon="tabler:lock" className="text-slate-400" />
-              Only draft rebates can be edited. This agreement is {statusLabel(selected.status).toLowerCase()}.
+              Only draft rebates can be edited. This agreement is {statusLabel(selected.status).toLowerCase()}
+              {selected.status === "ACTIVE" ? ": use End & Copy to change it." : "."}
             </div>
           )}
 
           {showTransactions && !editing && selected?.id && (
             <RebateTransactions
-              key={selected.id}
+              key={`${selected.id}-${txKey}`}
               rebateId={selected.id}
               onClose={() => setShowTransactions(false)}
             />
@@ -419,6 +488,20 @@ export default function RebateTab({
           />
         </div>
       )}
+
+      <GeneralConfirmModal
+        isOpen={confirmEnd}
+        title="End & Copy Agreement"
+        message={
+          <span>
+            End <strong>{selected?.rebate_no}</strong> today and copy it into a new draft starting tomorrow? Rebates already earned stay on
+            this agreement. If it hasn&apos;t started yet, it is cancelled instead.
+          </span>
+        }
+        onConfirm={() => void endAndCopy()}
+        onCancel={() => !busy && setConfirmEnd(false)}
+        loading={busy}
+      />
 
       {historyId && (
         <RebateHistoryModal

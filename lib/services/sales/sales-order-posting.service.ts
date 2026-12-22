@@ -1,6 +1,7 @@
 // lib/services/sales/sales-order-posting.service.ts
 
 import { PoolClient } from "pg";
+import { recordForPostedDocument } from "@/lib/services/rebates/rebate-posting.service";
 import { pool } from "@/lib/db";
 import {
   GLPostingService,
@@ -290,6 +291,9 @@ export class SalesOrderPostingService {
           postingData.notes || null,
         ],
       );
+
+      // Rebates earned on this invoice (recorded in a savepoint; never blocks the posting).
+      await recordForPostedDocument(client, companyId, "SALES_INVOICE", order.id, { postingDate });
 
       if (!isExternalClient) {
         await client.query("COMMIT");

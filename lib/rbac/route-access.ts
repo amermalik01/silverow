@@ -52,6 +52,8 @@ const ROUTE_RULES: Record<string, RouteRequirement> = {
   "/reports/fa_disposal": "rpt_fixed_assets.view",
   "/reports/fa_transfer": "rpt_fixed_assets.view",
   "/reports/fa_summary": "rpt_fixed_assets.view",
+  "/reports/sales_rebate": "rpt_customer_rebate.view",
+  "/reports/pur_supp_rebate": "rpt_supplier_rebate.view",
   "/reports": "any-report",
 
   "/hr/dashboard": "hr_dashboard.view",

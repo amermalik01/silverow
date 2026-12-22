@@ -15,6 +15,13 @@ import {
   tableHeadRowClass,
 } from "./styles";
 
+const DOC_LABELS: Record<string, string> = {
+  SALES_INVOICE: "Sales Invoice",
+  SALES_CREDIT_NOTE: "Credit Note",
+  PURCHASE_INVOICE: "Purchase Invoice",
+  PURCHASE_DEBIT_NOTE: "Debit Note",
+};
+
 interface Props {
   rebateId?: string;
   currencyCode?: string;
@@ -99,13 +106,15 @@ export default function RebateTransactions({
       )}
 
       <div className="max-h-[320px] overflow-auto">
-        <table className="w-full min-w-[620px] text-left border-collapse text-sm">
+        <table className="w-full min-w-[860px] text-left border-collapse text-sm">
           <thead className="sticky top-0">
             <tr className={tableHeadRowClass}>
               <th className="py-2.5 pl-4 pr-3">Posting Date</th>
               <th className="py-2.5 px-3">Document</th>
+              <th className="py-2.5 px-3">Item</th>
               <th className="py-2.5 px-3 text-right">Quantity</th>
-              <th className="py-2.5 px-3 text-right">Base Amount</th>
+              <th className="py-2.5 px-3 text-right">Line Value</th>
+              <th className="py-2.5 px-3 text-right">Rate</th>
               <th className="py-2.5 px-3 text-right bg-emerald-50/40 dark:bg-emerald-950/20">
                 Rebate Amount
               </th>
@@ -115,14 +124,15 @@ export default function RebateTransactions({
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
             {loading ? (
               <tr>
-                <td colSpan={6} className="py-6 text-center text-[12px] text-slate-400 animate-pulse">
+                <td colSpan={8} className="py-6 text-center text-[12px] text-slate-400 animate-pulse">
                   Loading transactions...
                 </td>
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-[12px] text-slate-400">
-                  No transactions posted against this rebate yet.
+                <td colSpan={8} className="py-8 text-center text-[12px] text-slate-400">
+                  No rebates earned yet. They are recorded when invoices, credit notes and debit notes are posted; use Recalculate for
+                  documents posted before activation.
                 </td>
               </tr>
             ) : (
@@ -131,14 +141,22 @@ export default function RebateTransactions({
                   <td className="py-2.5 pl-4 pr-3 tabular-nums whitespace-nowrap">
                     {formatRebateDate(r.posting_date)}
                   </td>
-                  <td className="py-2.5 px-3 font-medium text-black dark:text-slate-100">
-                    {r.source_document_type}
+                  <td className="py-2.5 px-3">
+                    <p className="font-medium text-black dark:text-slate-100">{r.document_no || "—"}</p>
+                    <p className="text-[11px] text-slate-500">{DOC_LABELS[r.source_document_type] ?? r.source_document_type}</p>
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <p className="truncate text-black dark:text-slate-100">{r.item_name || "—"}</p>
+                    {r.item_code && <p className="text-[11px] text-slate-500">{r.item_code}</p>}
                   </td>
                   <td className="py-2.5 px-3 text-right tabular-nums">
                     {formatRebateNumber(r.quantity, 0)}
                   </td>
                   <td className="py-2.5 px-3 text-right tabular-nums text-slate-700 dark:text-slate-300">
                     {formatRebateNumber(r.base_amount)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right tabular-nums text-slate-500">
+                    {r.rebate_rate !== null && r.rebate_rate !== undefined && r.rebate_rate !== "" ? `${Number(r.rebate_rate)}%` : "Fixed"}
                   </td>
                   <td className="py-2.5 px-3 text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50/20 dark:bg-emerald-950/10">
                     {formatRebateNumber(r.rebate_amount)}
@@ -155,12 +173,13 @@ export default function RebateTransactions({
           {rows.length > 0 && (
             <tfoot>
               <tr className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 font-semibold">
-                <td colSpan={3} className="py-2.5 pl-4 pr-3 text-[11px] text-black dark:text-slate-400">
+                <td colSpan={4} className="py-2.5 pl-4 pr-3 text-[11px] text-black dark:text-slate-400">
                   Total ({currencyCode})
                 </td>
                 <td className="py-2.5 px-3 text-right tabular-nums">
                   {formatRebateNumber(totals.base)}
                 </td>
+                <td />
                 <td className="py-2.5 px-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400">
                   {formatRebateNumber(totals.rebate)}
                 </td>

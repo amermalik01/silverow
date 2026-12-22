@@ -75,10 +75,17 @@ export interface RebateTransaction {
   posting_date: string;
   source_document_type: string;
   source_document_id: string;
+  document_no?: string | null;
+  item_code?: string | null;
+  item_name?: string | null;
   quantity: number | string;
+  /** Line value (negative for credit / debit notes). */
   base_amount: number | string;
+  rebate_rate?: number | string | null;
   rebate_amount: number | string;
+  rebate_amount_lcy?: number | string | null;
   status: string;
+  settled_document_no?: string | null;
 }
 
 export interface RebateLookupOption {

@@ -1,6 +1,7 @@
 // lib/services/purchase-orders/purchase-order-invoice-posting.service.ts
 
 import type { PoolClient, QueryResultRow } from "pg";
+import { recordForPostedDocument } from "@/lib/services/rebates/rebate-posting.service";
 import { pool } from "@/lib/db";
 
 import { AccountResolutionService } from "@/lib/services/gl/account-resolution.service";
@@ -1375,6 +1376,9 @@ export class PurchaseOrderInvoicePostingService {
       /* ============================================================
          19. COMMIT
       ============================================================ */
+
+      // Rebates earned on this invoice (recorded in a savepoint; never blocks the posting).
+      await recordForPostedDocument(client, companyId, "PURCHASE_INVOICE", order.id, { postingDate });
 
       if (ownsTransaction) {
         await client.query("COMMIT");

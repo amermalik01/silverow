@@ -1,6 +1,7 @@
 // lib/services/sales/sales-return-posting.service.ts
 
 import { PoolClient } from "pg";
+import { recordForPostedDocument } from "@/lib/services/rebates/rebate-posting.service";
 import { pool } from "@/lib/db";
 import { AccountResolutionService } from "@/lib/services/gl/account-resolution.service";
 import {
@@ -308,6 +309,9 @@ export class SalesReturnPostingService {
           creditNoteData.notes || null,
         ],
       );
+
+      // Rebates earned on this credit note (recorded in a savepoint; never blocks the posting).
+      await recordForPostedDocument(client, companyId, "SALES_CREDIT_NOTE", salesReturn.id, { postingDate });
 
       if (!isExternalClient) {
         await client.query("COMMIT");

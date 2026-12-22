@@ -207,6 +207,13 @@ export default function ReportsPage() {
   // Fixed asset reports are only listed for people who may run them (Setup › Roles)
   if (!permissionsReady || !can("rpt_fixed_assets.view")) delete reportData["Fixed Assets"];
 
+  // Rebate reports: Customer / Supplier Rebate Report → View (Setup › Roles)
+  const hideReport = (group: string, id: string) => {
+    if (reportData[group]) reportData[group] = reportData[group].filter((r) => r.id !== id);
+  };
+  if (!permissionsReady || !can("rpt_customer_rebate.view")) hideReport("Sales & CRM", "SALES_REBATE");
+  if (!permissionsReady || !can("rpt_supplier_rebate.view")) hideReport("Purchases & Suppliers", "PUR_SUPP_REBATE");
+
   return (
     <div className="w-full space-y-5">
       <Breadcrumbs

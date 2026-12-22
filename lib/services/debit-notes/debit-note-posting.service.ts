@@ -1,6 +1,7 @@
 // lib/services/debit-notes/debit-note-posting.service.ts
 
 import { PoolClient } from "pg";
+import { recordForPostedDocument } from "@/lib/services/rebates/rebate-posting.service";
 import { pool } from "@/lib/db";
 import {
   GLPostingService,
@@ -295,6 +296,9 @@ export class DebitNotePostingService {
          WHERE id = $2 AND company_id = $3`,
         [invoiceNo || null, debitNoteId, companyId, postingData.notes || null],
       );
+
+      // Rebates earned on this debit note (recorded in a savepoint; never blocks the posting).
+      await recordForPostedDocument(client, companyId, "PURCHASE_DEBIT_NOTE", note.id, { postingDate });
 
       if (!isExternalClient) {
         await client.query("COMMIT");

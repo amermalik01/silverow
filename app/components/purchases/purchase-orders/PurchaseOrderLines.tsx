@@ -2,6 +2,7 @@
 
 "use client";
 
+import ExpectedRebateHint from "@/app/components/shared/ExpectedRebateHint";
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@iconify/react";
 import {
@@ -907,6 +908,20 @@ export default function PurchaseOrderLines({
 
                   <td className="p-2 text-right font-medium text-[11px]">
                     {Number(line.net_amount || 0).toFixed(2)}
+                    {line.line_type === "ITEM" && line.item_id && (
+                      <div>
+                        <ExpectedRebateHint
+                          partyId={purchaseOrder.supplier_id}
+                          rebateType="PURCHASE"
+                          itemId={line.item_id}
+                          uomId={line.uom_id ?? null}
+                          quantity={displayQty}
+                          netAmount={Number(line.net_amount || 0)}
+                          currencyId={purchaseOrder.currency_id ?? null}
+                          postingDate={purchaseOrder.invoice_date}
+                        />
+                      </div>
+                    )}
                   </td>
 
                   <td className="p-2 text-right font-mono font-semibold text-[11px] text-emerald-800 dark:text-emerald-300">

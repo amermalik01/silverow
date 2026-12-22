@@ -28,6 +28,7 @@ import EnergySiteLookupModal, {
   EnergySiteLookupRecord,
 } from "@/app/components/shared/modals/EnergySiteLookupModal";
 import NumericTextInput from "@/components/ui/NumericTextInput";
+import ExpectedRebateHint from "@/app/components/shared/ExpectedRebateHint";
 
 type VatPostingOption = {
   id: string;
@@ -853,6 +854,20 @@ export default function SalesOrderLines({
                   </td>
                   <td className="p-2 text-right font-medium text-[11px]">
                     {displayNetAmount.toFixed(2)}
+                    {line.line_type === "ITEM" && line.item_id && (
+                      <div>
+                        <ExpectedRebateHint
+                          partyId={salesOrder.customer_id}
+                          rebateType="SALES"
+                          itemId={line.item_id}
+                          uomId={line.uom_id ?? null}
+                          quantity={displayQty}
+                          netAmount={displayNetAmount}
+                          currencyId={salesOrder.currency_id ?? null}
+                          postingDate={salesOrder.posting_date || salesOrder.order_date}
+                        />
+                      </div>
+                    )}
                   </td>
                   <td className="p-2 text-right font-mono font-semibold text-[11px] text-emerald-800 dark:text-emerald-300">
                     {displayVATAmount.toFixed(2)}

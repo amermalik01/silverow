@@ -193,30 +193,102 @@ function validateTiers(data: RebateDraft) {
     throw new RebateError("Item rebates cannot have category selections", 422);
 }
 
+/**
+ * Activation is blocked when another active (or expired) agreement of the same kind
+ * overlaps its dates for the same party and currency: two universal rebates, two item
+ * rebates sharing an item, or two category rebates sharing a category. At most one
+ * rebate applies to a line, so this keeps the choice clear.
+ */
 async function checkActiveConflicts(
   client: PoolClient,
   companyId: string,
   rebate: RebateDraft,
 ) {
-  // Conservative: require explicit priority/specificity policy for any overlapping active non-stackable agreements.
   const matches = await client.query(
-    `SELECT id, rebate_no FROM rebate_agreements WHERE company_id=$1 AND party_id=$2 AND rebate_type=$3 AND status='ACTIVE' AND deleted_at IS NULL AND id<>$4 AND start_date<=$6::date AND end_date>=$5::date AND scope=$7 AND (NOT is_stackable OR NOT $8::boolean) LIMIT 1`,
+    `SELECT ra.rebate_no
+       FROM rebate_agreements ra
+      WHERE ra.company_id = $1 AND ra.party_id = $2 AND ra.rebate_type = $3
+        AND ra.status IN ('ACTIVE', 'EXPIRED') AND ra.deleted_at IS NULL AND ra.id <> $4
+        AND ra.start_date <= $6::date AND ra.end_date >= $5::date
+        AND ra.scope = $7 AND ra.currency_id = $8
+        AND (
+          $7 = 'UNIVERSAL'
+          OR ($7 = 'ITEM' AND EXISTS (
+                SELECT 1 FROM rebate_items a JOIN rebate_items b ON b.item_id = a.item_id
+                 WHERE a.rebate_id = ra.id AND b.rebate_id = $4
+                   AND (a.uom_id IS NULL OR b.uom_id IS NULL OR a.uom_id = b.uom_id)))
+          OR ($7 = 'CATEGORY' AND EXISTS (
+                SELECT 1 FROM rebate_categories a JOIN rebate_categories b ON b.category_id = a.category_id
+                 WHERE a.rebate_id = ra.id AND b.rebate_id = $4))
+        )
+      LIMIT 1`,
     [
       companyId,
       rebate.party_id,
       rebate.rebate_type,
       rebate.id,
-      rebate.start_date,
-      rebate.end_date,
+      dateText(rebate.start_date),
+      dateText(rebate.end_date),
       rebate.scope,
-      rebate.is_stackable,
+      rebate.currency_id,
     ],
   );
-  if (matches.rowCount)
+  if (matches.rowCount) {
+    const kind =
+      rebate.scope === "UNIVERSAL" ? "universal rebate" : rebate.scope === "ITEM" ? "rebate for the same items" : "rebate for the same categories";
     throw new RebateError(
-      `Conflicting active ${rebate.scope} rebate: ${matches.rows[0].rebate_no}`,
+      `Another active ${kind} (${matches.rows[0].rebate_no}) overlaps these dates. End it first, or change the dates.`,
       409,
     );
+  }
+}
+
+/** A DATE value as YYYY-MM-DD without shifting it across time zones. */
+function dateText(value: unknown): string {
+  if (value instanceof Date) {
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${value.getFullYear()}-${p(value.getMonth() + 1)}-${p(value.getDate())}`;
+  }
+  return String(value ?? "").slice(0, 10);
+}
+
+/** Active agreements past their end date become Expired. */
+async function expireDue(client: PoolClient, companyId: string) {
+  await client.query(
+    `UPDATE rebate_agreements SET status = 'EXPIRED', updated_at = NOW()
+      WHERE company_id = $1 AND status = 'ACTIVE' AND end_date < CURRENT_DATE AND deleted_at IS NULL`,
+    [companyId],
+  );
+}
+
+/** Inserts a draft agreement (numbered) with its items, categories and tiers. */
+async function insertDraft(
+  c: PoolClient,
+  companyId: string,
+  partyId: string,
+  data: RebateDraft,
+  userId: string | null,
+  action = "CREATED",
+) {
+  validateTiers(data);
+  await verifyParty(c, companyId, partyId, data.rebate_type);
+  const seq = await c.query(
+    "SELECT get_next_sequence($1::uuid,$2::text) AS code",
+    [
+      companyId,
+      data.rebate_type === "SALES" ? "sales_rebate" : "purchase_rebate",
+    ],
+  );
+  const vals = headerFields.map((k) => data[k] ?? null);
+  const r = await c.query(
+    `INSERT INTO rebate_agreements(company_id,party_id,rebate_no,${headerColumns},created_by,updated_by) VALUES($1,$2,$3,${headerFields.map((_, i) => `$${i + 4}`).join(",")},$${headerFields.length + 4},$${headerFields.length + 5}) RETURNING id`,
+    [companyId, partyId, seq.rows[0].code, ...vals, userId, userId],
+  );
+  const id = r.rows[0].id as string;
+  await syncChildren(c, companyId, id, data);
+  const saved = await getOne(c, companyId, id);
+  await audit(c, companyId, id, action, null, saved, userId);
+  return saved;
 }
 
 export const RebateService = {
@@ -224,6 +296,7 @@ export const RebateService = {
     const client = await pool.connect();
     try {
       await verifyParty(client, companyId, partyId, type);
+      await expireDue(client, companyId);
       const r = await client.query(
         `${selectDetails} WHERE ra.company_id=$1 AND ra.party_id=$2 AND ra.rebate_type=$3 AND ra.deleted_at IS NULL ORDER BY ra.created_at DESC`,
         [companyId, partyId, type],
@@ -236,6 +309,7 @@ export const RebateService = {
   get: async (companyId: string, id: string) => {
     const c = await pool.connect();
     try {
+      await expireDue(c, companyId);
       return await getOne(c, companyId, id);
     } finally {
       c.release();
@@ -251,26 +325,7 @@ export const RebateService = {
       const data = parse(raw);
       if (data.party_id !== partyId)
         throw new RebateError("Party mismatch", 422);
-      validateTiers(data);
-      await verifyParty(c, companyId, partyId, data.rebate_type);
-      // Tenant-scoped advisory lock serializes sequence generation; use your get_next_sequence implementation.
-      const seq = await c.query(
-        "SELECT get_next_sequence($1::uuid,$2::text) AS code",
-        [
-          companyId,
-          data.rebate_type === "SALES" ? "sales_rebate" : "purchase_rebate",
-        ],
-      );
-      const vals = headerFields.map((k) => data[k] ?? null);
-      const r = await c.query(
-        `INSERT INTO rebate_agreements(company_id,party_id,rebate_no,${headerColumns},created_by,updated_by) VALUES($1,$2,$3,${headerFields.map((_, i) => `$${i + 4}`).join(",")},$${headerFields.length + 4},$${headerFields.length + 5}) RETURNING id`,
-        [companyId, partyId, seq.rows[0].code, ...vals, userId, userId],
-      );
-      const id = r.rows[0].id as string;
-      await syncChildren(c, companyId, id, data);
-      const saved = await getOne(c, companyId, id);
-      await audit(c, companyId, id, "CREATED", null, saved, userId);
-      return saved;
+      return insertDraft(c, companyId, partyId, data, userId);
     }),
   update: async (
     companyId: string,
@@ -308,6 +363,7 @@ export const RebateService = {
   ) =>
     withTransaction(async (c) => {
       // Serialize activations per company/party and prevent concurrent conflicting activations.
+      await expireDue(c, companyId);
       const old = await getOne(c, companyId, id, true);
       await c.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [
         companyId,
@@ -330,6 +386,70 @@ export const RebateService = {
       await audit(c, companyId, id, action, old, saved, userId);
       return saved;
     }),
+  /**
+   * An active agreement can't be edited: this ends it today (or cancels it if it
+   * hasn't started) and copies it into a new draft that starts tomorrow.
+   */
+  endAndCopy: async (companyId: string, id: string, userId: string | null) =>
+    withTransaction(async (c) => {
+      await expireDue(c, companyId);
+      const old = await getOne(c, companyId, id, true);
+      if (old.status !== "ACTIVE")
+        throw new RebateError("Only active agreements can be ended and copied", 409);
+      await c.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [
+        companyId,
+        old.party_id,
+      ]);
+      const d = await c.query(
+        `SELECT to_char(start_date,'YYYY-MM-DD') AS s, to_char(end_date,'YYYY-MM-DD') AS e,
+                to_char(CURRENT_DATE,'YYYY-MM-DD') AS today, to_char(CURRENT_DATE + 1,'YYYY-MM-DD') AS tomorrow
+           FROM rebate_agreements WHERE company_id=$1 AND id=$2`,
+        [companyId, id],
+      );
+      const { s, e, today, tomorrow } = d.rows[0] as Record<string, string>;
+      const started = s <= today;
+
+      if (started) {
+        await c.query(
+          "UPDATE rebate_agreements SET end_date=LEAST(end_date, CURRENT_DATE),updated_by=$3,updated_at=NOW() WHERE company_id=$1 AND id=$2",
+          [companyId, id, userId],
+        );
+      } else {
+        await c.query(
+          "UPDATE rebate_agreements SET status='CANCELLED',updated_by=$3,updated_at=NOW() WHERE company_id=$1 AND id=$2",
+          [companyId, id, userId],
+        );
+      }
+      const ended = await getOne(c, companyId, id);
+      await audit(c, companyId, id, started ? "ENDED" : "CANCELLED", old, ended, userId);
+
+      const copy = parse({
+        party_id: old.party_id,
+        name: old.name,
+        rebate_type: old.rebate_type,
+        scope: old.scope,
+        calculation_method: old.calculation_method,
+        price_type: old.price_type,
+        rebate_value: old.rebate_value,
+        rebate_base: old.rebate_base,
+        settlement_method: old.settlement_method,
+        currency_id: old.currency_id,
+        start_date: started ? tomorrow : s,
+        end_date: e > (started ? tomorrow : s) ? e : started ? tomorrow : s,
+        priority: old.priority,
+        is_stackable: false,
+        notes: old.notes ?? "",
+        categories: (old.categories || []).map((x) => ({ category_id: x.category_id })),
+        items: (old.items || []).map((x) => ({ item_id: x.item_id, uom_id: x.uom_id ?? null })),
+        tiers: (old.tiers || []).map((t) => ({
+          min_quantity: Number(t.min_quantity),
+          max_quantity: t.max_quantity === null || t.max_quantity === undefined ? null : Number(t.max_quantity),
+          rebate_value: Number(t.rebate_value),
+        })),
+      });
+      const draft = await insertDraft(c, companyId, old.party_id, copy, userId, "COPIED");
+      return { ended, copy: draft };
+    }),
   history: async (companyId: string, id: string) => {
     const c = await pool.connect();
     try {
@@ -348,7 +468,11 @@ export const RebateService = {
     try {
       await getOne(c, companyId, id);
       const r = await c.query(
-        "SELECT * FROM rebate_transactions WHERE company_id=$1 AND rebate_id=$2 ORDER BY posting_date DESC,created_at DESC",
+        `SELECT rt.*, to_char(rt.posting_date,'YYYY-MM-DD') AS posting_date, i.item_code, i.name AS item_name
+           FROM rebate_transactions rt
+           LEFT JOIN items i ON i.id = rt.item_id
+          WHERE rt.company_id=$1 AND rt.rebate_id=$2
+          ORDER BY rt.posting_date DESC, rt.created_at DESC`,
         [companyId, id],
       );
       return r.rows;

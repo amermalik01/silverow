@@ -8,6 +8,7 @@ import { ensureFaPermissions } from "@/lib/services/fixed-assets/fa-permissions"
 import { ensurePartyPermissions } from "@/lib/services/parties/party-access";
 import { ensureItemPermissions } from "@/lib/services/inventory/item-access";
 import { ensureFinancePermissions } from "@/lib/services/finance/finance-access";
+import { ensureRebateReportPermissions } from "@/lib/services/rebates/rebate-report.service";
 import type {
   PermissionScope,
   RbacCatalog,
@@ -78,6 +79,8 @@ export class PermissionService {
     await ensureItemPermissions();
     // ... and the Finance areas: View / Add / Edit / Delete / Post.
     await ensureFinancePermissions();
+    // ... and Customer / Supplier Rebate Report: View / Export.
+    await ensureRebateReportPermissions();
 
     const [modules, permissions] = await Promise.all([
       runQuery<RbacModule>(
