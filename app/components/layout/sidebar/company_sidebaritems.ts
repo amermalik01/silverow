@@ -242,6 +242,11 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
             url: `/${slug}/fixed-assets/depreciation`,
           },
           {
+            id: "Asset Revaluation",
+            name: "Revaluation",
+            url: `/${slug}/fixed-assets/revaluations`,
+          },
+          {
             id: "Asset Transfer",
             name: "Asset Transfer",
             url: `/${slug}/fixed-assets/transfers`,

@@ -53,6 +53,8 @@ type AssetRow = {
   reducing_rate: number | null;
   residual_value: number;
   accumulated_depreciation: number;
+  reval_base: number | null;
+  reval_months: number | null;
   depreciation_start_date: string;
   last_depreciation_date: string | null;
   image_url: string | null;
@@ -83,7 +85,8 @@ async function assetsForPeriod(client: PoolClient | null, companyId: string, per
   }
   const sql = `
     SELECT a.id, a.asset_no, a.name, a.category_id, c.name AS category_name, loc.name AS location_name, a.status,
-           a.depreciation_method, a.purchase_cost::float8 AS purchase_cost, a.useful_life_years::float8 AS useful_life_years,
+           a.depreciation_method, (a.purchase_cost + a.revaluation_amount)::float8 AS purchase_cost, a.useful_life_years::float8 AS useful_life_years,
+           a.reval_base::float8 AS reval_base, a.reval_months,
            a.reducing_rate::float8 AS reducing_rate, a.residual_value::float8 AS residual_value,
            a.accumulated_depreciation::float8 AS accumulated_depreciation,
            a.depreciation_start_date::text AS depreciation_start_date, a.last_depreciation_date::text AS last_depreciation_date,
@@ -142,6 +145,8 @@ function lineFor(a: AssetRow, period: { start: string; end: string }): FaDepreci
     usefulLifeYears: num(a.useful_life_years),
     reducingRate: a.reducing_rate,
     accumulated: num(a.accumulated_depreciation),
+    rebaseAmount: a.reval_base == null ? null : num(a.reval_base),
+    rebaseMonths: a.reval_months == null ? null : Number(a.reval_months),
   });
   const opening = round2(num(a.purchase_cost) - num(a.accumulated_depreciation));
   const startsLater = a.depreciation_start_date > period.end;
@@ -370,7 +375,7 @@ export const FaDepreciationService = {
           `UPDATE fa_assets SET
              accumulated_depreciation = accumulated_depreciation + $2,
              last_depreciation_date = $3,
-             status = CASE WHEN purchase_cost - (accumulated_depreciation + $2) <= residual_value + 0.005 THEN 'FULLY_DEPRECIATED' ELSE status END,
+             status = CASE WHEN purchase_cost + revaluation_amount - (accumulated_depreciation + $2) <= residual_value + 0.005 THEN 'FULLY_DEPRECIATED' ELSE status END,
              updated_at = now()
            WHERE id = $1`,
           [l.asset_id, l.amount, period.end],

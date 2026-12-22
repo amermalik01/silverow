@@ -48,7 +48,7 @@ export function useFaCurrency() {
   return currency;
 }
 
-export function useNextNumber(series: "asset" | "transfer" | "disposal" | "depreciation") {
+export function useNextNumber(series: "asset" | "transfer" | "disposal" | "depreciation" | "revaluation") {
   const [preview, setPreview] = useState("");
   const reload = useCallback(() => {
     faFetch<{ data: { preview: string } }>(`/api/fixed-assets/assets/next-number?series=${series}`)

@@ -58,7 +58,7 @@ export default function AssetInfoCard({ asset, money, slug, loading }: { asset: 
                 ["Department", asset.department_name ?? "—"],
                 ["Custodian", asset.custodian_name ?? "—"],
                 ["Purchase Date", formatDate(asset.purchase_date)],
-                ["Cost", money.precise(asset.purchase_cost)],
+                [asset.revaluation_amount ? "Cost / Valuation" : "Cost", money.precise(asset.carrying_cost ?? asset.purchase_cost)],
                 ["Accum. Depreciation", money.precise(asset.accumulated_depreciation)],
                 ["Net Book Value", money.precise(asset.net_book_value)],
                 ["Method", FA_METHOD_LABELS[asset.depreciation_method]],

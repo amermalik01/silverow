@@ -139,6 +139,38 @@ export const faDisposalSchema = z.object({
   post: z.boolean().optional().default(false),
 });
 
+/* ---------------------------------------------------------------- revaluations */
+
+export const FA_REVALUATION_METHODS = ["FAIR_VALUE", "MARKET_VALUE", "INDEXATION", "PROFESSIONAL_VALUATION"] as const;
+
+export const faRevaluationSchema = z
+  .object({
+    revaluation_date: date,
+    method: z.enum(FA_REVALUATION_METHODS).default("FAIR_VALUE"),
+    surplus_account_id: uuid,
+    pl_account_id: optionalUuid,
+    remarks: optionalText(500),
+    lines: z
+      .array(
+        z.object({
+          asset_id: uuid,
+          revalued_value: money,
+        }),
+      )
+      .min(1, "Select at least one asset to revalue.")
+      .max(500, "A revaluation can hold up to 500 assets."),
+    post: z.boolean().optional().default(false),
+  })
+  .superRefine((v, ctx) => {
+    const seen = new Set<string>();
+    v.lines.forEach((l, i) => {
+      if (seen.has(l.asset_id)) ctx.addIssue({ code: "custom", path: ["lines", i, "asset_id"], message: "An asset is listed twice." });
+      seen.add(l.asset_id);
+    });
+  });
+
+export type FaRevaluationInput = z.infer<typeof faRevaluationSchema>;
+
 /** Field errors from a Zod error: { "purchase_cost": "Purchase Cost must be more than 0." } */
 export function fieldErrors(error: z.ZodError): Record<string, string> {
   const out: Record<string, string> = {};

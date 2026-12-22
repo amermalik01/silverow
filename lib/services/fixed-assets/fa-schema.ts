@@ -16,6 +16,7 @@
 //   fa_disposals          Sale, scrap or write-off of an asset, with gain / loss
 
 import { pool } from "@/lib/db";
+import { FA_REVALUATION_SCHEMA_SQL } from "./fa-revaluation-schema";
 
 export const FIXED_ASSET_SCHEMA_SQL = `
 -- ---------------------------------------------------------------- setup lists
@@ -258,6 +259,7 @@ export const FA_SEQUENCES = {
   transfer: { module: "fa_transfer", name: "Asset Transfer", prefix: "TRF-", padding: 4 },
   disposal: { module: "fa_disposal", name: "Asset Disposal", prefix: "DSP-", padding: 4 },
   depreciation: { module: "fa_depreciation", name: "Depreciation Run", prefix: "FAD-", padding: 4 },
+  revaluation: { module: "fa_revaluation", name: "Asset Revaluation", prefix: "REV-", padding: 4 },
 } as const;
 
 let ready: Promise<void> | null = null;
@@ -268,6 +270,9 @@ export function ensureFixedAssetSchema(): Promise<void> {
     ready = (async () => {
       const { rows } = await pool.query(`SELECT to_regclass('public.fa_disposals') IS NOT NULL AS ok`);
       if (!rows[0]?.ok) await pool.query(FIXED_ASSET_SCHEMA_SQL);
+      // Revaluation columns / tables (fa-revaluation-schema.ts)
+      const reval = await pool.query(`SELECT to_regclass('public.fa_revaluation_lines') IS NOT NULL AS ok`);
+      if (!reval.rows[0]?.ok) await pool.query(FA_REVALUATION_SCHEMA_SQL);
     })().catch((error: unknown) => {
       ready = null;
       throw error;

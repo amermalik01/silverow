@@ -42,7 +42,7 @@ export async function postFaJournal(
   actor: FaActor,
   journal: {
     date: string;
-    type: "FA_DEPRECIATION" | "FA_DISPOSAL";
+    type: "FA_DEPRECIATION" | "FA_DISPOSAL" | "FA_REVALUATION";
     reference: string;
     sourceId: string;
     description: string;

@@ -196,6 +196,7 @@ export default function ReportsPage() {
       { id: "FA_DISPOSAL", name: "Asset Disposal Report" },
       { id: "FA_TRANSFER", name: "Asset Transfer Report" },
       { id: "FA_SUMMARY", name: "Asset Summary" },
+      { id: "FA_REVALUATION", name: "Asset Revaluation Report" },
     ],
     "Human Resources": [
       { id: "HR_EMP_LIST", name: "Employee List" },

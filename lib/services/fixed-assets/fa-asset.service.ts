@@ -41,6 +41,7 @@ const ASSET_SELECT = `
          a.purchase_date::text AS purchase_date,
          a.depreciation_start_date::text AS depreciation_start_date,
          a.last_depreciation_date::text AS last_depreciation_date,
+         a.last_revaluation_date::text AS last_revaluation_date,
          a.disposed_on::text AS disposed_on,
          c.name AS category_name, c.icon AS category_icon,
          sc.name AS sub_category_name,
@@ -69,6 +70,8 @@ type Row = Record<string, unknown>;
 
 export function mapAsset(r: Row): FaAsset {
   const cost = num(r.purchase_cost);
+  const revaluation = num(r.revaluation_amount);
+  const carrying = round2(cost + revaluation);
   const accumulated = num(r.accumulated_depreciation);
   const residual = num(r.residual_value);
   const method = r.depreciation_method as FaAsset["depreciation_method"];
@@ -76,7 +79,16 @@ export function mapAsset(r: Row): FaAsset {
   const life = num(r.useful_life_years);
   const monthly =
     status === "ACTIVE"
-      ? monthlyDepreciation({ method, cost, residual, usefulLifeYears: life, reducingRate: r.reducing_rate == null ? null : num(r.reducing_rate), accumulated })
+      ? monthlyDepreciation({
+          method,
+          cost: carrying,
+          residual,
+          usefulLifeYears: life,
+          reducingRate: r.reducing_rate == null ? null : num(r.reducing_rate),
+          accumulated,
+          rebaseAmount: r.reval_base == null ? null : num(r.reval_base),
+          rebaseMonths: r.reval_months == null ? null : Number(r.reval_months),
+        })
       : 0;
   const last = (r.last_depreciation_date as string | null) ?? null;
   const start = String(r.depreciation_start_date ?? "");
@@ -113,6 +125,12 @@ export function mapAsset(r: Row): FaAsset {
     opening_accumulated_depreciation: num(r.opening_accumulated_depreciation),
     accumulated_depreciation: accumulated,
     net_book_value: num(r.net_book_value),
+    revaluation_amount: revaluation,
+    revaluation_reserve: num(r.revaluation_reserve),
+    carrying_cost: carrying,
+    last_revaluation_date: (r.last_revaluation_date as string) ?? null,
+    reval_base: r.reval_base == null ? null : num(r.reval_base),
+    reval_months: r.reval_months == null ? null : Number(r.reval_months),
     last_depreciation_date: last,
     monthly_depreciation: monthly,
     next_depreciation_date: next,
@@ -216,9 +234,13 @@ function parseAsset(raw: unknown): FaAssetInput {
 }
 
 /** Status from the active flag and what is left to depreciate. */
-function statusFor(d: Pick<FaAssetInput, "is_active" | "depreciation_method" | "purchase_cost" | "residual_value">, accumulated: number): FaAssetStatus {
+function statusFor(
+  d: Pick<FaAssetInput, "is_active" | "depreciation_method" | "purchase_cost" | "residual_value">,
+  accumulated: number,
+  revaluation = 0,
+): FaAssetStatus {
   if (!d.is_active) return "INACTIVE";
-  if (d.depreciation_method !== "NONE" && accumulated > 0 && d.purchase_cost - accumulated <= d.residual_value + 0.005) return "FULLY_DEPRECIATED";
+  if (d.depreciation_method !== "NONE" && accumulated > 0 && d.purchase_cost + revaluation - accumulated <= d.residual_value + 0.005) return "FULLY_DEPRECIATED";
   return "ACTIVE";
 }
 
@@ -288,7 +310,7 @@ export const FaAssetService = {
         `SELECT a.id, a.asset_no, a.name, c.name AS category_name, c.icon AS category_icon, sc.name AS sub_category_name,
                 loc.name AS location_name, dep.name AS department_name, ${EMPLOYEE_NAME} AS custodian_name,
                 a.status, a.is_active, a.purchase_date::text AS purchase_date,
-                a.purchase_cost::float8 AS purchase_cost, a.accumulated_depreciation::float8 AS accumulated_depreciation,
+                (a.purchase_cost + a.revaluation_amount)::float8 AS purchase_cost, a.accumulated_depreciation::float8 AS accumulated_depreciation,
                 a.net_book_value::float8 AS net_book_value, a.depreciation_method, a.serial_no
          ${from}
          ORDER BY ${sort} ${dir}, a.asset_no DESC
@@ -309,7 +331,7 @@ export const FaAssetService = {
     const y = values.length;
     const rows = await query(
       `SELECT COUNT(*)::int AS total,
-              COALESCE(SUM(a.purchase_cost), 0)::float8 AS cost,
+              COALESCE(SUM(a.purchase_cost + a.revaluation_amount), 0)::float8 AS cost,
               COALESCE(SUM(a.accumulated_depreciation), 0)::float8 AS accumulated,
               COALESCE(SUM(a.net_book_value), 0)::float8 AS nbv,
               (SELECT bc.code FROM company_currencies bcc JOIN currencies bc ON bc.id = bcc.currency_id
@@ -410,9 +432,9 @@ export const FaAssetService = {
       `SELECT COUNT(*)::int AS n FROM fa_depreciation_entries WHERE company_id = $1 AND asset_id = $2 AND status = 'POSTED'`,
       [actor.companyId, id],
     );
-    const hasPosted = (posted.rows[0]?.n ?? 0) > 0;
+    const hasPosted = (posted.rows[0]?.n ?? 0) > 0 || Boolean(old.last_revaluation_date);
 
-    // Once depreciation is posted, the values it was based on are fixed
+    // Once depreciation or a revaluation is posted, the values it was based on are fixed
     if (hasPosted) {
       const changed: string[] = [];
       if (round2(d.purchase_cost) !== round2(old.purchase_cost)) changed.push("Purchase Cost");
@@ -422,7 +444,10 @@ export const FaAssetService = {
       if (d.depreciation_start_date !== old.depreciation_start_date) changed.push("Depreciation Start Date");
       if (round2(d.opening_accumulated_depreciation) !== round2(old.opening_accumulated_depreciation)) changed.push("Opening Depreciation");
       if (changed.length) {
-        throw new FixedAssetError(`Depreciation has been posted for this asset, so ${changed.join(", ")} can no longer be changed.`, 409);
+        throw new FixedAssetError(
+          `${old.last_revaluation_date ? "This asset has been revalued" : "Depreciation has been posted for this asset"}, so ${changed.join(", ")} can no longer be changed.`,
+          409,
+        );
       }
     }
 
@@ -452,7 +477,7 @@ export const FaAssetService = {
         d.location_id,
         d.department_id,
         d.custodian_employee_id,
-        statusFor(d, accumulated),
+        statusFor(d, accumulated, old.revaluation_amount),
         d.is_active,
         d.purchase_date,
         d.purchase_cost,
@@ -540,25 +565,28 @@ export const FaAssetService = {
     if (asset.status === "DISPOSED" || asset.status === "INACTIVE" || asset.depreciation_method === "NONE") return out;
 
     let accumulated = asset.accumulated_depreciation;
+    const carrying = asset.carrying_cost;
     let periodStart = asset.last_depreciation_date ? nextMonthStart(asset.last_depreciation_date) : monthBounds(asset.depreciation_start_date).start;
     for (let i = 0; i < 600; i++) {
       const amount = monthlyDepreciation({
         method: asset.depreciation_method,
-        cost: asset.purchase_cost,
+        cost: carrying,
         residual: asset.residual_value,
         usefulLifeYears: asset.useful_life_years,
         reducingRate: asset.reducing_rate,
         accumulated,
+        rebaseAmount: asset.reval_base,
+        rebaseMonths: asset.reval_months,
       });
       if (amount <= 0) break;
-      const opening = round2(asset.purchase_cost - accumulated);
+      const opening = round2(carrying - accumulated);
       accumulated = round2(accumulated + amount);
       out.push({
         period: periodStart.slice(0, 7),
         opening_nbv: opening,
         amount,
         accumulated,
-        closing_nbv: round2(asset.purchase_cost - accumulated),
+        closing_nbv: round2(carrying - accumulated),
         posted: false,
       });
       periodStart = nextMonthStart(periodStart);
@@ -576,8 +604,10 @@ export const FaAssetService = {
       // Cost of assets held at each year end, and their book value then
       query<{ year: number; cost: number; nbv: number }>(
         `SELECT y.year,
-                COALESCE(SUM(a.purchase_cost), 0)::float8 AS cost,
-                COALESCE(SUM(a.purchase_cost - a.opening_accumulated_depreciation - COALESCE((
+                COALESCE(SUM(a.purchase_cost + COALESCE((SELECT SUM(rl.change_amount) FROM fa_revaluation_lines rl JOIN fa_revaluations rv ON rv.id = rl.revaluation_id
+                   WHERE rl.asset_id = a.id AND rv.status = 'POSTED' AND rv.revaluation_date <= make_date(y.year, 12, 31)), 0)), 0)::float8 AS cost,
+                COALESCE(SUM(a.purchase_cost + COALESCE((SELECT SUM(rl.change_amount) FROM fa_revaluation_lines rl JOIN fa_revaluations rv ON rv.id = rl.revaluation_id
+                   WHERE rl.asset_id = a.id AND rv.status = 'POSTED' AND rv.revaluation_date <= make_date(y.year, 12, 31)), 0) - a.opening_accumulated_depreciation - COALESCE((
                   SELECT SUM(de.amount) FROM fa_depreciation_entries de
                    WHERE de.asset_id = a.id AND de.status = 'POSTED' AND de.period_end <= make_date(y.year, 12, 31)), 0)), 0)::float8 AS nbv
            FROM unnest($2::int[]) AS y(year)
@@ -589,14 +619,14 @@ export const FaAssetService = {
         [companyId, years],
       ),
       query<{ category: string; count: number; cost: number }>(
-        `SELECT c.name AS category, COUNT(*)::int AS count, COALESCE(SUM(a.purchase_cost), 0)::float8 AS cost
+        `SELECT c.name AS category, COUNT(*)::int AS count, COALESCE(SUM(a.purchase_cost + a.revaluation_amount), 0)::float8 AS cost
            FROM fa_assets a JOIN fa_categories c ON c.id = a.category_id
           WHERE a.company_id = $1 AND a.deleted_at IS NULL AND a.status <> 'DISPOSED'
           GROUP BY c.name ORDER BY count DESC, c.name`,
         [companyId],
       ),
       query(
-        `SELECT a.id, a.asset_no, a.name, c.name AS category_name, a.purchase_cost::float8 AS purchase_cost,
+        `SELECT a.id, a.asset_no, a.name, c.name AS category_name, (a.purchase_cost + a.revaluation_amount)::float8 AS purchase_cost,
                 a.net_book_value::float8 AS net_book_value, a.status
            FROM fa_assets a JOIN fa_categories c ON c.id = a.category_id
           WHERE a.company_id = $1 AND a.deleted_at IS NULL

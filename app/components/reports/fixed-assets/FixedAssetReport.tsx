@@ -28,6 +28,7 @@ export const FA_REPORT_CARDS: { type: FaReportType; title: string; text: string;
   { type: "disposal", title: "Asset Disposal Report", text: "Posted disposals with book value, proceeds and gain or loss.", icon: "tabler:trash", path: "fa_disposal" },
   { type: "transfer", title: "Asset Transfer Report", text: "Transfers between locations, departments and custodians.", icon: "tabler:arrows-exchange", path: "fa_transfer" },
   { type: "summary", title: "Asset Summary", text: "Assets held at the To date by category, location and status.", icon: "tabler:stack-2", path: "fa_summary" },
+  { type: "revaluation", title: "Asset Revaluation Report", text: "Posted revaluations with book value, revalued value and the surplus / P&L split.", icon: "tabler:chart-bar", path: "fa_revaluation" },
 ];
 
 type Lookup = { id: string; name: string };
@@ -171,10 +172,12 @@ export default function FixedAssetReport({ slug, initialType }: { slug: string; 
 
   const notes: Record<FaReportType, string> = {
     depreciation: "Depreciation posted by depreciation runs with a month ending in the period. Opening and closing values include opening depreciation brought in with each asset.",
-    movement: "Cost and accumulated depreciation of assets held at the start of the period, plus additions (purchased in the period) and disposals (posted in the period).",
+    movement: "Cost and accumulated depreciation of assets held at the start of the period, plus additions (purchased in the period), revaluations and disposals (posted in the period).",
     disposal: "Posted disposals in the period. Book value, accumulated depreciation and gain / loss are as they were when each disposal was posted.",
     transfer: "Transfers dated in the period. A location filter shows transfers into or out of that location.",
-    summary: "Cost and accumulated depreciation (posted up to the To date) of assets purchased by the To date and not disposed by then.",
+    summary: "Cost and accumulated depreciation (posted up to the To date) of assets purchased by the To date and not disposed by then. Cost includes revaluations posted by then.",
+    revaluation:
+      "Revaluations posted in the period. Book values are as they were when each revaluation was posted. Increases go to the revaluation surplus (after reversing earlier revaluation losses); decreases use the asset's surplus first and the rest goes to profit & loss.",
   };
 
   /* ---------------- exports ---------------- */
@@ -325,7 +328,7 @@ export default function FixedAssetReport({ slug, initialType }: { slug: string; 
       </FilterCard>
 
       {/* Report type cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5 print:hidden">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 print:hidden">
         {FA_REPORT_CARDS.map((c) => {
           const active = c.type === type;
           return (

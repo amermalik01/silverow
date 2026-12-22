@@ -21,6 +21,73 @@ export const FA_STATUS_LABELS: Record<FaAssetStatus, string> = {
   INACTIVE: "Inactive",
 };
 
+export type FaRevaluationMethod = "FAIR_VALUE" | "MARKET_VALUE" | "INDEXATION" | "PROFESSIONAL_VALUATION";
+
+export const FA_REVALUATION_METHOD_LABELS: Record<FaRevaluationMethod, string> = {
+  FAIR_VALUE: "Fair Value",
+  MARKET_VALUE: "Market Value",
+  INDEXATION: "Indexation (%)",
+  PROFESSIONAL_VALUATION: "Professional Valuation",
+};
+
+/** One asset on a revaluation. Book value is today's for drafts and frozen when posted. */
+export type FaRevaluationLine = {
+  id: string;
+  asset_id: string;
+  asset_no: string;
+  asset_name: string;
+  category_name: string | null;
+  category_icon: string | null;
+  asset_status: FaAssetStatus;
+  last_depreciation_date: string | null;
+  book_value: number;
+  revalued_value: number;
+  change_amount: number;
+  change_percent: number;
+  to_surplus: number;
+  from_surplus: number;
+  to_pl: number;
+  pl_reversed: number;
+  months_remaining: number | null;
+};
+
+export type FaRevaluation = {
+  id: string;
+  revaluation_no: string;
+  revaluation_date: string;
+  method: FaRevaluationMethod;
+  surplus_account_id: string | null;
+  surplus_account_label: string | null;
+  pl_account_id: string | null;
+  pl_account_label: string | null;
+  remarks: string | null;
+  status: "DRAFT" | "POSTED";
+  asset_count: number;
+  total_book_value: number;
+  total_revalued_value: number;
+  total_change: number;
+  journal_entry_id: string | null;
+  journal_entry_no: string | null;
+  created_by_name: string | null;
+  posted_at: string | null;
+  created_at: string;
+  lines?: FaRevaluationLine[];
+};
+
+/** What posting would do for each line (G/L split under IAS 16). */
+export type FaRevaluationPreviewLine = {
+  asset_id: string;
+  book_value: number;
+  revalued_value: number;
+  change_amount: number;
+  to_surplus: number;
+  from_surplus: number;
+  to_pl: number;
+  pl_reversed: number;
+  reserve_before: number;
+  months_remaining: number | null;
+};
+
 export const FA_DISPOSAL_TYPE_LABELS: Record<FaDisposalType, string> = {
   SALE: "Sale",
   SCRAP: "Scrap",
@@ -92,6 +159,16 @@ export type FaAsset = {
   opening_accumulated_depreciation: number;
   accumulated_depreciation: number;
   net_book_value: number;
+  /** Net revaluation added to the cost (IAS 16 revaluation model); 0 when never revalued. */
+  revaluation_amount: number;
+  /** This asset's balance in the revaluation surplus (equity). */
+  revaluation_reserve: number;
+  /** Purchase cost + revaluation: the gross carrying amount depreciated. */
+  carrying_cost: number;
+  last_revaluation_date: string | null;
+  /** Straight line restart after a revaluation (carrying amount and months left then). */
+  reval_base: number | null;
+  reval_months: number | null;
   last_depreciation_date: string | null;
   /** Depreciation for the next month at today's values. */
   monthly_depreciation: number;

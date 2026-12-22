@@ -2,9 +2,18 @@
 // Turns the Fixed Asset report rows into one table layout used three ways:
 // on screen (results pop-up), in the Excel file and in the PDF.
 
-import { FA_DISPOSAL_TYPE_LABELS, FA_METHOD_LABELS, FA_STATUS_LABELS, type FaDisposalType, type FaAssetStatus, type FaDepreciationMethod } from "@/types/fixed-asset";
+import {
+  FA_DISPOSAL_TYPE_LABELS,
+  FA_METHOD_LABELS,
+  FA_REVALUATION_METHOD_LABELS,
+  FA_STATUS_LABELS,
+  type FaDisposalType,
+  type FaAssetStatus,
+  type FaDepreciationMethod,
+  type FaRevaluationMethod,
+} from "@/types/fixed-asset";
 
-export type FaReportType = "depreciation" | "movement" | "disposal" | "transfer" | "summary";
+export type FaReportType = "depreciation" | "movement" | "disposal" | "transfer" | "summary" | "revaluation";
 export type SummaryGroup = "category" | "location" | "status";
 
 export type CellFormat = "text" | "money" | "int" | "date";
@@ -44,6 +53,8 @@ export type MovementRow = {
   count_end: number;
   cost_start: number;
   cost_added: number;
+  /** Net revaluations posted in the period. */
+  cost_reval: number;
   cost_disposed: number;
   cost_end: number;
   acc_start: number;
@@ -108,17 +119,49 @@ export type SummaryRow = {
   nbv: number;
 };
 
+export type RevaluationRow = {
+  id: string;
+  revaluation_id: string;
+  revaluation_no: string;
+  revaluation_date: string;
+  method: FaRevaluationMethod;
+  asset_id: string;
+  asset_no: string;
+  asset_name: string;
+  category_name: string;
+  location_name: string | null;
+  cost: number;
+  accumulated: number;
+  book_value: number;
+  revalued_value: number;
+  change_amount: number;
+  change_percent: number;
+  to_surplus: number;
+  from_surplus: number;
+  to_pl: number;
+  pl_reversed: number;
+  months_remaining: number | null;
+  surplus_account: string | null;
+  journal_entry_no: string | null;
+  remarks: string | null;
+};
+
 export type ReportData =
   | { type: "depreciation"; rows: DepreciationRow[] }
   | { type: "movement"; rows: MovementRow[] }
   | { type: "disposal"; rows: DisposalRow[] }
   | { type: "transfer"; rows: TransferRow[] }
-  | { type: "summary"; rows: SummaryRow[] };
+  | { type: "summary"; rows: SummaryRow[] }
+  | { type: "revaluation"; rows: RevaluationRow[] };
 
 /* ------------------------------------------------------------------ helpers */
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const sum = <T,>(rows: T[], pick: (r: T) => number) => r2(rows.reduce((s, r) => s + (Number(pick(r)) || 0), 0));
+const fmtDateShort = (s: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || "");
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : s;
+};
 const fromTo = (a: string | null, b: string | null) => ((a ?? "") === (b ?? "") ? a || "—" : `${a || "—"} → ${b || "—"}`);
 
 function groupBy<T>(rows: T[], key: (r: T) => string): [string, T[]][] {
@@ -165,11 +208,13 @@ export function buildTable(data: ReportData, opts: { group: SummaryGroup; detail
 
     case "movement": {
       const broughtIn = data.rows.some((r) => r.acc_added !== 0);
+      const revalued = data.rows.some((r) => (r.cost_reval ?? 0) !== 0);
       const headers = [
         "Category",
         "Assets",
         "Cost B/F",
         "Additions",
+        ...(revalued ? ["Revaluation"] : []),
         "Disposals",
         "Cost C/F",
         "Accum. B/F",
@@ -180,7 +225,22 @@ export function buildTable(data: ReportData, opts: { group: SummaryGroup; detail
         "NBV B/F",
         "NBV C/F",
       ];
-      const formats: CellFormat[] = ["text", "int", "money", "money", "money", "money", "money", "money", ...(broughtIn ? (["money"] as CellFormat[]) : []), "money", "money", "money", "money"];
+      const formats: CellFormat[] = [
+        "text",
+        "int",
+        "money",
+        "money",
+        ...(revalued ? (["money"] as CellFormat[]) : []),
+        "money",
+        "money",
+        "money",
+        "money",
+        ...(broughtIn ? (["money"] as CellFormat[]) : []),
+        "money",
+        "money",
+        "money",
+        "money",
+      ];
       const line = (label: string, list: MovementRow[], kind: TableRowKind): TableRow => ({
         kind,
         cells: [
@@ -188,6 +248,7 @@ export function buildTable(data: ReportData, opts: { group: SummaryGroup; detail
           list.reduce((s, r) => s + r.count_end, 0),
           sum(list, (r) => r.cost_start),
           sum(list, (r) => r.cost_added),
+          ...(revalued ? [sum(list, (r) => r.cost_reval ?? 0)] : []),
           -sum(list, (r) => r.cost_disposed),
           sum(list, (r) => r.cost_end),
           sum(list, (r) => r.acc_start),
@@ -217,6 +278,56 @@ export function buildTable(data: ReportData, opts: { group: SummaryGroup; detail
         cells: ["Total", "", "", "", "", "", "", sum(data.rows, (r) => r.cost), sum(data.rows, (r) => r.accumulated), sum(data.rows, (r) => r.book_value), sum(data.rows, (r) => r.proceeds), sum(data.rows, (r) => r.gain_loss), ""],
       });
       return { headers, formats, widths: [0.9, 0.8, 0.9, 1.6, 1.1, 0.8, 1.2, 1, 1, 1, 1, 1, 0.9], rows, minWidth: 1350 };
+    }
+
+    case "revaluation": {
+      const headers = ["Reference", "Date", "Asset No.", "Asset Name", "Category", "Method", "Book Value", "Revalued Value", "Change", "Change %", "To Surplus", "From Surplus", "To P&L", "P&L Reversed", "Journal"];
+      const formats: CellFormat[] = ["text", "date", "text", "text", "text", "text", "money", "money", "money", "text", "money", "money", "money", "money", "text"];
+      const totals = (list: RevaluationRow[]) => [
+        sum(list, (r) => r.book_value),
+        sum(list, (r) => r.revalued_value),
+        sum(list, (r) => r.change_amount),
+        (() => {
+          const b = sum(list, (r) => r.book_value);
+          return b ? `${((sum(list, (r) => r.change_amount) / b) * 100).toFixed(2)}%` : "";
+        })(),
+        sum(list, (r) => r.to_surplus),
+        sum(list, (r) => r.from_surplus),
+        sum(list, (r) => r.to_pl),
+        sum(list, (r) => r.pl_reversed),
+        "",
+      ];
+      const rows: TableRow[] = [];
+      for (const [ref, list] of groupBy(data.rows, (r) => r.revaluation_no)) {
+        const first = list[0];
+        rows.push({ kind: "group", cells: [`${ref} · ${fmtDateShort(first.revaluation_date)} · ${list.length} ${list.length === 1 ? "asset" : "assets"}${first.remarks ? ` · ${first.remarks}` : ""}`] });
+        for (const r of list) {
+          rows.push({
+            kind: "row",
+            assetId: r.asset_id,
+            cells: [
+              r.revaluation_no,
+              r.revaluation_date,
+              r.asset_no,
+              r.asset_name,
+              r.category_name,
+              FA_REVALUATION_METHOD_LABELS[r.method] ?? r.method,
+              r.book_value,
+              r.revalued_value,
+              r.change_amount,
+              `${r.change_percent.toFixed(2)}%`,
+              r.to_surplus,
+              r.from_surplus,
+              r.to_pl,
+              r.pl_reversed,
+              r.journal_entry_no ?? "—",
+            ],
+          });
+        }
+        rows.push({ kind: "subtotal", cells: [`${ref} Total`, "", "", "", "", "", ...totals(list)] });
+      }
+      rows.push({ kind: "grand", cells: ["Grand Total", "", "", "", "", "", ...totals(data.rows)] });
+      return { headers, formats, widths: [0.9, 0.8, 0.9, 1.6, 1.1, 1, 1, 1, 1, 0.7, 1, 1, 0.9, 0.9, 0.9], rows, minWidth: 1500 };
     }
 
     case "transfer": {
@@ -317,6 +428,26 @@ export function reportKpis(data: ReportData, money: (n: number) => string): { la
         { label: "Book Value Disposed", value: money(sum(data.rows, (r) => r.book_value)), icon: "tabler:scale" },
         { label: "Proceeds", value: money(sum(data.rows, (r) => r.proceeds)), icon: "tabler:cash" },
         { label: gl >= 0 ? "Net Gain" : "Net Loss", value: money(Math.abs(gl)), icon: gl >= 0 ? "tabler:trending-up" : "tabler:trending-down", aside: { text: gl >= 0 ? "Gain" : "Loss", tone: gl >= 0 ? "good" : "bad" } },
+      ];
+    }
+    case "revaluation": {
+      const change = sum(data.rows, (r) => r.change_amount);
+      const toPl = sum(data.rows, (r) => r.to_pl);
+      return [
+        {
+          label: "Assets Revalued",
+          value: new Set(data.rows.map((r) => r.asset_id)).size.toLocaleString("en-GB"),
+          icon: "tabler:building-warehouse",
+          aside: { text: `${new Set(data.rows.map((r) => r.revaluation_id)).size} revaluations` },
+        },
+        { label: "Book Value", value: money(sum(data.rows, (r) => r.book_value)), icon: "tabler:scale" },
+        { label: "Revalued Value", value: money(sum(data.rows, (r) => r.revalued_value)), icon: "tabler:chart-bar" },
+        {
+          label: change >= 0 ? "Net Surplus" : "Net Deficit",
+          value: money(Math.abs(change)),
+          icon: change >= 0 ? "tabler:trending-up" : "tabler:trending-down",
+          aside: toPl > 0 ? { text: `${money(toPl)} to P&L`, tone: "warn" } : { text: change >= 0 ? "Increase" : "Decrease", tone: change >= 0 ? "good" : "bad" },
+        },
       ];
     }
     case "transfer": {

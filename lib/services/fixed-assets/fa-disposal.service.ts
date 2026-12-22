@@ -39,7 +39,7 @@ function parse(raw: unknown): FaDisposalInput {
 async function lockAsset(client: PoolClient, companyId: string, assetId: string) {
   const { rows } = await client.query(
     `SELECT a.id, a.asset_no, a.name, a.status, a.category_id, a.purchase_date::text AS purchase_date,
-            a.purchase_cost::float8 AS cost, a.accumulated_depreciation::float8 AS accumulated,
+            (a.purchase_cost + a.revaluation_amount)::float8 AS cost, a.accumulated_depreciation::float8 AS accumulated,
             a.last_depreciation_date::text AS last_depreciation_date
        FROM fa_assets a WHERE a.company_id = $1 AND a.id = $2 AND a.deleted_at IS NULL FOR UPDATE`,
     [companyId, assetId],
@@ -167,7 +167,7 @@ export const FaDisposalService = {
   /** Gain / loss for an asset at a disposal value (book value as currently depreciated). */
   async preview(companyId: string, assetId: string, value: number): Promise<FaDisposalPreview> {
     const rows = await query(
-      `SELECT purchase_cost::float8 AS cost, accumulated_depreciation::float8 AS accumulated
+      `SELECT (purchase_cost + revaluation_amount)::float8 AS cost, accumulated_depreciation::float8 AS accumulated
          FROM fa_assets WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL`,
       [companyId, assetId],
     );

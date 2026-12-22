@@ -7,6 +7,9 @@
 //   disposal     – posted disposals in the period with book value and gain / loss
 //   transfer     – transfers in the period (from → to)
 //   summary      – assets held at the To date by category, location and status
+//   revaluation  – posted revaluations in the period: book value, revalued value, surplus / P&L split
+//
+// Cost figures include posted revaluations up to the date (IAS 16 revaluation model).
 //
 // Values at a date are worked out from posted depreciation (fa_depreciation_entries), so a
 // report for an earlier period shows the figures as they were then.
@@ -15,7 +18,7 @@ import { pool } from "@/lib/db";
 import { FixedAssetError } from "./fa-common";
 import { ensureFixedAssetSchema } from "./fa-schema";
 
-export const FA_REPORT_TYPES = ["depreciation", "movement", "disposal", "transfer", "summary"] as const;
+export const FA_REPORT_TYPES = ["depreciation", "movement", "disposal", "transfer", "summary", "revaluation"] as const;
 export type FaReportType = (typeof FA_REPORT_TYPES)[number];
 
 export const FA_REPORT_PERMISSION = "rpt_fixed_assets.view" as const;
@@ -51,6 +54,11 @@ export function parseReportFilters(raw: unknown): FaReportFilters {
 const accumAt = (dateParam: string) => `(a.opening_accumulated_depreciation + COALESCE((
     SELECT SUM(de.amount) FROM fa_depreciation_entries de
      WHERE de.asset_id = a.id AND de.status = 'POSTED' AND de.period_end <= ${dateParam}::date), 0))`;
+
+/** Net revaluation of asset `a` posted up to and including `dateParam`. */
+const revalAt = (dateParam: string) => `COALESCE((
+    SELECT SUM(rl.change_amount) FROM fa_revaluation_lines rl JOIN fa_revaluations rv ON rv.id = rl.revaluation_id
+     WHERE rl.asset_id = a.id AND rv.status = 'POSTED' AND rv.revaluation_date <= ${dateParam}::date), 0)`;
 
 /** Asset filters shared by the reports. Returns SQL using a (fa_assets) and pushes params. */
 function assetWhere(f: FaReportFilters, params: unknown[]): string {
@@ -97,6 +105,8 @@ export const FaReportService = {
         return { ...base, rows: await disposals(companyId, f) };
       case "transfer":
         return { ...base, rows: await transfers(companyId, f) };
+      case "revaluation":
+        return { ...base, rows: await revaluations(companyId, f) };
       default:
         return { ...base, rows: await summary(companyId, f) };
     }
@@ -117,7 +127,8 @@ async function depreciation(companyId: string, f: FaReportFilters) {
             a.depreciation_method, a.useful_life_years::float8 AS useful_life_years,
             a.purchase_date::text AS purchase_date, a.depreciation_start_date::text AS depreciation_start_date,
             a.disposed_on::text AS disposed_on,
-            a.purchase_cost::float8 AS cost, a.residual_value::float8 AS residual,
+            (a.purchase_cost + ${revalAt(pTo)})::float8 AS cost, a.residual_value::float8 AS residual,
+            (a.purchase_cost + ${revalAt(`(${pFrom}::date - 1)`)})::float8 AS opening_cost,
             ${accumAt(`(${pFrom}::date - 1)`)}::float8 AS opening_accum,
             COALESCE((SELECT SUM(de.amount) FROM fa_depreciation_entries de
                        WHERE de.asset_id = a.id AND de.status = 'POSTED'
@@ -142,7 +153,7 @@ async function depreciation(companyId: string, f: FaReportFilters) {
     opening_accum: num(r.opening_accum),
     charge: num(r.charge),
     closing_accum: num(r.closing_accum),
-    opening_nbv: num(r.cost - r.opening_accum),
+    opening_nbv: num(r.opening_cost - r.opening_accum),
     closing_nbv: num(r.cost - r.closing_accum),
   }));
 }
@@ -159,6 +170,11 @@ async function movement(companyId: string, f: FaReportFilters) {
   const { rows } = await pool.query(
     `WITH x AS (
        SELECT a.id, a.category_id, a.purchase_cost::float8 AS cost,
+              (a.purchase_cost + ${revalAt(`(${pFrom}::date - 1)`)})::float8 AS cost_bf,
+              (a.purchase_cost + ${revalAt(pTo)})::float8 AS cost_cf,
+              COALESCE((SELECT SUM(rl.change_amount) FROM fa_revaluation_lines rl JOIN fa_revaluations rv ON rv.id = rl.revaluation_id
+                         WHERE rl.asset_id = a.id AND rv.status = 'POSTED'
+                           AND rv.revaluation_date BETWEEN ${pFrom}::date AND ${pTo}::date), 0)::float8 AS reval,
               (a.purchase_date < ${pFrom}::date AND (a.disposed_on IS NULL OR a.disposed_on >= ${pFrom}::date)) AS held_at_start,
               (a.purchase_date BETWEEN ${pFrom}::date AND ${pTo}::date) AS added,
               (a.disposed_on BETWEEN ${pFrom}::date AND ${pTo}::date) AS disposed,
@@ -174,9 +190,10 @@ async function movement(companyId: string, f: FaReportFilters) {
             COUNT(*) FILTER (WHERE x.held_at_start)::int AS count_start,
             COUNT(*) FILTER (WHERE x.added)::int AS count_added,
             COUNT(*) FILTER (WHERE x.disposed)::int AS count_disposed,
-            COALESCE(SUM(x.cost) FILTER (WHERE x.held_at_start), 0)::float8 AS cost_start,
+            COALESCE(SUM(x.cost_bf) FILTER (WHERE x.held_at_start), 0)::float8 AS cost_start,
             COALESCE(SUM(x.cost) FILTER (WHERE x.added), 0)::float8 AS cost_added,
-            COALESCE(SUM(x.cost) FILTER (WHERE x.disposed), 0)::float8 AS cost_disposed,
+            COALESCE(SUM(x.reval), 0)::float8 AS cost_reval,
+            COALESCE(SUM(x.cost_cf) FILTER (WHERE x.disposed), 0)::float8 AS cost_disposed,
             COALESCE(SUM(x.acc_start) FILTER (WHERE x.held_at_start), 0)::float8 AS acc_start,
             COALESCE(SUM(x.acc_start) FILTER (WHERE x.added), 0)::float8 AS acc_added,
             COALESCE(SUM(x.charge), 0)::float8 AS acc_charge,
@@ -188,7 +205,7 @@ async function movement(companyId: string, f: FaReportFilters) {
     params,
   );
   return rows.map((r) => {
-    const costEnd = num(r.cost_start + r.cost_added - r.cost_disposed);
+    const costEnd = num(r.cost_start + r.cost_added + r.cost_reval - r.cost_disposed);
     return {
       category_id: r.category_id,
       category_name: r.category_name,
@@ -198,6 +215,8 @@ async function movement(companyId: string, f: FaReportFilters) {
       count_end: r.count_start + r.count_added - r.count_disposed,
       cost_start: num(r.cost_start),
       cost_added: num(r.cost_added),
+      /** Net revaluations posted in the period. */
+      cost_reval: num(r.cost_reval),
       cost_disposed: num(r.cost_disposed),
       cost_end: costEnd,
       acc_start: num(r.acc_start),
@@ -282,6 +301,47 @@ async function transfers(companyId: string, f: FaReportFilters) {
   return rows.map((r) => ({ ...r, book_value: num(r.book_value) }));
 }
 
+/* ------------------------------------------------------------------ revaluations */
+
+async function revaluations(companyId: string, f: FaReportFilters) {
+  const params: unknown[] = [companyId];
+  const where = assetWhere(f, params);
+  const disposedRule = f.includeDisposed ? "" : "AND a.status <> 'DISPOSED'";
+  params.push(f.from, f.to);
+  const { rows } = await pool.query(
+    `SELECT l.id, r.id AS revaluation_id, r.revaluation_no, r.revaluation_date::text AS revaluation_date, r.method,
+            a.id AS asset_id, a.asset_no, a.name AS asset_name, c.name AS category_name, loc.name AS location_name,
+            l.cost_at::float8 AS cost, l.accumulated_at::float8 AS accumulated,
+            l.book_value::float8 AS book_value, l.revalued_value::float8 AS revalued_value, l.change_amount::float8 AS change_amount,
+            l.to_surplus::float8 AS to_surplus, l.from_surplus::float8 AS from_surplus,
+            l.to_pl::float8 AS to_pl, l.pl_reversed::float8 AS pl_reversed, l.months_remaining,
+            NULLIF(CONCAT_WS(' – ', sa.code, sa.name), '') AS surplus_account, r.journal_entry_no, r.remarks
+       FROM fa_revaluation_lines l
+       JOIN fa_revaluations r ON r.id = l.revaluation_id
+       JOIN fa_assets a ON a.id = l.asset_id
+       JOIN fa_categories c ON c.id = a.category_id
+       LEFT JOIN fa_setup_lists loc ON loc.id = a.location_id
+       LEFT JOIN chart_of_accounts sa ON sa.id = r.surplus_account_id
+      WHERE ${where.replace("a.deleted_at IS NULL", "TRUE")} AND r.company_id = $1 AND r.status = 'POSTED' ${disposedRule}
+        AND r.revaluation_date BETWEEN $${params.length - 1}::date AND $${params.length}::date
+      ORDER BY r.revaluation_date, r.revaluation_no, a.asset_no`,
+    params,
+  );
+  return rows.map((r) => ({
+    ...r,
+    cost: num(r.cost),
+    accumulated: num(r.accumulated),
+    book_value: num(r.book_value),
+    revalued_value: num(r.revalued_value),
+    change_amount: num(r.change_amount),
+    change_percent: num(r.book_value) ? num((Number(r.change_amount) / Number(r.book_value)) * 100) : 0,
+    to_surplus: num(r.to_surplus),
+    from_surplus: num(r.from_surplus),
+    to_pl: num(r.to_pl),
+    pl_reversed: num(r.pl_reversed),
+  }));
+}
+
 /* ------------------------------------------------------------------ summary at the To date */
 
 async function summary(companyId: string, f: FaReportFilters) {
@@ -293,7 +353,7 @@ async function summary(companyId: string, f: FaReportFilters) {
   const { rows } = await pool.query(
     `SELECT a.id, a.asset_no, a.name, a.status, a.disposed_on::text AS disposed_on,
             c.name AS category_name, COALESCE(loc.name, '—') AS location_name,
-            a.purchase_date::text AS purchase_date, a.purchase_cost::float8 AS cost,
+            a.purchase_date::text AS purchase_date, (a.purchase_cost + ${revalAt(pTo)})::float8 AS cost,
             ${accumAt(pTo)}::float8 AS accumulated
        FROM fa_assets a
        JOIN fa_categories c ON c.id = a.category_id

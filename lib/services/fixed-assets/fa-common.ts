@@ -107,7 +107,7 @@ export async function addHistory(
   actor: FaActor,
   assetId: string,
   event: {
-    type: "CREATED" | "UPDATED" | "TRANSFERRED" | "DEPRECIATED" | "DEPRECIATION_REVERSED" | "DISPOSED" | "DISPOSAL_CANCELLED";
+    type: "CREATED" | "UPDATED" | "TRANSFERRED" | "DEPRECIATED" | "DEPRECIATION_REVERSED" | "DISPOSED" | "DISPOSAL_CANCELLED" | "REVALUED";
     date?: string | null;
     referenceType?: string | null;
     referenceId?: string | null;
@@ -176,6 +176,12 @@ export type DepreciationBasis = {
   reducingRate: number | null;
   /** Depreciated so far (opening + posted runs). */
   accumulated: number;
+  /**
+   * Straight line after a revaluation: the carrying amount at the revaluation and the months
+   * left then. The monthly charge becomes (rebaseAmount − residual) / rebaseMonths.
+   */
+  rebaseAmount?: number | null;
+  rebaseMonths?: number | null;
 };
 
 /** Annual reducing-balance rate (%): the given one, or the rate that reaches the residual over the life. */
@@ -188,7 +194,8 @@ export function reducingRate(b: Pick<DepreciationBasis, "cost" | "residual" | "u
 }
 
 /**
- * Depreciation for one month. Straight line: (cost − residual) / months of life.
+ * Depreciation for one month. Straight line: (cost − residual) / months of life
+ * (after a revaluation: (revalued amount − residual) / months left at the revaluation).
  * Reducing balance: opening NBV × annual rate / 12. Never takes the NBV below the residual.
  */
 export function monthlyDepreciation(b: DepreciationBasis): number {
@@ -198,8 +205,13 @@ export function monthlyDepreciation(b: DepreciationBasis): number {
   if (room <= 0) return 0;
   let amount: number;
   if (b.method === "STRAIGHT_LINE") {
-    const months = Math.max(1, Math.round(b.usefulLifeYears * 12));
-    amount = (b.cost - b.residual) / months;
+    if (b.rebaseMonths != null && b.rebaseAmount != null) {
+      // Revalued: no months left means nothing more to depreciate
+      amount = b.rebaseMonths > 0 ? (b.rebaseAmount - b.residual) / b.rebaseMonths : 0;
+    } else {
+      const months = Math.max(1, Math.round(b.usefulLifeYears * 12));
+      amount = (b.cost - b.residual) / months;
+    }
   } else {
     amount = (nbv * reducingRate(b)) / 100 / 12;
   }
