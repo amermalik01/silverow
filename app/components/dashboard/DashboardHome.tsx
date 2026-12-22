@@ -1,6 +1,7 @@
 // app/components/dashboard/DashboardHome.tsx
-// Home page: greeting, then the company overview (admins and roles with
-// "Company Dashboard → View") or the person's own customizable dashboard.
+// Home page: greeting, then the dashboards the person may see, as tabs:
+// Company overview, Sales Manager, Purchase Manager (by role permission) and My dashboard.
+// The first allowed one (in that order) opens by default.
 
 "use client";
 
@@ -16,20 +17,35 @@ import {
 
 import CompanyDashboard from "./CompanyDashboard";
 import MyDashboard from "./MyDashboard";
+import SalesManagerDashboard from "./SalesManagerDashboard";
+import PurchaseManagerDashboard from "./PurchaseManagerDashboard";
 import { greeting } from "./dashboardUi";
 
-type View = "company" | "mine";
+type View = "company" | "sales" | "purchase" | "mine";
+
+const TABS: { id: View; label: string; icon: string }[] = [
+  { id: "company", label: "Company overview", icon: "tabler:building" },
+  { id: "sales", label: "Sales Manager", icon: "tabler:chart-bar" },
+  { id: "purchase", label: "Purchase Manager", icon: "tabler:shopping-cart" },
+  { id: "mine", label: "My dashboard", icon: "tabler:layout-dashboard" },
+];
 
 export default function DashboardHome({
   slug,
   firstName,
   canCompany,
+  canSales = false,
+  canPurchase = false,
 }: {
   slug: string;
   firstName: string;
   canCompany: boolean;
+  canSales?: boolean;
+  canPurchase?: boolean;
 }) {
-  const [view, setView] = useState<View>(canCompany ? "company" : "mine");
+  const allowed: Record<View, boolean> = { company: canCompany, sales: canSales, purchase: canPurchase, mine: true };
+  const tabs = TABS.filter((t) => allowed[t.id]);
+  const [view, setView] = useState<View>(tabs[0]?.id ?? "mine");
   const [period, setPeriod] = useState<PeriodKey>("this_month");
   // Amounts on the company overview start hidden every time it is opened
   const [showAmounts, setShowAmounts] = useState(false);
@@ -47,7 +63,7 @@ export default function DashboardHome({
           <p className="text-[13px] text-slate-500">{today}</p>
         </div>
 
-        {canCompany && (
+        {tabs.length > 1 && (
           <div className="flex flex-wrap items-center gap-2">
             {showCompany && <PeriodSelect value={period} onChange={setPeriod} />}
             {showCompany && (
@@ -87,12 +103,7 @@ export default function DashboardHome({
               </button>
             )}
             <div className="flex rounded-xl border border-[#d5e2d2] bg-[#eef3ec] p-1 dark:border-slate-700 dark:bg-slate-900">
-              {(
-                [
-                  { id: "company", label: "Company overview", icon: "tabler:building" },
-                  { id: "mine", label: "My dashboard", icon: "tabler:layout-dashboard" },
-                ] as const
-              ).map((t) => (
+              {tabs.map((t) => (
                 <button
                   key={t.id}
                   type="button"
@@ -116,7 +127,15 @@ export default function DashboardHome({
         )}
       </div>
 
-      {showCompany ? <CompanyDashboard slug={slug} period={period} hideAmounts={!showAmounts} /> : <MyDashboard slug={slug} />}
+      {showCompany ? (
+        <CompanyDashboard slug={slug} period={period} hideAmounts={!showAmounts} />
+      ) : view === "sales" && canSales ? (
+        <SalesManagerDashboard slug={slug} />
+      ) : view === "purchase" && canPurchase ? (
+        <PurchaseManagerDashboard slug={slug} />
+      ) : (
+        <MyDashboard slug={slug} />
+      )}
     </div>
   );
 }

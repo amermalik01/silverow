@@ -14,6 +14,7 @@ import { initializeFinanceSetup } from "./financeSetup";
 
 import { initializeSalesDefaults } from "@/lib/bootstrap/sales";
 import { initializePurchaseDefaults } from "@/lib/bootstrap/purchases";
+import { ensureDashboardSetup, ensureDefaultRoles } from "@/lib/services/dashboard/dashboard-setup";
 
 export async function initializeCompany(
   client: PoolClient,
@@ -48,6 +49,10 @@ export async function initializeCompany(
 
   // Purchase master data
   await initializePurchaseDefaults(client, companyId);
+
+  // Default roles: Sales Manager and Purchase Manager (Procurement Head)
+  await ensureDashboardSetup();
+  await ensureDefaultRoles(client, companyId);
 }
 
 /* import { PoolClient } from "pg";

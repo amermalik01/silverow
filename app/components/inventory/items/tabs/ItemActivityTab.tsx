@@ -113,8 +113,9 @@ function renderMovementCell(
           {row.transaction_no || "—"}
         </Link>
       ) : (
-        <span className="font-medium">{row.transaction_no || "—"}</span>
+        <span className="text-center">{"—"}</span>
       );
+      {/* row.transaction_no ||  */}
 
     case "invoice_no":
       return row.invoice_no ? (
@@ -230,7 +231,7 @@ export default function ItemActivityTab({ itemId }: Props) {
     <div className="space-y-4">
       <div className="flex flex-col gap-1">
         <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-          Movement Transactions
+          Activity
         </h3>
 
         <p className="text-xs text-slate-500 dark:text-slate-400">
