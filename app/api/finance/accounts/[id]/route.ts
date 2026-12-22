@@ -1,11 +1,12 @@
 // api/finance/accounts/[id]/route.ts
 
 import { NextResponse } from "next/server";
+import { deleteUnusedAccount, withFinancePermission } from "@/lib/services/finance/finance-access";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { accountFormSchema } from "@/lib/validations/account.schema";
 
-export async function GET(
+async function handleGET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -28,7 +29,7 @@ export async function GET(
   return NextResponse.json(result.rows[0]);
 }
 
-export async function PUT(
+async function handlePUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -126,3 +127,16 @@ export async function PUT(
     );
   }
 }
+
+/** Deletes an account that nothing uses yet (no sub-accounts, entries, journal lines or setup links). */
+async function handleDELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const companyId = await getCompanyId();
+  if (!companyId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { id } = await params;
+  return deleteUnusedAccount(companyId, id);
+}
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const GET = withFinancePermission([["chart_of_accounts", "view"], ["gl_journal", "view"], ["customer_journal", "view"], ["supplier_journal", "view"], ["item_journal", "view"], ["opening_balance", "view"]], handleGET);
+export const PUT = withFinancePermission([["chart_of_accounts", "edit"]], handlePUT);
+export const DELETE = withFinancePermission([["chart_of_accounts", "delete"]], handleDELETE);

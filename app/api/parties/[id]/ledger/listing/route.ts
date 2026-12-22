@@ -1,6 +1,7 @@
 // app/api/parties/[id]/ledger/listing/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { guardPartyRecord } from "@/lib/services/parties/party-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
 
@@ -55,10 +56,9 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const companyId = await getCompanyId();
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  const guard = await guardPartyRecord((await params).id, "view", "any");
+  if (guard instanceof NextResponse) return guard;
+  const companyId = guard.access.companyId;
 
     const { id: partyId } = await params;
     const body = await req.json();

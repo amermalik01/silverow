@@ -8,7 +8,7 @@ import { FaDepreciationService } from "@/lib/services/fixed-assets/fa-depreciati
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export const GET = faRoute("Load depreciation schedule", async ({ request, actor }) => {
+export const GET = faRoute("view", "Load depreciation schedule", async ({ request, actor }) => {
   const q = request.nextUrl.searchParams;
   const now = new Date();
   const period = q.get("period") || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;

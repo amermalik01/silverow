@@ -1,10 +1,11 @@
 // /app/api/finance/general-journal/[id]/posted-entries/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { byJournalId, withFinancePermission } from "@/lib/services/finance/finance-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
 
-export async function POST(
+async function handlePOST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -89,3 +90,6 @@ export async function POST(
     );
   }
 }
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const POST = withFinancePermission([["gl_journal", "view"], ["customer_journal", "view"], ["supplier_journal", "view"]], handlePOST, { resolve: byJournalId("view") });

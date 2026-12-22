@@ -1,6 +1,7 @@
 // app/api/parties/[id]/convert/route.ts
 
 import { NextResponse } from "next/server";
+import { guardPartyRecord, partyDenied, type PartyRole } from "@/lib/services/parties/party-access";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 
@@ -11,13 +12,9 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
 
-  const companyId = await getCompanyId();
-  if (!companyId) {
-    return NextResponse.json(
-      { error: "Unauthorized operation sequence blocked." },
-      { status: 401 },
-    );
-  }
+  const guard = await guardPartyRecord((await params).id, "view", "any");
+  if (guard instanceof NextResponse) return guard;
+  const companyId = guard.access.companyId;
 
   const { id: partyId } = await params;
 
@@ -30,6 +27,16 @@ export async function PATCH(
         { error: "Invalid target conversion type requested." },
         { status: 400 },
       );
+    }
+
+    // Lead → Customer needs Convert on CRM leads; Vendor → Supplier needs Convert on SRM vendors.
+    // A party that isn't a lead / vendor can only be given the role with Add on that area.
+    const source: PartyRole = targetType === "to_customer" ? "is_crm_lead" : "is_srm_vendor";
+    const target: PartyRole = targetType === "to_customer" ? "is_customer" : "is_supplier";
+    if (guard.roles.includes(source)) {
+      if (!guard.access.can(source, "convert")) return partyDenied("convert", [source]);
+    } else if (!guard.access.can(target, "create")) {
+      return partyDenied("create", [target]);
     }
 
     const client = await pool.connect();

@@ -10,6 +10,6 @@ export const revalidate = 0;
 
 type P = { id: string };
 
-export const GET = faRoute<P>("Load asset transfer", async ({ actor, params }) => ({ data: await FaTransferService.get(actor.companyId, params.id) }));
+export const GET = faRoute<P>("view", "Load asset transfer", async ({ actor, params }) => ({ data: await FaTransferService.get(actor.companyId, params.id) }));
 
-export const DELETE = faRoute<P>("Cancel asset transfer", async ({ actor, params }) => ({ data: await FaTransferService.cancel(actor, params.id) }));
+export const DELETE = faRoute<P>("delete", "Cancel asset transfer", async ({ actor, params }) => ({ data: await FaTransferService.cancel(actor, params.id) }));

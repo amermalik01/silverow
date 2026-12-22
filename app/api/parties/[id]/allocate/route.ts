@@ -1,6 +1,7 @@
 // app/api/parties/[id]/allocate/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { guardPartyRecord } from "@/lib/services/parties/party-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
 import { AllocationService } from "@/lib/services/payments/allocation.service";
@@ -11,10 +12,9 @@ export async function POST(
 ) {
   const client = await pool.connect();
   try {
-    const companyId = await getCompanyId();
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  const guard = await guardPartyRecord((await params).id, "edit", "any");
+  if (guard instanceof NextResponse) return guard;
+  const companyId = guard.access.companyId;
 
     const { id: partyId } = await params;
     const body = await req.json();

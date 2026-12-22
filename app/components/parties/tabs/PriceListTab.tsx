@@ -84,6 +84,9 @@ type Props = {
   onRequestEdit?: () => void;
   onSave?: () => void;
   onImportExport?: (mode: "import" | "export") => void;
+  /** Role permissions: Import needs Edit, Export needs Export. */
+  canImport?: boolean;
+  canExport?: boolean;
 };
 
 /** A party can have at most this many price lists. */
@@ -153,6 +156,8 @@ export default function PriceListTab({
   onRequestEdit,
   onSave,
   onImportExport,
+  canImport = true,
+  canExport = true,
 }: Props) {
   const [selectedListIdx, setSelectedListIdx] = useState<number>(0);
   const [activeItemIdx, setActiveItemIdx] = useState<number | null>(null);
@@ -1022,6 +1027,7 @@ export default function PriceListTab({
                   <option value="tiered">Volume Discount</option>
                 </select>
 
+                {(canImport || canExport) && (
                 <div className="relative">
                   <button
                     type="button"
@@ -1035,6 +1041,7 @@ export default function PriceListTab({
 
                   {importExportOpen && (
                     <div className="absolute right-0 top-9 z-20 w-36 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161D] shadow-lg py-1 text-sm">
+                      {canImport && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1045,6 +1052,8 @@ export default function PriceListTab({
                       >
                         Import Prices
                       </button>
+                      )}
+                      {canExport && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1055,9 +1064,11 @@ export default function PriceListTab({
                       >
                         Export CSV / Excel
                       </button>
+                      )}
                     </div>
                   )}
                 </div>
+                )}
 
                 {!isReadonly && (
                   <Button

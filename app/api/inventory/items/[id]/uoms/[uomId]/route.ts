@@ -1,6 +1,7 @@
 // app/api/inventory/items/[id]/uoms/[uomId]/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
 
 import { pool } from "@/lib/db";
 
@@ -15,7 +16,7 @@ type Params = {
   }>;
 };
 
-export async function PUT(
+async function handlePUT(
   req: NextRequest,
   { params }: Params,
 ) {
@@ -118,7 +119,7 @@ export async function PUT(
   }
 }
 
-export async function DELETE(
+async function handleDELETE(
   _req: Request,
   { params }: Params,
 ) {
@@ -161,3 +162,7 @@ export async function DELETE(
     );
   }
 }
+
+// Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts
+export const PUT = withItemPermission("edit", handlePUT);
+export const DELETE = withItemPermission("edit", handleDELETE);

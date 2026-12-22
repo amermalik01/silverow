@@ -1,6 +1,7 @@
 // api/inventory/items/[id]/warehouse-stock/route.ts
 
 import { NextResponse } from "next/server";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
 import { pool } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -11,7 +12,7 @@ type Params = {
   }>;
 };
 
-export async function GET(request: Request, { params }: Params) {
+async function handleGET(request: Request, { params }: Params) {
   const session = await getServerSession(authOptions);
 
   if (!session) {
@@ -68,3 +69,6 @@ export async function GET(request: Request, { params }: Params) {
 
   return NextResponse.json(result.rows);
 }
+
+// Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts
+export const GET = withItemPermission("view", handleGET);

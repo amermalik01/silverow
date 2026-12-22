@@ -1,18 +1,18 @@
 // app/api/opportunities/[oppId]/route.ts
 
 import { NextResponse } from "next/server";
+import { guardPartyRecord } from "@/lib/services/parties/party-access";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 
 
 export async function PUT(
   req: Request,
-  { params }: { params: Promise<{ oppId: string }> }
+  { params }: { params: Promise<{ id: string; oppId: string }> }
 ) {
-  const companyId = await getCompanyId();
-  if (!companyId) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const guard = await guardPartyRecord((await params).id, "edit", "any");
+  if (guard instanceof NextResponse) return guard;
+  const companyId = guard.access.companyId;
 
   const { oppId } = await params;
 
@@ -66,7 +66,7 @@ export async function PUT(
         stage = $20,
         status = $21,
         updated_at = NOW()
-       WHERE id = $22 AND company_id = $23
+       WHERE id = $22 AND company_id = $23 AND party_id = $24
        RETURNING *`,
       [
         name,
@@ -92,6 +92,7 @@ export async function PUT(
         status || "active",
         oppId,
         companyId,
+        (await params).id,
       ]
     );
 

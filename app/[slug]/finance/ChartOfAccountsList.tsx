@@ -10,6 +10,9 @@ import LedgerDrilldownModal from "@/app/components/finance/LedgerDrilldownModal"
 import AccountFormModal from "@/app/components/finance/AccountFormModal";
 import { useLoader } from "@/app/context/LoaderContext";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
+import { GeneralConfirmModal } from "@/app/components/shared/modals/GeneralConfirmModal";
+import { useFinanceAccess } from "@/app/components/finance/hooks/useFinanceAccess";
+import { toast } from "sonner";
 
 type GLAccountType =
   | "Category"
@@ -117,6 +120,28 @@ export default function ChartOfAccountsList() {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
   const [reloadKey, setReloadKey] = useState(0);
   const { show, hide } = useLoader();
+
+  // Role permissions (Chart of Accounts): Add / Edit / Delete buttons.
+  const access = useFinanceAccess("chart_of_accounts");
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; code: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const deleteAccount = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/finance/accounts/${deleteTarget.id}`, { method: "DELETE" });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error || "The account could not be deleted.");
+      toast.success(`Account ${deleteTarget.code} deleted.`);
+      setDeleteTarget(null);
+      setReloadKey((k) => k + 1);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The account could not be deleted.");
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   /* Create / edit account modal */
   const [accountModal, setAccountModal] = useState<
@@ -271,6 +296,7 @@ export default function ChartOfAccountsList() {
             />
             Refresh
           </button>
+          {access.canCreate && (
           <button
             type="button"
             onClick={() => setAccountModal({ mode: "create" })}
@@ -279,6 +305,7 @@ export default function ChartOfAccountsList() {
             <Icon icon="tabler:plus" className="text-base" />
             New Account
           </button>
+          )}
         </div>
       </div>
 
@@ -543,6 +570,7 @@ export default function ChartOfAccountsList() {
                           >
                             <Icon icon="tabler:report-search" className="h-3.5 w-3.5" />
                           </button>
+                          {access.canEdit && (
                           <button
                             type="button"
                             onClick={() =>
@@ -557,6 +585,17 @@ export default function ChartOfAccountsList() {
                           >
                             <Icon icon="tabler:edit" className="h-3.5 w-3.5" />
                           </button>
+                          )}
+                          {access.canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget({ id: acc.id, code: acc.code, name: acc.name })}
+                              title="Delete account"
+                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:border-rose-400 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+                            >
+                              <Icon icon="tabler:trash" className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -580,6 +619,20 @@ export default function ChartOfAccountsList() {
           }}
         />
       )}
+
+      <GeneralConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Account"
+        message={
+          <span>
+            Delete account <strong>{deleteTarget?.code} · {deleteTarget?.name}</strong>? Accounts that have sub-accounts or are
+            used anywhere can&apos;t be deleted; set them to inactive instead.
+          </span>
+        }
+        onConfirm={() => void deleteAccount()}
+        onCancel={() => setDeleteTarget(null)}
+        loading={deleting}
+      />
 
       {selectedAccount && (
         <LedgerDrilldownModal

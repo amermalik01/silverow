@@ -1,9 +1,10 @@
 // /api/finance/journal/[id]/route.ts
 
 import { NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { pool } from "@/lib/db";
 
-export async function GET(
+async function handleGET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -41,7 +42,7 @@ export async function GET(
   }
 }
 
-export async function PUT(
+async function handlePUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -99,3 +100,7 @@ export async function PUT(
     client.release();
   }
 }
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const GET = withFinancePermission([["gl_journal", "view"]], handleGET);
+export const PUT = withFinancePermission([["gl_journal", "edit"]], handlePUT, { postFlagModule: "gl_journal" });

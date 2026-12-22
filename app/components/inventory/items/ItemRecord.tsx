@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@iconify/react";
 import { useLoader } from "@/app/context/LoaderContext";
+import { usePermissions } from "@/lib/hooks/usePermissions";
 
 import ItemDetailHeader from "./ItemDetailHeader";
 import GeneralTab from "./tabs/GeneralTab";
@@ -70,9 +71,12 @@ const defaultItemForm: ItemFormData = {
 export default function ItemRecord({
   id,
   slug,
-  isReadonly: isReadonlyProp = false,
+  isReadonly: isReadonlyIn = false,
 }: Props) {
   const router = useRouter();
+  /* Role permissions: without Items → Edit (Add for a new item) the record opens read-only */
+  const { ready: permissionsReady, can } = usePermissions();
+  const isReadonlyProp = isReadonlyIn || (permissionsReady && !can(id ? "product.edit" : "product.create"));
   const { show, hide } = useLoader();
 
   const [activeTab, setActiveTab] = useState("general");

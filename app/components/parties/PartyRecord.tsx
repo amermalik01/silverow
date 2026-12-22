@@ -4,6 +4,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { usePermissions } from "@/lib/hooks/usePermissions";
+import type { PermissionCode } from "@/types/rbac";
 import { Icon } from "@iconify/react";
 import { toast } from "sonner";
 
@@ -191,13 +193,29 @@ const NEW_RECORD_LABELS: Record<string, string> = {
   supplier: "New Supplier",
 };
 
+/** Setup › Roles permission module of each party screen. */
+const PERMISSION_MODULE: Partial<Record<Props["module"], string>> = {
+  crm: "crm_lead",
+  srm: "srm",
+  customer: "customer",
+  supplier: "supplier",
+};
+
 export default function PartyRecord({
   id,
   module,
   slug,
-  isReadonly: isReadonlyProp = false,
+  isReadonly: isReadonlyIn = false,
 }: Props) {
   const router = useRouter();
+
+  /* Role permissions: without Edit (or Add for a new record) the record opens read-only */
+  const { ready: permissionsReady, can } = usePermissions();
+  const permissionModule = PERMISSION_MODULE[module];
+  const allowed = (action: "create" | "edit" | "export") =>
+    !permissionModule || !permissionsReady || can(`${permissionModule}.${action}` as PermissionCode);
+  const isReadonlyProp = isReadonlyIn || !allowed(id ? "edit" : "create");
+  const canExport = allowed("export");
   const isNew = !id;
 
   const [activeTab, setActiveTab] = useState("general");
@@ -928,6 +946,8 @@ export default function PartyRecord({
               onRequestEdit={
                 isReadonlyProp ? undefined : () => setIsEditing(true)
               }
+              canImport={!isReadonlyProp}
+              canExport={canExport}
             />
           )}
 

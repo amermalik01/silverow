@@ -13,7 +13,7 @@ export interface ClientAccess {
 const OPEN_PATHS = new Set(["/", "/dashboard", "/profile"]);
 
 const ROUTE_RULES: Record<string, RouteRequirement> = {
-  "/finance/chart-of-accounts": "finance.view",
+  "/finance/chart-of-accounts": "chart_of_accounts.view",
   "/finance/general-journal": "gl_journal.view",
   "/finance/customer-journal": "customer_journal.view",
   "/finance/supplier-journal": "supplier_journal.view",
@@ -22,6 +22,7 @@ const ROUTE_RULES: Record<string, RouteRequirement> = {
 
   "/sales/prospects": "prospect.view",
   "/sales/customer": "customer.view",
+  "/sales/crm": "crm_lead.view",
   "/sales/quotes": "sales_quotation.view",
   "/sales/orders": "sales_order.view",
   "/sales/invoices": "sales_invoice.view",
@@ -40,6 +41,8 @@ const ROUTE_RULES: Record<string, RouteRequirement> = {
   "/inventory/items": "product.view",
   "/inventory/transfer-stock": "transfer_stock.view",
   "/inventory": "inventory.view",
+
+  "/fixed-assets": "fixed_asset.view",
 
   "/support/tickets": "support_ticket.view",
   "/support": "support.view",
@@ -60,9 +63,27 @@ const ROUTE_RULES: Record<string, RouteRequirement> = {
   "/hr": "hr.view",
 
   "/setup/hr": "hr_roles.view",
+  // Setup › Finance: the opening balance tabs; the other finance setup pages stay admin-only.
+  "/setup/finance/posting-date-range": "admin",
+  "/setup/finance/posting-groups": "admin",
+  "/setup/finance/posting-setup": "admin",
+  "/setup/finance/vat-business-posting-groups": "admin",
+  "/setup/finance/vat-posting-setup": "admin",
+  "/setup/finance/vat-product-posting-groups": "admin",
+  "/setup/finance/vat-rates": "admin",
+  "/setup/finance": "opening_balance.view",
   "/setup/data-migration": "data_migration.view",
   "/setup": "admin",
 };
+
+const FINANCE_AREAS = new Set([
+  "chart_of_accounts",
+  "gl_journal",
+  "customer_journal",
+  "supplier_journal",
+  "item_journal",
+  "opening_balance",
+]);
 
 const RULE_PREFIXES = Object.keys(ROUTE_RULES).sort(
   (a, b) => b.length - a.length,
@@ -93,6 +114,8 @@ export function requirementForPath(path: string): RouteRequirement | null {
 
   if (path.endsWith("/new")) return `${moduleName}.create`;
   if (path.endsWith("/edit")) return `${moduleName}.edit`;
+  // Finance pages open new records at /create.
+  if (path.startsWith("/finance/") && path.endsWith("/create")) return `${moduleName}.create`;
 
   return rule;
 }
@@ -111,7 +134,13 @@ export function meetsRequirement(
     return false;
   }
 
-  return access.permissions.has(requirement);
+  if (access.permissions.has(requirement)) return true;
+
+  // "Finance (main area)" permissions count for every finance area.
+  const [area, action] = String(requirement).split(".");
+  if (FINANCE_AREAS.has(area) && access.permissions.has(`finance.${action}`)) return true;
+
+  return false;
 }
 
 export function canOpenPath(

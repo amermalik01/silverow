@@ -1,6 +1,7 @@
 // app/api/parties/[id]/ledger/[entryId]/allocations/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { partyAccess, partyDenied, partyRolesOf } from "@/lib/services/parties/party-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
 
@@ -9,10 +10,16 @@ export async function GET(
   { params }: { params: Promise<{ id: string; entryId: string }> },
 ) {
   try {
-    const companyId = await getCompanyId();
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    // The party's own screens (View on its area) or the journals that show these allocations
+    const access = await partyAccess();
+    if (access instanceof NextResponse) return access;
+    const companyId = access.companyId;
+    const roles = (await partyRolesOf(companyId, (await params).id)) ?? [];
+    const allowed =
+      access.isAdmin ||
+      roles.some((r) => access.can(r, "view")) ||
+      ["customer_journal.view", "supplier_journal.view", "gl_journal.view", "finance.view"].some((code) => access.has(code));
+    if (!allowed) return partyDenied("view", roles);
 
     const { entryId } = await params;
     const { searchParams } = new URL(req.url);

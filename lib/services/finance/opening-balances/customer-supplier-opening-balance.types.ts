@@ -1,17 +1,13 @@
 // lib/services/finance/opening-balances/customer-supplier-opening-balance.types.ts
 
+import type { ObStatus, PartyDocType } from "@/lib/finance/opening-balance-rules";
+
 export type OpeningBalancePartyType = "customer" | "supplier";
 
-export type OpeningBalanceDocumentType =
-  | "Invoice"
-  | "Credit Note"
-  | "Debit Note"
-  | "Payment"
-  | "Refund";
+export type OpeningBalanceDocumentType = PartyDocType;
 
 export type OpeningBalanceRow = {
   id: string;
-
   company_id: string;
 
   party_id: string;
@@ -23,51 +19,24 @@ export type OpeningBalanceRow = {
   doc_type: OpeningBalanceDocumentType;
   doc_no: string;
   external_ref_no: string;
-
   description: string;
 
+  /** null = company base currency */
   currency_id: string | null;
   currency_code: string;
 
+  /** In the document currency. */
   debit: number;
   credit: number;
-
   exchange_rate: number;
 
+  /** (debit - credit) × exchange rate, in the base currency. */
   amount_lcy: number;
+
+  status: ObStatus;
+  posted_at: string | null;
+  general_ledger_document_no: string | null;
 
   created_at: string;
   updated_at: string;
-};
-
-export type OpeningBalanceInput = {
-  party_id: string;
-
-  party_code?: string | null;
-  party_name?: string | null;
-
-  posting_date: string;
-
-  doc_type: OpeningBalanceDocumentType;
-  doc_no?: string | null;
-  external_ref_no?: string | null;
-
-  description?: string | null;
-
-  currency_id?: string | null;
-  currency_code: string;
-
-  debit?: number;
-  credit?: number;
-
-  exchange_rate?: number;
-};
-
-export type OpeningBalanceCreatePayload = {
-  lines: OpeningBalanceInput[];
-};
-
-export type OpeningBalanceQuery = {
-  partyId?: string;
-  id?: string;
 };

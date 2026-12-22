@@ -1,11 +1,12 @@
 // app/api/finance/settlements/apply/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
 import { AllocationService } from "@/lib/services/payments/allocation.service";
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const client = await pool.connect();
 
   try {
@@ -53,3 +54,6 @@ export async function POST(req: NextRequest) {
     client.release();
   }
 }
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const POST = withFinancePermission([["finance", "post"], ["customer_journal", "post"], ["supplier_journal", "post"]], handlePOST);

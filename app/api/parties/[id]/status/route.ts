@@ -1,6 +1,7 @@
 // app/api/parties/[id]/status/route.ts
 
 import { NextResponse } from "next/server";
+import { guardPartyRecord } from "@/lib/services/parties/party-access";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 
@@ -10,14 +11,9 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const companyId = await getCompanyId();
-
-  if (!companyId) {
-    return NextResponse.json(
-      { error: "Unauthorized operation." },
-      { status: 401 },
-    );
-  }
+  const guard = await guardPartyRecord((await params).id, "edit", "any");
+  if (guard instanceof NextResponse) return guard;
+  const companyId = guard.access.companyId;
 
   const { id: partyId } = await params;
 

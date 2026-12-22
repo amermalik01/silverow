@@ -1,6 +1,7 @@
 // api/finance/accounts/predata/route.ts
 
 import { NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 
@@ -11,7 +12,7 @@ interface DropdownItem {
   endRangeCode: string;
 }
 
-export async function POST() {
+async function handlePOST() {
   const companyId = await getCompanyId();
   if (!companyId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -64,3 +65,6 @@ export async function POST() {
     );
   }
 }
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const POST = withFinancePermission([["chart_of_accounts", "view"]], handlePOST);

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@iconify/react";
 import QuickActionsCard from "@/app/components/shared/QuickActionsCard";
+import { usePermissions } from "@/lib/hooks/usePermissions";
 import { KpiCard } from "@/app/components/dashboard/dashboardUi";
 import { KPI_TONE_ORDER } from "@/app/components/shared/kpiTones";
 
@@ -137,6 +138,7 @@ type Props = {
 };
 
 export default function ItemDashboard({ slug, period, onViewAll }: Props) {
+  const { can } = usePermissions();
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
   const [loadedKey, setLoadedKey] = useState("");
@@ -235,7 +237,7 @@ export default function ItemDashboard({ slug, period, onViewAll }: Props) {
   const hasMovements = movementRows.some((r) => r.in > 0 || r.out > 0);
 
   const quickActions = [
-    { label: "Add New Item", icon: "tabler:plus", href: `/${slug}/inventory/items/new` },
+    ...(can("product.create") ? [{ label: "Add New Item", icon: "tabler:plus", href: `/${slug}/inventory/items/new` }] : []),
     { label: "Create Purchase Order", icon: "tabler:shopping-cart", href: `/${slug}/purchases/purchase-orders/create` },
     { label: "Item Categories", icon: "tabler:category", href: `/${slug}/setup/inventory/categories` },
     { label: "Warehouses", icon: "tabler:building-warehouse", href: `/${slug}/setup/inventory/warehouses` },

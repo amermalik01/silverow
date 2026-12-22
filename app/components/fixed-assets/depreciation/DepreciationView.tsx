@@ -30,6 +30,7 @@ import {
   makeFaMoney,
 } from "../faUi";
 import { useFaLookups } from "../hooks/useFaLookups";
+import { useFaAccess } from "../hooks/useFaAccess";
 import { JournalPreviewCard, LineStateBadge, RunHistoryCard, RunSummaryCard, monthLabel, type RunOptions } from "./depreciationParts";
 
 const PAGE_SIZE = 25;
@@ -42,6 +43,7 @@ type Pending = { kind: "draft" | "run" | "post" | "delete"; run?: FaDepreciation
 
 export default function DepreciationView({ slug }: { slug: string }) {
   const { categories, locations } = useFaLookups();
+  const access = useFaAccess();
 
   const [draft, setDraft] = useState<Filters>({ period: thisMonth(), categoryId: "", locationId: "", method: "", search: "", show: "due" });
   const [filters, setFilters] = useState<Filters>(draft);
@@ -54,6 +56,8 @@ export default function DepreciationView({ slug }: { slug: string }) {
   const [postingDate, setPostingDate] = useState("");
   const [notes, setNotes] = useState("");
   const [options, setOptions] = useState<RunOptions>({ validate: true, preview: true, postToGl: true });
+  /* Without the Post permission a run can only be saved as a draft */
+  const runOptions: RunOptions = { ...options, postToGl: options.postToGl && access.canPost };
   const [pending, setPending] = useState<Pending>(null);
 
   const money = useMemo(() => makeFaMoney(data?.currencyCode ?? "GBP"), [data?.currencyCode]);
@@ -146,7 +150,7 @@ export default function DepreciationView({ slug }: { slug: string }) {
           : await faFetch<{ data: FaDepreciationRun }>(`/api/fixed-assets/depreciation/runs/${run.id}/post`, { method: "POST" });
         setMessage({ tone: "ok", text: `${res.data.run_no} posted to the G/L as ${res.data.journal_entry_no}.` });
       } else {
-        const post = pending.kind === "run" && options.postToGl;
+        const post = pending.kind === "run" && runOptions.postToGl;
         const res = await faFetch<{ data: FaDepreciationRun }>("/api/fixed-assets/depreciation/runs", {
           method: "POST",
           body: JSON.stringify({ period: filters.period, posting_date: postingDate || undefined, notes, post }),
@@ -160,7 +164,7 @@ export default function DepreciationView({ slug }: { slug: string }) {
       }
     } catch (e) {
       const text = e instanceof Error ? e.message : "Something went wrong.";
-      setMessage({ tone: "error", text: pending.kind === "run" && options.postToGl ? `${text} (A draft may have been saved; you can post it once fixed.)` : text });
+      setMessage({ tone: "error", text: pending.kind === "run" && runOptions.postToGl ? `${text} (A draft may have been saved; you can post it once fixed.)` : text });
     } finally {
       setBusy(false);
       setPending(null);
@@ -231,9 +235,9 @@ export default function DepreciationView({ slug }: { slug: string }) {
       body: `A draft run for ${data?.period.label ?? ""} will be saved with ${s?.dueCount ?? 0} assets (${money.precise(s?.dueAmount ?? 0)}). Nothing is posted yet.`,
     },
     run: {
-      title: options.postToGl ? "Run and post depreciation?" : "Run depreciation?",
-      label: options.postToGl ? "Run & Post" : "Run",
-      body: options.postToGl
+      title: runOptions.postToGl ? "Run and post depreciation?" : "Run depreciation?",
+      label: runOptions.postToGl ? "Run & Post" : "Run",
+      body: runOptions.postToGl
         ? `${money.precise(s?.dueAmount ?? 0)} of depreciation on ${s?.dueCount ?? 0} assets will be posted to the G/L for ${data?.period.label ?? ""}. Posted months can't be run again.`
         : `A draft run for ${data?.period.label ?? ""} will be created. Post it from "Post Journal" when it is checked.`,
     },
@@ -266,7 +270,7 @@ export default function DepreciationView({ slug }: { slug: string }) {
           <button
             type="button"
             onClick={() => setPending({ kind: "draft" })}
-            disabled={busy || !data || posted || blocked}
+            disabled={busy || !data || posted || blocked || !access.canCreate}
             className={btnSecondary}
             title={posted ? "This month is posted" : run ? "Recalculate and replace the draft" : "Save a draft run"}
           >
@@ -276,14 +280,14 @@ export default function DepreciationView({ slug }: { slug: string }) {
           <button
             type="button"
             onClick={() => setPending({ kind: "post" })}
-            disabled={busy || !run || posted || Boolean(data?.missingAccounts.length)}
+            disabled={busy || !run || posted || Boolean(data?.missingAccounts.length) || !access.canPost}
             className={btnSecondary}
             title={!run ? "Save a draft first" : posted ? "Already posted" : "Post the draft run to the G/L"}
           >
             <Icon icon="tabler:send" className="text-emerald-600" />
             Post Journal
           </button>
-          <button type="button" onClick={() => setPending({ kind: "run" })} disabled={busy || !data || posted || blocked} className={btnPrimary}>
+          <button type="button" onClick={() => setPending({ kind: "run" })} disabled={busy || !data || posted || blocked || !access.canCreate} className={btnPrimary}>
             <Icon icon="tabler:player-play" />
             Run Depreciation
           </button>
@@ -558,7 +562,8 @@ export default function DepreciationView({ slug }: { slug: string }) {
             notes={notes}
             onNotes={setNotes}
             options={options}
-            onOptions={setOptions}
+            onOptions={(o) => setOptions({ ...o, postToGl: o.postToGl && access.canPost })}
+            canPost={access.canPost}
             checks={checks}
           />
           {options.preview && <JournalPreviewCard lines={data?.journalPreview ?? []} money={money} posted={posted} />}
@@ -567,7 +572,7 @@ export default function DepreciationView({ slug }: { slug: string }) {
             money={money}
             currentPeriod={filters.period}
             onOpen={(period) => applyFilters({ period })}
-            onDelete={(r) => setPending({ kind: "delete", run: r })}
+            onDelete={access.canDelete ? (r) => setPending({ kind: "delete", run: r }) : undefined}
           />
         </div>
       </div>

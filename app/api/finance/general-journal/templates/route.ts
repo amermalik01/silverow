@@ -2,6 +2,7 @@
 // GET: saved general journal templates. POST { name, data }: save one (same name overwrites).
 
 import { NextRequest, NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { getServerSession } from "next-auth";
 
 import { authOptions } from "@/lib/auth";
@@ -10,7 +11,7 @@ import { JournalTemplateService, cleanTemplateData } from "@/lib/services/financ
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function handleGET() {
   try {
     const companyId = await getCompanyId();
     if (!companyId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -22,7 +23,7 @@ export async function GET() {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const companyId = await getCompanyId();
     if (!companyId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -44,3 +45,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Could not save the template." }, { status: 500 });
   }
 }
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const GET = withFinancePermission([["gl_journal", "view"]], handleGET);
+export const POST = withFinancePermission([["gl_journal", "create"]], handlePOST);

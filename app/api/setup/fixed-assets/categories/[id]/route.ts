@@ -10,11 +10,11 @@ export const revalidate = 0;
 
 type P = { id: string };
 
-export const PUT = faRoute<P>("Save asset category", async ({ request, actor, params }) =>
+export const PUT = faRoute<P>("admin", "Save asset category", async ({ request, actor, params }) =>
   FaSetupService.saveCategory(actor.companyId, await readJson(request), params.id),
 );
 
-export const DELETE = faRoute<P>("Delete asset category", async ({ actor, params }) => {
+export const DELETE = faRoute<P>("admin", "Delete asset category", async ({ actor, params }) => {
   await FaSetupService.deleteCategory(actor.companyId, params.id);
   return { ok: true };
 });

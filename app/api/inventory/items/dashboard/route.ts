@@ -1,6 +1,7 @@
 // app/api/inventory/items/dashboard/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
 
@@ -59,7 +60,7 @@ const STOCK_CTE = `
 /* Reorder point (column read via jsonb so a missing column cannot break the query) */
 const REORDER = `COALESCE(NULLIF(to_jsonb(i)->>'reorder_qty', '')::numeric, 0)`;
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const companyId = await getCompanyId();
     if (!companyId) {
@@ -319,3 +320,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Failed to load dashboard." }, { status: 500 });
   }
 }
+
+// Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts
+export const GET = withItemPermission("view", handleGET);

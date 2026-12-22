@@ -1,6 +1,7 @@
 // app/api/finance/general-journal/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { JournalService } from "@/lib/services/journal.service";
 
@@ -47,7 +48,7 @@ function checkGeneralJournal(body: { entry_date?: string; description?: string; 
   return null;
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const companyId = await getCompanyId();
     if (!companyId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -76,7 +77,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const companyId = await getCompanyId();
     if (!companyId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -225,3 +226,7 @@ export async function POST(req: NextRequest) {
     );
   }
 } */
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const GET = withFinancePermission([["gl_journal", "view"]], handleGET);
+export const POST = withFinancePermission([["gl_journal", "create"]], handlePOST, { postFlagModule: "gl_journal" });

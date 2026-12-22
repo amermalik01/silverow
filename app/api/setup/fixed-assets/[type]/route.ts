@@ -16,7 +16,7 @@ function listType(type: string) {
   return type;
 }
 
-export const GET = faRoute<P>("Load setup list", async ({ request, actor, params }) => {
+export const GET = faRoute<P>("view", "Load setup list", async ({ request, actor, params }) => {
   const q = request.nextUrl.searchParams;
   return FaSetupService.listItems(actor.companyId, listType(params.type), {
     search: q.get("search") ?? "",
@@ -24,8 +24,7 @@ export const GET = faRoute<P>("Load setup list", async ({ request, actor, params
   });
 });
 
-export const POST = faRoute<P>(
-  "Save setup list item",
+export const POST = faRoute<P>("create", "Save setup list item",
   async ({ request, actor, params }) => FaSetupService.createItem(actor.companyId, listType(params.type), await readJson(request)),
   { status: 201 },
 );

@@ -1,6 +1,7 @@
 // app/api/inventory/items/[id]/status/route.ts
 
 import { NextResponse } from "next/server";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 
@@ -10,7 +11,7 @@ type Props = {
 
 type ItemStatus = "active" | "inactive";
 
-export async function PATCH(req: Request, { params }: Props) {
+async function handlePATCH(req: Request, { params }: Props) {
   const companyId = await getCompanyId();
 
   if (!companyId) {
@@ -85,3 +86,6 @@ export async function PATCH(req: Request, { params }: Props) {
     );
   }
 }
+
+// Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts
+export const PATCH = withItemPermission("edit", handlePATCH);

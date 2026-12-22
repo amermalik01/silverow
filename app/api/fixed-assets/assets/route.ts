@@ -8,7 +8,7 @@ import { FaAssetService } from "@/lib/services/fixed-assets/fa-asset.service";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export const GET = faRoute("Load assets summary", async ({ request, actor }) => {
+export const GET = faRoute("view", "Load assets summary", async ({ request, actor }) => {
   const q = request.nextUrl.searchParams;
   return {
     data: await FaAssetService.summary(actor.companyId, {
@@ -20,8 +20,7 @@ export const GET = faRoute("Load assets summary", async ({ request, actor }) => 
   };
 });
 
-export const POST = faRoute(
-  "Create asset",
+export const POST = faRoute("create", "Create asset",
   async ({ request, actor }) => ({ data: await FaAssetService.create(actor, await readJson(request)) }),
   { status: 201 },
 );

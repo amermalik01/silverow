@@ -1,84 +1,15 @@
 // app/api/finance/opening-balances/supplier/post/route.ts
+// Role permissions: Setup › Roles › Finance › Opening Balances (see lib/services/finance/finance-access.ts).
 
-import { NextRequest, NextResponse } from "next/server";
-import { getCompanyId } from "@/lib/auth/getCompanyId";
-
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { CustomerSupplierOpeningBalanceService } from "@/lib/services/finance/opening-balances/customer-supplier-opening-balance.service";
+import { currentUserId, jsonBody, obHandler, readIds } from "@/lib/services/finance/opening-balances/opening-balance-common";
 
-export async function POST(req: NextRequest) {
-  try {
-    const companyId = await getCompanyId();
+/** POST { ids: [...] }: posts Open lines to the ledgers (all or nothing). */
+const handlePOST = obHandler(async ({ req, companyId }) => {
+  const ids = readIds(await jsonBody(req));
+  const result = await CustomerSupplierOpeningBalanceService.post(companyId, "supplier", ids, await currentUserId());
+  return { ...result, message: `${result.posted} supplier opening balance line${result.posted === 1 ? "" : "s"} posted.` };
+}, "Post supplier opening balances");
 
-    if (!companyId) {
-      return NextResponse.json(
-        { success: false, error: "Unauthorized" },
-        { status: 401 },
-      );
-    }
-
-    const body: unknown = await req.json();
-
-    if (typeof body !== "object" || body === null || Array.isArray(body)) {
-      return NextResponse.json(
-        { success: false, error: "Invalid request body" },
-        { status: 400 },
-      );
-    }
-
-    const payload = body as Record<string, unknown>;
-    const id = typeof payload.id === "string" ? payload.id.trim() : "";
-
-    if (!id) {
-      return NextResponse.json(
-        { success: false, error: "Opening balance record ID is required" },
-        { status: 400 },
-      );
-    }
-
-    const postedBy =
-      typeof payload.postedBy === "string" && payload.postedBy.trim()
-        ? payload.postedBy.trim()
-        : undefined;
-
-    await CustomerSupplierOpeningBalanceService.post(
-      companyId,
-      id,
-      "supplier",
-      postedBy,
-    );
-
-    return NextResponse.json({
-      success: true,
-      message: "Supplier opening balance posted successfully",
-    });
-  } catch (error: unknown) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to post supplier opening balance";
-
-    console.error("Supplier opening balance posting error:", error);
-
-    const status =
-      message === "Opening balance record not found."
-        ? 404
-        : message.includes("Unauthorized")
-          ? 401
-          : message.includes("already been posted") ||
-              message.includes("Only open") ||
-              message.includes("must be greater than zero") ||
-              message.includes("cannot have both") ||
-              message.includes("not configured") ||
-              message.includes("No G/L control account") ||
-              message.includes("posting date") ||
-              message.includes("Posting date") ||
-              message.includes("Invalid opening balance") ||
-              message.includes("local currency") ||
-              message.includes("must be different") ||
-              message.includes("not balanced")
-            ? 400
-            : 500;
-
-    return NextResponse.json({ success: false, error: message }, { status });
-  }
-}
+export const POST = withFinancePermission([["opening_balance", "post"]], handlePOST);

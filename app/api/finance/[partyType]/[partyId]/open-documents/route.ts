@@ -1,10 +1,11 @@
 // app/api/finance/[partyType]/[partyId]/open-documents/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
 
-export async function GET(
+async function handleGET(
   req: NextRequest,
   { params }: { params: Promise<{ partyType: string; partyId: string }> },
 ) {
@@ -150,3 +151,6 @@ export async function GET(
     );
   }
 }
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const GET = withFinancePermission([["finance", "view"], ["customer_journal", "view"], ["supplier_journal", "view"]], handleGET);

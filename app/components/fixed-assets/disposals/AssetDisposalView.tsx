@@ -21,6 +21,7 @@ import { ConfirmModal, FA_BASE, FaSelect, Field, SectionCard, btnPrimary, btnSec
 import { useFaAsset, useFaCurrency, useNextNumber } from "../hooks/useFaAsset";
 import AssetInfoCard from "../shared/AssetInfoCard";
 import AssetLookupModal from "../shared/AssetLookupModal";
+import { useFaAccess } from "../hooks/useFaAccess";
 
 type FormState = {
   id: string;
@@ -67,6 +68,7 @@ type Pending = { kind: "post-new" | "post" | "cancel"; disposal?: FaDisposal } |
 
 export default function AssetDisposalView({ slug }: { slug: string }) {
   const searchParams = useSearchParams();
+  const access = useFaAccess();
   const [form, setForm] = useState<FormState>(blank);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [lookup, setLookup] = useState<"asset" | "customer" | "account" | null>(null);
@@ -473,11 +475,15 @@ export default function AssetDisposalView({ slug }: { slug: string }) {
               <button type="button" onClick={reset} disabled={saving} className={btnSecondary}>
                 {editing ? "Close Draft" : "Clear"}
               </button>
-              <button type="button" onClick={() => validate() && void submit(false)} disabled={saving || disposed} className={btnSecondary}>
+              <button type="button" onClick={() => validate() && void submit(false)} disabled={saving || disposed || !(form.id ? access.canEdit : access.canCreate)} className={btnSecondary}>
                 <Icon icon="tabler:device-floppy" className="text-emerald-600" />
                 Save Draft
               </button>
-              <button type="button" onClick={() => validate() && setPending({ kind: "post-new" })} disabled={saving || disposed} className={btnPrimary}>
+              <button type="button" onClick={() => validate() && setPending({ kind: "post-new" })}
+                disabled={saving || disposed || !access.canPost || !(form.id ? access.canEdit : access.canCreate)}
+                title={access.canPost ? undefined : "You don't have permission to post disposals"}
+                className={btnPrimary}
+              >
                 {saving ? <Icon icon="tabler:loader-2" className="animate-spin" /> : <Icon icon="tabler:send" />}
                 Post Disposal
               </button>
@@ -602,15 +608,21 @@ export default function AssetDisposalView({ slug }: { slug: string }) {
                       <td className="px-3 py-2">
                         {d.status === "DRAFT" && (
                           <span className="flex justify-end gap-1.5">
-                            <button type="button" title="Edit draft" onClick={() => openDraft(d)} className="text-emerald-700 hover:text-emerald-900">
-                              <Icon icon="tabler:pencil" />
-                            </button>
-                            <button type="button" title="Post" onClick={() => setPending({ kind: "post", disposal: d })} className="text-emerald-700 hover:text-emerald-900">
-                              <Icon icon="tabler:send" />
-                            </button>
-                            <button type="button" title="Cancel draft" onClick={() => setPending({ kind: "cancel", disposal: d })} className="text-rose-600 hover:text-rose-800">
-                              <Icon icon="tabler:x" />
-                            </button>
+                            {access.canEdit && (
+                              <button type="button" title="Edit draft" onClick={() => openDraft(d)} className="text-emerald-700 hover:text-emerald-900">
+                                <Icon icon="tabler:pencil" />
+                              </button>
+                            )}
+                            {access.canPost && (
+                              <button type="button" title="Post" onClick={() => setPending({ kind: "post", disposal: d })} className="text-emerald-700 hover:text-emerald-900">
+                                <Icon icon="tabler:send" />
+                              </button>
+                            )}
+                            {access.canDelete && (
+                              <button type="button" title="Cancel draft" onClick={() => setPending({ kind: "cancel", disposal: d })} className="text-rose-600 hover:text-rose-800">
+                                <Icon icon="tabler:x" />
+                              </button>
+                            )}
                           </span>
                         )}
                       </td>

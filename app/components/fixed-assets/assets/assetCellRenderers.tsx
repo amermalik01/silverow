@@ -10,7 +10,7 @@ import { AssetStatusBadge, CategoryChip, FA_BASE, formatDate, type FaMoney } fro
 export function renderAssetCell(
   row: FaAssetListRow,
   columnKey: string,
-  opts: { slug: string; money: FaMoney; onDelete: (row: FaAssetListRow) => void },
+  opts: { slug: string; money: FaMoney; onDelete: (row: FaAssetListRow) => void; canEdit?: boolean; canDelete?: boolean },
 ): ReactNode {
   const href = `/${opts.slug}/${FA_BASE}/assets/${row.id}`;
 
@@ -41,6 +41,12 @@ export function renderAssetCell(
     case "actions":
       return (
         <span className="flex items-center gap-1">
+          {!opts.canEdit && !opts.canDelete && (
+            <Link href={href} title="Open asset" className="flex h-7 w-7 items-center justify-center rounded-md text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40">
+              <Icon icon="tabler:eye" className="text-base" />
+            </Link>
+          )}
+          {opts.canEdit && (
           <Link
             href={`${href}?edit=1`}
             title="Edit asset"
@@ -48,6 +54,8 @@ export function renderAssetCell(
           >
             <Icon icon="tabler:pencil" className="text-base" />
           </Link>
+          )}
+          {opts.canDelete && (
           <button
             type="button"
             title="Delete asset"
@@ -56,6 +64,7 @@ export function renderAssetCell(
           >
             <Icon icon="tabler:trash" className="text-base" />
           </button>
+          )}
         </span>
       );
     default: {

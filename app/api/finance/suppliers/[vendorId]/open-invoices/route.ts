@@ -1,6 +1,7 @@
 // app/api/finance/suppliers/[vendorId]/open-invoices/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import type { QueryResultRow } from "pg";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
@@ -18,7 +19,7 @@ interface OpenInvoiceRow extends QueryResultRow {
   order_no: string | null;
 }
 
-export async function GET(
+async function handleGET(
   _req: NextRequest,
   { params }: { params: Promise<{ vendorId: string }> },
 ) {
@@ -133,3 +134,6 @@ export async function GET(
     );
   }
 } */
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const GET = withFinancePermission([["finance", "view"], ["supplier_journal", "view"]], handleGET);

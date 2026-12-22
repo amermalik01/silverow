@@ -48,7 +48,9 @@ export function RunSummaryCard({
   options,
   onOptions,
   checks,
+  canPost = true,
 }: {
+  canPost?: boolean;
   data: FaDepreciationSchedule | null;
   money: FaMoney;
   postingDate: string;
@@ -119,8 +121,15 @@ export function RunSummaryCard({
             ] as const
           ).map(([key, label]) => (
             <label key={key} className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-              <input type="checkbox" checked={options[key]} onChange={() => toggle(key)} className="h-4 w-4 accent-emerald-700" />
+              <input
+                type="checkbox"
+                checked={key === "postToGl" ? options[key] && canPost : options[key]}
+                disabled={key === "postToGl" && !canPost}
+                onChange={() => toggle(key)}
+                className="h-4 w-4 accent-emerald-700"
+              />
               {label}
+              {key === "postToGl" && !canPost && <span className="text-[11px] text-slate-400">(needs Post permission)</span>}
             </label>
           ))}
         </div>
@@ -196,7 +205,8 @@ export function RunHistoryCard({
   money: FaMoney;
   currentPeriod: string;
   onOpen: (period: string) => void;
-  onDelete: (run: FaDepreciationRun) => void;
+  /** Left out when the user may not delete drafts. */
+  onDelete?: (run: FaDepreciationRun) => void;
 }) {
   return (
     <SectionCard icon="tabler:history" title="Run History" bodyClassName="p-0">
@@ -220,7 +230,7 @@ export function RunHistoryCard({
                   </span>
                 </button>
                 <span className="text-sm font-semibold tabular-nums">{money.precise(r.total_amount)}</span>
-                {r.status === "DRAFT" && (
+                {r.status === "DRAFT" && onDelete && (
                   <button type="button" title="Delete draft" onClick={() => onDelete(r)} className="text-rose-600 hover:text-rose-800">
                     <Icon icon="tabler:trash" />
                   </button>

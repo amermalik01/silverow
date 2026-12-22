@@ -1,6 +1,7 @@
 // app/api/parties/route.ts
 
 import { NextResponse } from "next/server";
+import { partyAccess, partyDenied, PARTY_ROLES, type PartyRole } from "@/lib/services/parties/party-access";
 import { pool } from "@/lib/db";
 import { ensurePartyStatementEmailColumns } from "@/lib/services/parties/party-statement-emails";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
@@ -21,13 +22,9 @@ const ALLOWED_ROLES = [
    ACQUIRE FILTERED DIRECTORY RECORDS (ROLE-BOUND MATRICES)
 ============================================================ */
 export async function GET(req: Request) {
-  const companyId = await getCompanyId();
-  if (!companyId) {
-    return NextResponse.json(
-      { error: "Access Denied. Unauthorized Session Check." },
-      { status: 401 },
-    );
-  }
+  const access = await partyAccess();
+  if (access instanceof NextResponse) return access;
+  const companyId = access.companyId;
 
   const { searchParams } = new URL(req.url);
   const page = Math.max(1, Number(searchParams.get("page") || 1));
@@ -55,6 +52,12 @@ export async function GET(req: Request) {
       );
     }
     whereClauses.push(`${targetedRole} = true`);
+    if (!access.can(targetedRole as PartyRole, "view")) return partyDenied("view", [targetedRole as PartyRole]);
+  } else if (!access.isAdmin) {
+    // No role asked for: only the areas the user may view
+    const viewable = access.rolesWith("view");
+    if (!viewable.length) return partyDenied("view", []);
+    whereClauses.push(`(${viewable.map((r) => `${r} = true`).join(" OR ")})`);
   }
 
   // 2. Process search patterns safely across all codes and metadata fields
@@ -129,13 +132,9 @@ export async function GET(req: Request) {
    2. ADD PARTY (POST /api/parties)
 ============================================================ */
 export async function POST(req: Request) {
-  const companyId = await getCompanyId();
-  if (!companyId) {
-    return NextResponse.json(
-      { error: "Unauthorized operation sequence blocked." },
-      { status: 401 },
-    );
-  }
+  const access = await partyAccess();
+  if (access instanceof NextResponse) return access;
+  const companyId = access.companyId;
 
   try {
     const rawBody = await req.json();
@@ -167,6 +166,11 @@ export async function POST(req: Request) {
 
     const { is_crm_lead, is_srm_vendor, is_customer, is_supplier } =
       validatedAccount;
+
+    // Adding a party needs Add for every role it is created with
+    const newRoles = PARTY_ROLES.filter((r) => ({ is_crm_lead, is_srm_vendor, is_customer, is_supplier })[r] === true);
+    const cannotAdd = newRoles.filter((r) => !access.can(r, "create"));
+    if (cannotAdd.length) return partyDenied("create", cannotAdd);
 
     if (!is_crm_lead && !is_srm_vendor && !is_customer && !is_supplier) {
       return NextResponse.json(

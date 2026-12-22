@@ -10,11 +10,11 @@ export const revalidate = 0;
 
 type P = { id: string };
 
-export const GET = faRoute<P>("Load depreciation run", async ({ actor, params }) => ({
+export const GET = faRoute<P>("view", "Load depreciation run", async ({ actor, params }) => ({
   data: await FaDepreciationService.getRun(actor.companyId, params.id),
 }));
 
-export const DELETE = faRoute<P>("Delete depreciation run", async ({ actor, params }) => {
+export const DELETE = faRoute<P>("delete", "Delete depreciation run", async ({ actor, params }) => {
   await FaDepreciationService.deleteRun(actor.companyId, params.id);
   return { ok: true };
 });

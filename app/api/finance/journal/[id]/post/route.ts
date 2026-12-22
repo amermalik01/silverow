@@ -1,9 +1,10 @@
 // /api/finance/journal/[id]/post/route.ts
 
 import { NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { pool } from "@/lib/db";
 
-export async function POST(
+async function handlePOST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -45,3 +46,6 @@ export async function POST(
     client.release();
   }
 }
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const POST = withFinancePermission([["gl_journal", "post"]], handlePOST);

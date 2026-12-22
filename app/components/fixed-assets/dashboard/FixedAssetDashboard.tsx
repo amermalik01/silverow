@@ -15,12 +15,14 @@ import { KPI_TONE_ORDER } from "@/app/components/shared/kpiTones";
 import { Donut } from "@/app/components/parties/dashboard/PartyDashboard";
 import type { FaDashboard } from "@/types/fixed-asset";
 
+import { useFaAccess } from "../hooks/useFaAccess";
 import { AssetStatusBadge, FA_BASE, SectionCard, btnPrimary, btnSecondary, faFetch, formatDate, makeFaMoney, type FaMoney } from "../faUi";
 
 const DONUT_COLORS = ["#047857", "#0ea5e9", "#8b5cf6", "#f43f5e", "#f59e0b", "#64748b"];
 
 export default function FixedAssetDashboard({ slug }: { slug: string }) {
   const router = useRouter();
+  const access = useFaAccess();
   const [data, setData] = useState<FaDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -81,10 +83,12 @@ export default function FixedAssetDashboard({ slug }: { slug: string }) {
             <Icon icon="tabler:list-details" className="text-base text-emerald-600" />
             Asset Register
           </button>
-          <button type="button" onClick={() => router.push(`${registerHref}/new`)} className={btnPrimary}>
-            <Icon icon="tabler:plus" className="text-base" />
-            Add Asset
-          </button>
+          {access.canCreate && (
+            <button type="button" onClick={() => router.push(`${registerHref}/new`)} className={btnPrimary}>
+              <Icon icon="tabler:plus" className="text-base" />
+              Add Asset
+            </button>
+          )}
         </div>
       </div>
 

@@ -21,6 +21,7 @@ import { FA_STATUS_LABELS } from "@/types/fixed-asset";
 
 import { ConfirmModal, FA_BASE, FaSelect, btnPrimary, btnSecondary, faFetch, inputClass, labelClass, makeFaMoney } from "../faUi";
 import { useFaLookups } from "../hooks/useFaLookups";
+import { useFaAccess } from "../hooks/useFaAccess";
 import { renderAssetCell } from "./assetCellRenderers";
 
 const MODULE_KEY = "fixed_assets";
@@ -29,6 +30,7 @@ const EMPTY_FILTERS: FaAssetFilters = { search: "", categoryId: null, locationId
 export default function AssetRegisterList({ slug }: { slug: string }) {
   const router = useRouter();
   const { categories, locations } = useFaLookups();
+  const access = useFaAccess();
 
   /* Draft filters in the bar; applied with Apply */
   const [draft, setDraft] = useState<FaAssetFilters>(EMPTY_FILTERS);
@@ -127,8 +129,9 @@ export default function AssetRegisterList({ slug }: { slug: string }) {
   }, []);
 
   const renderRowCell = useCallback(
-    (row: FaAssetListRow, columnKey: string) => renderAssetCell(row, columnKey, { slug, money, onDelete: setDeleting }),
-    [slug, money],
+    (row: FaAssetListRow, columnKey: string) =>
+      renderAssetCell(row, columnKey, { slug, money, onDelete: setDeleting, canEdit: access.canEdit, canDelete: access.canDelete }),
+    [slug, money, access.canEdit, access.canDelete],
   );
 
   const apply = () => setFilters({ ...draft, search: (draft.search ?? "").trim() });
@@ -226,10 +229,12 @@ export default function AssetRegisterList({ slug }: { slug: string }) {
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">All fixed assets with their cost, depreciation and book value.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
-          <button type="button" onClick={() => void openImport()} className={btnSecondary}>
-            <Icon icon="tabler:file-import" className="text-base text-emerald-600" />
-            Import
-          </button>
+          {access.canCreate && (
+            <button type="button" onClick={() => void openImport()} className={btnSecondary}>
+              <Icon icon="tabler:file-import" className="text-base text-emerald-600" />
+              Import
+            </button>
+          )}
           <button type="button" onClick={() => void exportCsv()} disabled={exporting} className={btnSecondary}>
             <Icon icon={exporting ? "tabler:loader-2" : "tabler:file-export"} className={`text-base text-emerald-600 ${exporting ? "animate-spin" : ""}`} />
             Export
@@ -242,10 +247,12 @@ export default function AssetRegisterList({ slug }: { slug: string }) {
             <Icon icon="tabler:layout-dashboard" className="text-base text-emerald-600" />
             Dashboard
           </button>
-          <button type="button" onClick={() => router.push(`/${slug}/${FA_BASE}/assets/new`)} className={btnPrimary}>
-            <Icon icon="tabler:plus" className="text-base" />
-            Add Asset
-          </button>
+          {access.canCreate && (
+            <button type="button" onClick={() => router.push(`/${slug}/${FA_BASE}/assets/new`)} className={btnPrimary}>
+              <Icon icon="tabler:plus" className="text-base" />
+              Add Asset
+            </button>
+          )}
         </div>
       </div>
 

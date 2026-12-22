@@ -1,1218 +1,568 @@
 // lib/services/finance/opening-balances/customer-supplier-opening-balance.service.ts
+//
+// Customer / Supplier opening balances: open documents (invoices, credit notes,
+// payments…) carried over from the old system.
+//
+//  - Saved lines are "Open" drafts; only Open lines can be changed or deleted.
+//  - Posting writes the party's control account (receivable / payable) against the
+//    Opening Balance Equity account, and an open customer / vendor ledger document
+//    that later payments can be applied to.
 
 import type { PoolClient } from "pg";
+
 import { pool } from "@/lib/db";
-
-import type {
-  OpeningBalanceCreatePayload,
-  OpeningBalanceInput,
-  OpeningBalancePartyType,
-  OpeningBalanceRow,
-} from "./customer-supplier-opening-balance.types";
-
 import { GLValidationService } from "@/lib/services/gl/gl-validation.service";
-import { validateLedgerPostingDate } from "@/lib/validations/postingGate";
+import { PARTY_DOC_TYPES, partyDocSide, type ObPartyType, type ObStatus } from "@/lib/finance/opening-balance-rules";
 
-type OpeningBalanceDbRow = {
-  id: string;
-  company_id: string;
+import {
+  amount,
+  checkPostingDate,
+  exchangeRate,
+  fail,
+  inTransaction,
+  isUuid,
+  linePrefix,
+  openingEquityAccount,
+  partyInRole,
+  readLines,
+  requireDate,
+  resolveCurrency,
+  round2,
+  text,
+} from "./opening-balance-common";
+import type { OpeningBalancePartyType, OpeningBalanceRow } from "./customer-supplier-opening-balance.types";
 
-  party_id: string;
-  party_code: string | null;
-  party_name: string | null;
-
-  posting_date: string | Date;
-
-  doc_type: string;
-  doc_no: string | null;
-  external_ref_no: string | null;
-
-  description: string | null;
-
-  currency_id: string | null;
-  currency_code: string;
-
-  debit: string | number | null;
-  credit: string | number | null;
-
-  exchange_rate: string | number | null;
-
-  amount_lcy: string | number | null;
-
-  created_at: string | Date;
-  updated_at: string | Date;
+const TABLE: Record<ObPartyType, string> = {
+  customer: "customer_opening_balances",
+  supplier: "supplier_opening_balances",
 };
 
-type PartyDbRow = {
-  id: string;
-  customer_code: string | null;
-  supplier_code: string | null;
-  name: string;
+const SELECT_COLUMNS = `
+  id::text AS id,
+  company_id::text AS company_id,
+  party_id::text AS party_id,
+  party_code,
+  party_name,
+  to_char(posting_date, 'YYYY-MM-DD') AS posting_date,
+  doc_type,
+  doc_no,
+  external_ref_no,
+  description,
+  currency_id::text AS currency_id,
+  currency_code,
+  debit,
+  credit,
+  exchange_rate,
+  COALESCE(status, 'Open') AS status,
+  posted_at,
+  general_ledger_document_no,
+  created_at,
+  updated_at`;
+
+type DbRow = Record<string, unknown>;
+
+/**
+ * Older databases created these tables without the posting columns.
+ * Adds them once per server start (also scripts/sql/2026-12-22_party_opening_balance_status.sql).
+ */
+let columnsReady: Promise<void> | null = null;
+function ensureColumns(): Promise<void> {
+  if (!columnsReady) {
+    columnsReady = (async () => {
+      for (const table of Object.values(TABLE)) {
+        await pool.query(
+          `ALTER TABLE ${table}
+             ADD COLUMN IF NOT EXISTS status varchar(20) NOT NULL DEFAULT 'Open',
+             ADD COLUMN IF NOT EXISTS posted_at timestamptz,
+             ADD COLUMN IF NOT EXISTS posted_by varchar(64),
+             ADD COLUMN IF NOT EXISTS gl_ledger_entry_id varchar(64),
+             ADD COLUMN IF NOT EXISTS general_ledger_document_no varchar(50)`,
+        );
+      }
+    })().catch((error: unknown) => {
+      columnsReady = null;
+      console.error("[opening balances] could not add the status columns:", error);
+      throw error;
+    });
+  }
+  return columnsReady;
+}
+
+const n = (v: unknown) => {
+  const x = Number(v);
+  return Number.isFinite(x) ? x : 0;
+};
+const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : v ? String(v) : null);
+
+function mapRow(row: DbRow): OpeningBalanceRow {
+  const debit = n(row.debit);
+  const credit = n(row.credit);
+  const rate = n(row.exchange_rate) || 1;
+  return {
+    id: String(row.id),
+    company_id: String(row.company_id),
+    party_id: String(row.party_id),
+    party_code: (row.party_code as string | null) ?? null,
+    party_name: String(row.party_name ?? ""),
+    posting_date: String(row.posting_date ?? ""),
+    doc_type: String(row.doc_type) as OpeningBalanceRow["doc_type"],
+    doc_no: String(row.doc_no ?? ""),
+    external_ref_no: String(row.external_ref_no ?? ""),
+    description: String(row.description ?? ""),
+    currency_id: (row.currency_id as string | null) ?? null,
+    currency_code: String(row.currency_code ?? ""),
+    debit,
+    credit,
+    exchange_rate: rate,
+    amount_lcy: round2((debit - credit) * rate),
+    status: (String(row.status) === "Posted" ? "Posted" : "Open") as ObStatus,
+    posted_at: iso(row.posted_at),
+    general_ledger_document_no: (row.general_ledger_document_no as string | null) ?? null,
+    created_at: iso(row.created_at) ?? "",
+    updated_at: iso(row.updated_at) ?? "",
+  };
+}
+
+type CleanLine = {
+  party_id: string;
+  party_code: string | null;
+  party_name: string;
+  posting_date: string;
+  doc_type: string;
+  doc_no: string;
+  external_ref_no: string;
+  description: string;
   currency_id: string | null;
+  currency_code: string;
+  debit: number;
+  credit: number;
+  exchange_rate: number;
 };
 
 export class CustomerSupplierOpeningBalanceService {
-  private static getTableName(partyType: OpeningBalancePartyType): string {
-    if (partyType === "customer") {
-      return "customer_opening_balances";
+  /* ------------------------------------------------------------ validation */
+
+  private static async cleanLine(
+    db: Pick<PoolClient, "query">,
+    companyId: string,
+    partyType: ObPartyType,
+    raw: Record<string, unknown>,
+    prefix: string,
+  ): Promise<CleanLine> {
+    const label = partyType === "customer" ? "Customer" : "Supplier";
+    if (!isUuid(raw.party_id)) fail(`${prefix}${label} is required.`);
+
+    const docType = String(raw.doc_type ?? "");
+    if (!(PARTY_DOC_TYPES as readonly string[]).includes(docType)) fail(`${prefix}Choose a document type.`);
+
+    const postingDate = requireDate(raw.posting_date, `${prefix}Posting date`);
+    const debit = amount(raw.debit, `${prefix}Debit`);
+    const credit = amount(raw.credit, `${prefix}Credit`);
+    if (debit > 0 && credit > 0) fail(`${prefix}Enter a debit or a credit, not both.`);
+    if (debit === 0 && credit === 0) fail(`${prefix}Enter the amount.`);
+
+    const side = partyDocSide(partyType, docType);
+    if ((side === "debit" && credit > 0) || (side === "credit" && debit > 0)) {
+      fail(`${prefix}A ${partyType} ${docType.toLowerCase()} is entered as a ${side}.`);
     }
 
-    return "supplier_opening_balances";
-  }
-
-  private static normalizeDate(value: string | Date): string {
-    if (value instanceof Date) {
-      return value.toISOString().split("T")[0];
-    }
-
-    return String(value).split("T")[0];
-  }
-
-  private static toNumber(value: string | number | null | undefined): number {
-    if (value === null || value === undefined || value === "") {
-      return 0;
-    }
-
-    const numberValue = Number(value);
-
-    return Number.isFinite(numberValue) ? numberValue : 0;
-  }
-
-  private static mapRow(row: OpeningBalanceDbRow): OpeningBalanceRow {
-    return {
-      id: row.id,
-
-      company_id: row.company_id,
-
-      party_id: row.party_id,
-      party_code: row.party_code,
-      party_name: row.party_name || "",
-
-      posting_date: this.normalizeDate(row.posting_date),
-
-      doc_type: row.doc_type as OpeningBalanceRow["doc_type"],
-
-      doc_no: row.doc_no || "",
-      external_ref_no: row.external_ref_no || "",
-
-      description: row.description || "",
-
-      currency_id: row.currency_id,
-      currency_code: row.currency_code,
-
-      debit: this.toNumber(row.debit),
-      credit: this.toNumber(row.credit),
-
-      exchange_rate: this.toNumber(row.exchange_rate) || 1,
-
-      amount_lcy: this.toNumber(row.amount_lcy),
-
-      created_at:
-        row.created_at instanceof Date
-          ? row.created_at.toISOString()
-          : String(row.created_at),
-
-      updated_at:
-        row.updated_at instanceof Date
-          ? row.updated_at.toISOString()
-          : String(row.updated_at),
-    };
-  }
-
-  /**
-   * Validate and normalize one incoming line.
-   */
-  private static normalizeInput(
-    line: OpeningBalanceInput,
-  ): OpeningBalanceInput {
-    const debit = Number(line.debit ?? 0);
-    const credit = Number(line.credit ?? 0);
-    const exchangeRate = Number(line.exchange_rate ?? 1);
-
-    if (!line.party_id) {
-      throw new Error("Party is required");
-    }
-
-    if (!line.posting_date) {
-      throw new Error("Posting date is required");
-    }
-
-    if (!line.currency_code) {
-      throw new Error("Currency is required");
-    }
-
-    if (!Number.isFinite(debit) || debit < 0) {
-      throw new Error("Debit must be a valid positive number");
-    }
-
-    if (!Number.isFinite(credit) || credit < 0) {
-      throw new Error("Credit must be a valid positive number");
-    }
-
-    if (debit > 0 && credit > 0) {
-      throw new Error("A line cannot have both debit and credit");
-    }
-
-    if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
-      throw new Error("Exchange rate must be greater than zero");
-    }
+    const party = await partyInRole(db, companyId, partyType, raw.party_id);
+    const currency = await resolveCurrency(db, companyId, raw.currency_id ?? party.currency_id, raw.currency_code);
+    const rate = currency.isBase ? 1 : exchangeRate(raw.exchange_rate, `${prefix}Exchange rate`);
 
     return {
-      ...line,
-
-      party_code: line.party_code || null,
-      party_name: line.party_name || null,
-
-      doc_no: line.doc_no || "",
-      external_ref_no: line.external_ref_no || "",
-
-      description: line.description || "",
-
-      currency_id: line.currency_id || null,
-
+      party_id: party.id,
+      party_code: party.code,
+      party_name: party.name,
+      posting_date: postingDate,
+      doc_type: docType,
+      doc_no: text(raw.doc_no, 50) ?? "",
+      external_ref_no: text(raw.external_ref_no, 50) ?? "",
+      description: text(raw.description, 250) ?? "",
+      currency_id: currency.currencyId,
+      currency_code: currency.code,
       debit,
       credit,
-
-      exchange_rate: exchangeRate,
+      exchange_rate: rate,
     };
   }
 
-  /**
-   * Validate the entire POST payload.
-   */
-  private static validatePayload(
-    rawPayload: unknown,
-  ): OpeningBalanceCreatePayload {
-    if (typeof rawPayload !== "object" || rawPayload === null) {
-      throw new Error("Invalid request body");
-    }
-
-    const payload = rawPayload as Record<string, unknown>;
-
-    if (!Array.isArray(payload.lines)) {
-      throw new Error("lines must be an array");
-    }
-
-    const lines: OpeningBalanceInput[] = [];
-
-    for (const rawLine of payload.lines) {
-      if (typeof rawLine !== "object" || rawLine === null) {
-        throw new Error("Invalid opening balance line");
-      }
-
-      const line = rawLine as Record<string, unknown>;
-
-      const docType = line.doc_type;
-
-      const allowedDocTypes = [
-        "Invoice",
-        "Credit Note",
-        "Debit Note",
-        "Payment",
-        "Refund",
-      ];
-
-      if (typeof docType !== "string" || !allowedDocTypes.includes(docType)) {
-        throw new Error("Invalid document type");
-      }
-
-      const normalizedLine = this.normalizeInput({
-        party_id: String(line.party_id ?? ""),
-
-        party_code:
-          line.party_code === null || line.party_code === undefined
-            ? null
-            : String(line.party_code),
-
-        party_name:
-          line.party_name === null || line.party_name === undefined
-            ? null
-            : String(line.party_name),
-
-        posting_date: String(line.posting_date ?? ""),
-
-        doc_type: docType as OpeningBalanceInput["doc_type"],
-
-        doc_no:
-          line.doc_no === null || line.doc_no === undefined
-            ? ""
-            : String(line.doc_no),
-
-        external_ref_no:
-          line.external_ref_no === null || line.external_ref_no === undefined
-            ? ""
-            : String(line.external_ref_no),
-
-        description:
-          line.description === null || line.description === undefined
-            ? ""
-            : String(line.description),
-
-        currency_id:
-          line.currency_id === null || line.currency_id === undefined
-            ? null
-            : String(line.currency_id),
-
-        currency_code: String(line.currency_code ?? ""),
-
-        debit:
-          line.debit === null || line.debit === undefined
-            ? 0
-            : Number(line.debit),
-
-        credit:
-          line.credit === null || line.credit === undefined
-            ? 0
-            : Number(line.credit),
-
-        exchange_rate:
-          line.exchange_rate === null || line.exchange_rate === undefined
-            ? 1
-            : Number(line.exchange_rate),
-      });
-
-      lines.push(normalizedLine);
-    }
-
-    return { lines };
-  }
-
-  /**
-   * Check that the party belongs to the current company.
-   */
-  private static async validateParty(
-    client: PoolClient,
+  /** The same document number can't be entered twice for a party. */
+  private static async checkDuplicate(
+    db: Pick<PoolClient, "query">,
     companyId: string,
-    partyType: OpeningBalancePartyType,
-    partyId: string,
-  ): Promise<PartyDbRow> {
-    const result = await client.query<PartyDbRow>(
-      `
-        SELECT
-          id,
-          customer_code,
-          supplier_code,
-          name,
-          currency_id
-        FROM parties
-        WHERE id = $1
-          AND company_id = $2
-         -- AND party_type = $3
-        LIMIT 1
-      `,
-      [partyId, companyId],
+    partyType: ObPartyType,
+    line: CleanLine,
+    exceptId: string | null,
+    prefix: string,
+  ) {
+    if (!line.doc_no) return;
+    const { rows } = await db.query(
+      `SELECT 1 FROM ${TABLE[partyType]}
+        WHERE company_id = $1 AND party_id::text = $2 AND doc_type = $3 AND lower(doc_no) = lower($4)
+          AND ($5::text IS NULL OR id::text <> $5)
+        LIMIT 1`,
+      [companyId, line.party_id, line.doc_type, line.doc_no, exceptId],
     );
-
-    if (!result.rows.length) {
-      throw new Error(
-        `${partyType === "customer" ? "Customer" : "Supplier"} not found`,
-      );
-    }
-
-    return result.rows[0];
+    if (rows.length) fail(`${prefix}${line.party_name} already has ${line.doc_type.toLowerCase()} ${line.doc_no}.`, 409);
   }
 
-  /**
-   * Create opening balance lines.
-   *
-   * This method expects the caller to already have a transaction.
-   */
-  static async create(
-    client: PoolClient,
-    companyId: string,
-    partyType: OpeningBalancePartyType,
-    rawPayload: unknown,
-  ): Promise<OpeningBalanceRow[]> {
-    const payload = this.validatePayload(rawPayload);
+  /* ------------------------------------------------------------ reads */
 
-    const tableName = this.getTableName(partyType);
-
-    const createdRows: OpeningBalanceRow[] = [];
-
-    for (const rawLine of payload.lines) {
-      const line = this.normalizeInput(rawLine);
-
-      const party = await this.validateParty(
-        client,
-        companyId,
-        partyType,
-        line.party_id,
-      );
-
-      const partyCode =
-        line.party_code ||
-        (partyType == "customer" ? party.customer_code : party.supplier_code) ||
-        null;
-
-      const partyName = line.party_name || party.name;
-
-      const currencyId = line.currency_id || party.currency_id || null;
-
-      /*
-       * LCY amount:
-       *
-       * (Debit - Credit) * Exchange Rate
-       */
-      const amountLcy =
-        (Number(line.debit || 0) - Number(line.credit || 0)) *
-        Number(line.exchange_rate || 1);
-
-      const InertQry = `
-          INSERT INTO ${tableName} (
-            company_id,
-
-            party_id,
-            party_code,
-            party_name,
-
-            posting_date,
-
-            doc_type,
-            doc_no,
-            external_ref_no,
-
-            description,
-
-            currency_id,
-            currency_code,
-
-            debit,
-            credit,
-
-            exchange_rate,
-           -- amount_lcy,
-
-            created_at,
-            updated_at
-          )
-          VALUES (
-            $1,
-            $2,
-            $3,
-            $4,
-            $5,
-            $6,
-            $7,
-            $8,
-            $9,
-            $10,
-            $11,
-            $12,
-            $13,
-            $14,
-           -- $15,
-            NOW(),
-            NOW()
-          )
-          RETURNING *
-        `;
-
-      const qryParam = [
-        companyId,
-
-        line.party_id,
-        partyCode,
-        partyName,
-
-        line.posting_date,
-
-        line.doc_type,
-        line.doc_no || "",
-        line.external_ref_no || "",
-
-        line.description || "",
-
-        currencyId,
-        line.currency_code,
-
-        line.debit || 0,
-        line.credit || 0,
-
-        line.exchange_rate || 1,
-        // amountLcy,
-      ];
-
-      // console.log("InertQry === ", InertQry);
-      // console.log("qryParam === ", qryParam);
-
-      const result = await client.query<OpeningBalanceDbRow>(
-        InertQry,
-        qryParam,
-      );
-
-      createdRows.push(this.mapRow(result.rows[0]));
-    }
-
-    return createdRows;
-  }
-
-  /**
-   * Fetch all opening balance records for a company.
-   *
-   * Optional partyId can filter by customer/supplier.
-   */
   static async list(
     companyId: string,
     partyType: OpeningBalancePartyType,
-    partyId?: string,
+    filter: { partyId?: string; status?: ObStatus } = {},
   ): Promise<OpeningBalanceRow[]> {
-    const tableName = this.getTableName(partyType);
-
-    const values: string[] = [companyId];
-
-    let whereSql = `
-      WHERE company_id = $1
-    `;
-
-    if (partyId) {
-      values.push(partyId);
-
-      whereSql += `
-        AND party_id = $${values.length}
-      `;
+    await ensureColumns();
+    const values: unknown[] = [companyId];
+    let where = "WHERE company_id = $1";
+    if (filter.partyId) {
+      values.push(filter.partyId);
+      where += ` AND party_id::text = $${values.length}`;
     }
-
-    const result = await pool.query<OpeningBalanceDbRow>(
-      `
-          SELECT
-            id,
-            company_id,
-
-            party_id,
-            party_code,
-            party_name,
-
-            posting_date,
-
-            doc_type,
-            doc_no,
-            external_ref_no,
-
-            description,
-
-            currency_id,
-            currency_code,
-
-            debit,
-            credit,
-
-            exchange_rate,
-            amount_lcy,
-
-            created_at,
-            updated_at
-
-          FROM ${tableName}
-
-          ${whereSql}
-
-          ORDER BY
-            posting_date ASC,
-            created_at ASC
-        `,
+    if (filter.status) {
+      values.push(filter.status);
+      where += ` AND COALESCE(status, 'Open') = $${values.length}`;
+    }
+    const { rows } = await pool.query(
+      `SELECT ${SELECT_COLUMNS} FROM ${TABLE[partyType]} ${where} ORDER BY posting_date DESC, created_at DESC`,
       values,
     );
-
-    return result.rows.map((row) => this.mapRow(row));
+    return rows.map(mapRow);
   }
 
-  /**
-   * Fetch one opening balance record.
-   */
-  static async get(
-    companyId: string,
-    partyType: OpeningBalancePartyType,
-    id: string,
-  ): Promise<OpeningBalanceRow | null> {
-    const tableName = this.getTableName(partyType);
-
-    const result = await pool.query<OpeningBalanceDbRow>(
-      `
-          SELECT
-            id,
-            company_id,
-
-            party_id,
-            party_code,
-            party_name,
-
-            posting_date,
-
-            doc_type,
-            doc_no,
-            external_ref_no,
-
-            description,
-
-            currency_id,
-            currency_code,
-
-            debit,
-            credit,
-
-            exchange_rate,
-            amount_lcy,
-
-            created_at,
-            updated_at
-
-          FROM ${tableName}
-
-          WHERE id = $1
-            AND company_id = $2
-
-          LIMIT 1
-        `,
+  static async get(companyId: string, partyType: OpeningBalancePartyType, id: string): Promise<OpeningBalanceRow | null> {
+    if (!isUuid(id)) return null;
+    await ensureColumns();
+    const { rows } = await pool.query(
+      `SELECT ${SELECT_COLUMNS} FROM ${TABLE[partyType]} WHERE id::text = $1 AND company_id = $2 LIMIT 1`,
       [id, companyId],
     );
-
-    if (!result.rows.length) {
-      return null;
-    }
-
-    return this.mapRow(result.rows[0]);
+    return rows[0] ? mapRow(rows[0]) : null;
   }
 
-  static async update(
+  /* ------------------------------------------------------------ writes */
+
+  /** Saves new Open lines. Returns the saved rows. */
+  static async create(companyId: string, partyType: OpeningBalancePartyType, body: unknown): Promise<OpeningBalanceRow[]> {
+    const lines = readLines(body);
+    await ensureColumns();
+    return inTransaction(async (client) => {
+      const saved: OpeningBalanceRow[] = [];
+      for (const [i, raw] of lines.entries()) {
+        const prefix = linePrefix(i, lines.length);
+        const line = await this.cleanLine(client, companyId, partyType, raw, prefix);
+        await this.checkDuplicate(client, companyId, partyType, line, null, prefix);
+        const { rows } = await client.query(
+          `INSERT INTO ${TABLE[partyType]} (
+             company_id, party_id, party_code, party_name, posting_date,
+             doc_type, doc_no, external_ref_no, description,
+             currency_id, currency_code, debit, credit, exchange_rate,
+             status, created_at, updated_at
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'Open', NOW(), NOW())
+           RETURNING ${SELECT_COLUMNS}`,
+          [
+            companyId,
+            line.party_id,
+            line.party_code,
+            line.party_name,
+            line.posting_date,
+            line.doc_type,
+            line.doc_no,
+            line.external_ref_no,
+            line.description,
+            line.currency_id,
+            line.currency_code,
+            line.debit,
+            line.credit,
+            line.exchange_rate,
+          ],
+        );
+        saved.push(mapRow(rows[0]));
+      }
+      return saved;
+    });
+  }
+
+  /** Changes one Open line. */
+  static async update(companyId: string, partyType: OpeningBalancePartyType, id: string, body: unknown): Promise<OpeningBalanceRow> {
+    if (!isUuid(id)) fail("Opening balance not found.", 404);
+    const raw =
+      body && typeof body === "object" && Array.isArray((body as { lines?: unknown }).lines)
+        ? readLines(body)[0]
+        : (body as Record<string, unknown> | null);
+    if (!raw || typeof raw !== "object") fail("Invalid request body.");
+    await ensureColumns();
+
+    return inTransaction(async (client) => {
+      const existing = await client.query(
+        `SELECT COALESCE(status, 'Open') AS status FROM ${TABLE[partyType]} WHERE id::text = $1 AND company_id = $2 FOR UPDATE`,
+        [id, companyId],
+      );
+      if (!existing.rows.length) fail("Opening balance not found.", 404);
+      if (existing.rows[0].status !== "Open") fail("A posted opening balance can't be changed.", 409);
+
+      const line = await this.cleanLine(client, companyId, partyType, raw, "");
+      await this.checkDuplicate(client, companyId, partyType, line, id, "");
+
+      const { rows } = await client.query(
+        `UPDATE ${TABLE[partyType]} SET
+           party_id = $1, party_code = $2, party_name = $3, posting_date = $4,
+           doc_type = $5, doc_no = $6, external_ref_no = $7, description = $8,
+           currency_id = $9, currency_code = $10, debit = $11, credit = $12, exchange_rate = $13,
+           updated_at = NOW()
+         WHERE id::text = $14 AND company_id = $15 AND COALESCE(status, 'Open') = 'Open'
+         RETURNING ${SELECT_COLUMNS}`,
+        [
+          line.party_id,
+          line.party_code,
+          line.party_name,
+          line.posting_date,
+          line.doc_type,
+          line.doc_no,
+          line.external_ref_no,
+          line.description,
+          line.currency_id,
+          line.currency_code,
+          line.debit,
+          line.credit,
+          line.exchange_rate,
+          id,
+          companyId,
+        ],
+      );
+      return mapRow(rows[0]);
+    });
+  }
+
+  /** Deletes one Open line. */
+  static async delete(companyId: string, partyType: OpeningBalancePartyType, id: string): Promise<void> {
+    if (!isUuid(id)) fail("Opening balance not found.", 404);
+    await ensureColumns();
+    const result = await pool.query(
+      `DELETE FROM ${TABLE[partyType]} WHERE id::text = $1 AND company_id = $2 AND COALESCE(status, 'Open') = 'Open' RETURNING id`,
+      [id, companyId],
+    );
+    if (result.rowCount) return;
+    const exists = await pool.query(`SELECT 1 FROM ${TABLE[partyType]} WHERE id::text = $1 AND company_id = $2`, [id, companyId]);
+    if (!exists.rowCount) fail("Opening balance not found.", 404);
+    fail("A posted opening balance can't be deleted.", 409);
+  }
+
+  /* ------------------------------------------------------------ posting */
+
+  /** Posts Open lines (all or nothing). */
+  static async post(
+    companyId: string,
+    partyType: OpeningBalancePartyType,
+    ids: string[],
+    userId: string | null,
+  ): Promise<{ posted: number; documents: string[] }> {
+    await ensureColumns();
+    return inTransaction(async (client) => {
+      const { rows } = await client.query(
+        `SELECT ${SELECT_COLUMNS} FROM ${TABLE[partyType]}
+          WHERE company_id = $1 AND id::text = ANY($2::text[])
+          ORDER BY posting_date, created_at
+          FOR UPDATE`,
+        [companyId, ids],
+      );
+      if (rows.length !== ids.length) fail("One or more opening balances were not found.", 404);
+
+      const lines = rows.map(mapRow);
+      const posted = lines.find((l) => l.status !== "Open");
+      if (posted) fail(`${posted.party_name} ${posted.doc_no || posted.doc_type} is already posted.`, 409);
+
+      for (const date of new Set(lines.map((l) => l.posting_date))) {
+        await checkPostingDate(companyId, date);
+      }
+      const equityAccountId = await openingEquityAccount(client, companyId);
+
+      const documents: string[] = [];
+      for (const line of lines) {
+        documents.push(await this.postLine(client, companyId, partyType, line, equityAccountId, userId));
+      }
+      return { posted: lines.length, documents };
+    });
+  }
+
+  /** The party's control account: posting group → party → first posting group. */
+  private static async controlAccount(client: PoolClient, companyId: string, partyType: ObPartyType, partyId: string) {
+    const supplier = partyType === "supplier";
+    const group = await client.query(
+      supplier
+        ? `SELECT ppg.payable_account_id::text AS account_id FROM parties p
+             LEFT JOIN purchase_posting_groups ppg ON p.posting_group::text = ppg.posting_group_id::text
+            WHERE p.id::text = $1 AND p.company_id = $2 LIMIT 1`
+        : `SELECT spg.receivable_account_id::text AS account_id FROM parties p
+             LEFT JOIN sales_posting_groups spg ON p.posting_group::text = spg.posting_group_id::text
+            WHERE p.id::text = $1 AND p.company_id = $2 LIMIT 1`,
+      [partyId, companyId],
+    );
+    let accountId: string | null = group.rows[0]?.account_id ?? null;
+
+    if (!accountId) {
+      const direct = await client.query(
+        `SELECT ${supplier ? "gl_account_payable" : "gl_account_receivable"}::text AS account_id
+           FROM parties WHERE id::text = $1 AND company_id = $2 LIMIT 1`,
+        [partyId, companyId],
+      );
+      accountId = direct.rows[0]?.account_id ?? null;
+    }
+    if (!accountId) {
+      const fallback = await client.query(
+        supplier
+          ? `SELECT payable_account_id::text AS account_id FROM purchase_posting_groups WHERE company_id = $1 AND payable_account_id IS NOT NULL ORDER BY created_at LIMIT 1`
+          : `SELECT receivable_account_id::text AS account_id FROM sales_posting_groups WHERE company_id = $1 AND receivable_account_id IS NOT NULL ORDER BY created_at LIMIT 1`,
+        [companyId],
+      );
+      accountId = fallback.rows[0]?.account_id ?? null;
+    }
+    return accountId;
+  }
+
+  private static async postLine(
     client: PoolClient,
     companyId: string,
-    id: string,
-    partyType: OpeningBalancePartyType,
-    rawPayload: unknown,
-  ): Promise<OpeningBalanceRow> {
-    if (
-      typeof rawPayload !== "object" ||
-      rawPayload === null ||
-      Array.isArray(rawPayload)
-    ) {
-      throw new Error("Invalid request body");
+    partyType: ObPartyType,
+    line: OpeningBalanceRow,
+    equityAccountId: string,
+    userId: string | null,
+  ): Promise<string> {
+    const supplier = partyType === "supplier";
+    const label = `${line.party_name} ${line.doc_no || line.doc_type}`;
+
+    const debitFcy = round2(line.debit);
+    const creditFcy = round2(line.credit);
+    const rate = line.exchange_rate || 1;
+    const debitLcy = round2(debitFcy * rate);
+    const creditLcy = round2(creditFcy * rate);
+    if (!debitLcy && !creditLcy) fail(`${label}: the amount is zero.`);
+
+    await partyInRole(client, companyId, partyType, line.party_id);
+
+    const controlAccountId = await this.controlAccount(client, companyId, partyType, line.party_id);
+    if (!controlAccountId) {
+      fail(`${line.party_name} has no ${supplier ? "payable" : "receivable"} account. Set the ${supplier ? "purchase" : "sales"} posting group first.`);
+    }
+    if (controlAccountId === equityAccountId) {
+      fail("The Opening Balance Equity account can't be the same as the customer / supplier control account.");
+    }
+    await GLValidationService.validateAccount(client, controlAccountId);
+
+    const documentNo = line.doc_no || `OB-${supplier ? "SUP" : "CUS"}-${line.id.slice(0, 8).toUpperCase()}`;
+    const description = line.description || `${supplier ? "Supplier" : "Customer"} opening balance`;
+    const sourceType = supplier ? "SUPPLIER_OPENING_BALANCE" : "CUSTOMER_OPENING_BALANCE";
+
+    const legs = [
+      { accountId: controlAccountId, debit: debitLcy, credit: creditLcy, debitFcy, creditFcy, partyType, partyId: line.party_id, description },
+      {
+        accountId: equityAccountId,
+        debit: creditLcy,
+        credit: debitLcy,
+        debitFcy: creditFcy,
+        creditFcy: debitFcy,
+        partyType: null,
+        partyId: null,
+        description: `Opening balance offset - ${documentNo}`,
+      },
+    ];
+    GLValidationService.validateBalanced(legs.map((l) => ({ debit: l.debit, credit: l.credit })));
+
+    let partyGlEntryId: string | null = null;
+    for (const leg of legs) {
+      const tx = await client.query(`SELECT nextval('gl_transaction_id_seq') AS tx_id`);
+      const gl = await client.query(
+        `INSERT INTO gl_ledger_entries (
+           company_id, account_id, transaction_id, vat_transaction_id, vat_settlement_transaction_id, source_journal_id,
+           entry_no, posting_date, source_type, reference, description, debit, credit,
+           currency_id, exchange_rate, debit_fcy, credit_fcy, source_document_id, source_document_no,
+           party_type, party_id, document_no, posted_by, posted_at
+         ) VALUES (
+           $1, $2, $3, NULL, NULL, NULL,
+           $4, $5, $6, $7, $8, $9, $10,
+           $11, $12, $13, $14, $15, $16,
+           $17::sub_ledger_type, $18, $19, $20, NOW()
+         ) RETURNING id::text AS id`,
+        [
+          companyId,
+          leg.accountId,
+          Number(tx.rows[0].tx_id),
+          documentNo,
+          line.posting_date,
+          sourceType,
+          line.external_ref_no || null,
+          leg.description,
+          leg.debit,
+          leg.credit,
+          line.currency_id,
+          rate,
+          leg.debitFcy,
+          leg.creditFcy,
+          line.id,
+          documentNo,
+          leg.partyType,
+          leg.partyId,
+          documentNo,
+          userId,
+        ],
+      );
+      if (leg.partyId) partyGlEntryId = gl.rows[0].id;
     }
 
-    const body = rawPayload as Record<string, unknown>;
+    // Open customer / vendor ledger document (payments can be applied to it later).
+    const docKey = line.doc_type.toUpperCase().replace(/[\s-]+/g, "_");
+    const subLedgerDocType =
+      docKey === "REFUND"
+        ? "REFUND"
+        : docKey === "DEBIT_NOTE"
+          ? "DEBIT_NOTE"
+          : docKey === "CREDIT_NOTE"
+            ? supplier
+              ? "CREDIT_MEMO"
+              : "CREDIT_NOTE"
+            : docKey === "PAYMENT"
+              ? supplier
+                ? "VENDOR_PAYMENT"
+                : "PAYMENT"
+              : supplier
+                ? "PURCHASE_INVOICE"
+                : "SALES_INVOICE";
 
-    let payloadToValidate: unknown;
+    // Customer: debit increases what they owe. Supplier: credit increases what we owe.
+    const originalFcy = supplier ? creditFcy - debitFcy : debitFcy - creditFcy;
+    const originalLcy = supplier ? creditLcy - debitLcy : debitLcy - creditLcy;
 
-    if (Array.isArray(body.lines)) {
-      if (body.lines.length !== 1) {
-        throw new Error(
-          "Update requires exactly one line. Use POST to create multiple lines.",
-        );
-      }
-
-      payloadToValidate = { lines: body.lines };
-    } else {
-      // Allow a single line object directly in the request body.
-      payloadToValidate = { lines: [body] };
-    }
-
-    const payload = this.validatePayload(payloadToValidate);
-    const line = payload.lines[0];
-
-    const tableName = this.getTableName(partyType);
-
-    // Verify the target row belongs to this company and table.
-    const existingResult = await client.query(
-      `
-        SELECT id
-        FROM ${tableName}
-        WHERE id = $1
-          AND company_id = $2
-        FOR UPDATE
-      `,
-      [id, companyId],
-    );
-
-    if (!existingResult.rows.length) {
-      throw new Error("Opening balance record not found");
-    }
-
-    // Verify the selected customer/supplier belongs to this company.
-    const party = await this.validateParty(
-      client,
-      companyId,
-      partyType,
-      line.party_id,
-    );
-
-    const partyCode =
-      line.party_code ||
-      (partyType == "customer" ? party.customer_code : party.supplier_code) ||
-      null;
-    const partyName = line.party_name || party.name;
-    const currencyId = line.currency_id || party.currency_id || null;
-
-    const debit = Number(line.debit || 0);
-    const credit = Number(line.credit || 0);
-    const exchangeRate = Number(line.exchange_rate || 1);
-
-    // Debit/credit are stored in document currency.
-    // LCY = (Debit - Credit) * Exchange Rate.
-    const amountLcy = (debit - credit) * exchangeRate;
-
-    const result = await client.query<OpeningBalanceDbRow>(
-      `
-        UPDATE ${tableName}
-        SET
-          party_id = $1,
-          party_code = $2,
-          party_name = $3,
-          posting_date = $4,
-          doc_type = $5,
-          doc_no = $6,
-          external_ref_no = $7,
-          description = $8,
-          currency_id = $9,
-          currency_code = $10,
-          debit = $11,
-          credit = $12,
-          exchange_rate = $13,
-         -- amount_lcy = $14,
-          updated_at = NOW()
-        WHERE id = $14
-          AND company_id = $15
-        RETURNING *
-      `,
+    await client.query(
+      `INSERT INTO ${supplier ? "vendor_ledger_entries" : "customer_ledger_entries"} (
+         company_id, ${supplier ? "vendor_id" : "customer_id"}, document_type, document_id, document_no, posting_date,
+         description, currency_id, exchange_rate, original_amount_fcy, remaining_amount_fcy,
+         original_amount_lcy, remaining_amount_lcy, is_open, journal_entry_id, journal_line_id, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $11, true, NULL, NULL, NOW(), NOW())`,
       [
-        line.party_id,
-        partyCode,
-        partyName,
-        line.posting_date,
-        line.doc_type,
-        line.doc_no || "",
-        line.external_ref_no || "",
-        line.description || "",
-        currencyId,
-        line.currency_code,
-        debit,
-        credit,
-        exchangeRate,
-        // amountLcy,
-        id,
         companyId,
+        line.party_id,
+        subLedgerDocType,
+        line.id,
+        documentNo,
+        line.posting_date,
+        description,
+        line.currency_id,
+        rate,
+        round2(originalFcy),
+        round2(originalLcy),
       ],
     );
 
-    if (!result.rows.length) {
-      throw new Error("Opening balance record not found");
-    }
-
-    return this.mapRow(result.rows[0]);
-  }
-
-  /**
-   * Delete one opening balance line.
-   */
-  static async delete(
-    companyId: string,
-    id: string,
-    partyType: OpeningBalancePartyType,
-  ): Promise<void> {
-    const tableName = this.getTableName(partyType);
-
-    const result = await pool.query(
-      `
-        DELETE FROM ${tableName}
-        WHERE id = $1
-          AND company_id = $2
-        RETURNING id
-      `,
-      [id, companyId],
+    const done = await client.query(
+      `UPDATE ${TABLE[partyType]} SET
+         status = 'Posted', posted_at = NOW(), posted_by = $1,
+         gl_ledger_entry_id = $2, general_ledger_document_no = $3, updated_at = NOW()
+       WHERE id::text = $4 AND company_id = $5 AND COALESCE(status, 'Open') = 'Open'`,
+      [userId, partyGlEntryId, documentNo, line.id, companyId],
     );
-
-    if (!result.rowCount) {
-      throw new Error("Opening balance record not found");
-    }
-  }
-
-  static async post(
-    companyId: string,
-    id: string,
-    partyType: OpeningBalancePartyType,
-    postedBy?: string,
-  ): Promise<void> {
-    const client = await pool.connect();
-
-    const tableName = this.getTableName(partyType);
-    const isSupplier = partyType === "supplier";
-
-    const subLedgerTable = isSupplier
-      ? "vendor_ledger_entries"
-      : "customer_ledger_entries";
-
-    const partyColumn = isSupplier ? "vendor_id" : "customer_id";
-
-    try {
-      await client.query("BEGIN");
-
-      // 1. Lock the source record to prevent duplicate posting.
-      const openingResult = await client.query(
-        `
-        SELECT
-          id,
-          company_id,
-          party_id,
-          party_code,
-          party_name,
-          posting_date,
-          doc_type,
-          doc_no,
-          external_ref_no,
-          description,
-          currency_id,
-          currency_code,
-          debit,
-          credit,
-          exchange_rate,
-          status
-        FROM ${tableName}
-        WHERE id = $1
-          AND company_id = $2
-        FOR UPDATE
-      `,
-        [id, companyId],
-      );
-
-      if (!openingResult.rows.length) {
-        throw new Error("Opening balance record not found.");
-      }
-
-      const opening = openingResult.rows[0];
-
-      if (opening.status === "Posted") {
-        throw new Error("This opening balance has already been posted.");
-      }
-
-      if (opening.status !== "Open") {
-        throw new Error("Only open opening balances can be posted.");
-      }
-
-      // 2. Validate posting date.
-      const postingDate =
-        opening.posting_date instanceof Date
-          ? opening.posting_date.toISOString().split("T")[0]
-          : String(opening.posting_date).split("T")[0];
-
-      const gateCheck = await validateLedgerPostingDate(companyId, postingDate);
-
-      if (!gateCheck.allowed) {
-        throw new Error(gateCheck.reason);
-      }
-
-      // 3. Validate amounts and calculate base-currency amounts.
-      const debitFCY = Number(opening.debit ?? 0);
-      const creditFCY = Number(opening.credit ?? 0);
-      const exchangeRate = Number(opening.exchange_rate ?? 1);
-
-      if (
-        !Number.isFinite(debitFCY) ||
-        !Number.isFinite(creditFCY) ||
-        debitFCY < 0 ||
-        creditFCY < 0
-      ) {
-        throw new Error("Invalid opening balance debit or credit.");
-      }
-
-      if (debitFCY > 0 && creditFCY > 0) {
-        throw new Error("A line cannot have both debit and credit.");
-      }
-
-      if (debitFCY === 0 && creditFCY === 0) {
-        throw new Error("Opening balance amount must be greater than zero.");
-      }
-
-      if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
-        throw new Error("Exchange rate must be greater than zero.");
-      }
-
-      const debitLCY = Number((debitFCY * exchangeRate).toFixed(2));
-      const creditLCY = Number((creditFCY * exchangeRate).toFixed(2));
-
-      if (debitLCY === 0 && creditLCY === 0) {
-        throw new Error("Opening balance is zero in local currency.");
-      }
-
-      // 4. Verify party belongs to this company.
-      const party = await this.validateParty(
-        client,
-        companyId,
-        partyType,
-        opening.party_id,
-      );
-
-      // 5. Resolve the party's configured control account.
-      //
-      // Keep the resolution consistent with JournalService:
-      // posting group -> direct party account -> company fallback.
-      let controlAccountId: string | null = null;
-
-      if (isSupplier) {
-        const groupResult = await client.query(
-          `
-          SELECT ppg.payable_account_id AS account_id
-          FROM parties p
-          LEFT JOIN purchase_posting_groups ppg
-            ON p.posting_group::uuid = ppg.posting_group_id
-          WHERE p.id = $1
-            AND p.company_id = $2
-          LIMIT 1
-        `,
-          [opening.party_id, companyId],
-        );
-
-        controlAccountId = groupResult.rows[0]?.account_id || null;
-
-        if (!controlAccountId) {
-          const directResult = await client.query(
-            `
-            SELECT gl_account_payable AS account_id
-            FROM parties
-            WHERE id = $1
-              AND company_id = $2
-            LIMIT 1
-          `,
-            [opening.party_id, companyId],
-          );
-
-          controlAccountId = directResult.rows[0]?.account_id || null;
-        }
-
-        if (!controlAccountId) {
-          const fallbackResult = await client.query(
-            `
-            SELECT payable_account_id AS account_id
-            FROM purchase_posting_groups
-            WHERE company_id = $1
-            ORDER BY created_at ASC
-            LIMIT 1
-          `,
-            [companyId],
-          );
-
-          controlAccountId = fallbackResult.rows[0]?.account_id || null;
-        }
-      } else {
-        const groupResult = await client.query(
-          `
-          SELECT spg.receivable_account_id AS account_id
-          FROM parties p
-          LEFT JOIN sales_posting_groups spg
-            ON p.posting_group::uuid = spg.posting_group_id
-          WHERE p.id = $1
-            AND p.company_id = $2
-          LIMIT 1
-        `,
-          [opening.party_id, companyId],
-        );
-
-        controlAccountId = groupResult.rows[0]?.account_id || null;
-
-        if (!controlAccountId) {
-          const directResult = await client.query(
-            `
-            SELECT gl_account_receivable AS account_id
-            FROM parties
-            WHERE id = $1
-              AND company_id = $2
-            LIMIT 1
-          `,
-            [opening.party_id, companyId],
-          );
-
-          controlAccountId = directResult.rows[0]?.account_id || null;
-        }
-
-        if (!controlAccountId) {
-          const fallbackResult = await client.query(
-            `
-            SELECT receivable_account_id AS account_id
-            FROM sales_posting_groups
-            WHERE company_id = $1
-            ORDER BY created_at ASC
-            LIMIT 1
-          `,
-            [companyId],
-          );
-
-          controlAccountId = fallbackResult.rows[0]?.account_id || null;
-        }
-      }
-
-      if (!controlAccountId) {
-        throw new Error(
-          `No G/L control account configured for ${partyType} ${opening.party_id}.`,
-        );
-      }
-
-      // 6. Resolve the company's opening balance equity account.
-      // This is configured once per company in company_finance_setup.
-      const setupResult = await client.query(
-        `
-        SELECT opening_balance_equity_account_id
-        FROM company_finance_setup
-        WHERE company_id = $1
-        LIMIT 1
-      `,
-        [companyId],
-      );
-
-      const equityAccountId =
-        setupResult.rows[0]?.opening_balance_equity_account_id || null;
-
-      if (!equityAccountId) {
-        throw new Error(
-          "Opening balance equity G/L account is not configured for this company.",
-        );
-      }
-
-      // 7. Validate both G/L accounts.
-      await GLValidationService.validateAccount(client, controlAccountId);
-      await GLValidationService.validateAccount(client, equityAccountId);
-
-      if (controlAccountId === equityAccountId) {
-        throw new Error(
-          "The party control account and opening balance equity account must be different.",
-        );
-      }
-
-      // 8. Get a document reference.
-      // Use the document number when provided; otherwise generate a stable
-      // reference from the opening balance record ID.
-      const documentNo =
-        String(opening.doc_no || "").trim() ||
-        `OB-${isSupplier ? "SUP" : "CUS"}-${id}`;
-
-      const reference = String(opening.external_ref_no || "").trim() || null;
-
-      const description =
-        String(opening.description || "").trim() ||
-        `${isSupplier ? "Supplier" : "Customer"} opening balance`;
-
-      const currencyId = opening.currency_id || null;
-
-      // 9. Build the balanced posting legs.
-      //
-      // The equity entry is the exact opposite of the party entry in LCY.
-      const legs = [
-        {
-          accountId: controlAccountId,
-          debit: debitLCY,
-          credit: creditLCY,
-          debitFcy: debitFCY,
-          creditFcy: creditFCY,
-          partyType,
-          partyId: opening.party_id as string | null,
-          description,
-        },
-        {
-          accountId: equityAccountId,
-          debit: creditLCY,
-          credit: debitLCY,
-          debitFcy: creditFCY,
-          creditFcy: debitFCY,
-          partyType: null,
-          partyId: null,
-          description: `Opening balance offset - ${documentNo}`,
-        },
-      ];
-
-      GLValidationService.validateBalanced(
-        legs.map((leg) => ({
-          debit: leg.debit,
-          credit: leg.credit,
-        })),
-      );
-
-      // 10. Insert both G/L entries.
-      let partyGlEntryId: string | null = null;
-
-      for (const leg of legs) {
-        const txResult = await client.query(
-          `SELECT nextval('gl_transaction_id_seq') AS tx_id`,
-        );
-
-        const transactionId = Number(txResult.rows[0].tx_id);
-
-        const glResult = await client.query(
-          `
-          INSERT INTO gl_ledger_entries (
-            company_id,
-            account_id,
-            transaction_id,
-            vat_transaction_id,
-            vat_settlement_transaction_id,
-            source_journal_id,
-            entry_no,
-            posting_date,
-            source_type,
-            reference,
-            description,
-            debit,
-            credit,
-            currency_id,
-            exchange_rate,
-            debit_fcy,
-            credit_fcy,
-            source_document_id,
-            source_document_no,
-            party_type,
-            party_id,
-            document_no,
-            posted_at
-          )
-          VALUES (
-            $1, $2, $3, NULL, NULL, NULL,
-            $4, $5, $6, $7, $8, $9, $10,
-            $11, $12, $13, $14, $15, $16,
-            $17::sub_ledger_type, $18, $19, NOW()
-          )
-          RETURNING id
-        `,
-          [
-            companyId,
-            leg.accountId,
-            transactionId,
-            documentNo,
-            postingDate,
-            isSupplier
-              ? "SUPPLIER_OPENING_BALANCE"
-              : "CUSTOMER_OPENING_BALANCE",
-            reference,
-            leg.description,
-            leg.debit,
-            leg.credit,
-            currencyId,
-            exchangeRate,
-            leg.debitFcy,
-            leg.creditFcy,
-            id,
-            documentNo,
-            leg.partyType,
-            leg.partyId,
-            documentNo,
-          ],
-        );
-
-        if (leg.partyId) {
-          partyGlEntryId = glResult.rows[0].id;
-        }
-      }
-
-      if (!partyGlEntryId) {
-        throw new Error("Failed to create the party G/L ledger entry.");
-      }
-
-      // 11. Determine sub-ledger document type.
-      //
-      // Opening balances are represented as open customer/vendor documents.
-      // Payment and refund types are mapped explicitly for compatibility.
-      const rawDocType = String(opening.doc_type || "Invoice")
-        .trim()
-        .toUpperCase()
-        .replace(/[\s-]+/g, "_");
-
-      let subLedgerDocType: string;
-
-      if (rawDocType === "REFUND") {
-        subLedgerDocType = "REFUND";
-      } else if (rawDocType === "DEBIT_NOTE") {
-        subLedgerDocType = "DEBIT_NOTE";
-      } else if (rawDocType === "CREDIT_NOTE" || rawDocType === "CREDIT_MEMO") {
-        subLedgerDocType = isSupplier ? "CREDIT_MEMO" : "CREDIT_NOTE";
-      } else if (rawDocType === "PAYMENT" || rawDocType === "VENDOR_PAYMENT") {
-        subLedgerDocType = isSupplier ? "VENDOR_PAYMENT" : "PAYMENT";
-      } else {
-        subLedgerDocType = isSupplier ? "PURCHASE_INVOICE" : "SALES_INVOICE";
-      }
-
-      // 12. Calculate signed sub-ledger balances.
-      //
-      // Customer: debit increases the receivable.
-      // Supplier: credit increases the payable.
-      const originalAmountFCY = isSupplier
-        ? creditFCY - debitFCY
-        : debitFCY - creditFCY;
-
-      const originalAmountLCY = isSupplier
-        ? creditLCY - debitLCY
-        : debitLCY - creditLCY;
-
-      // 13. Create the open customer/vendor ledger document.
-      const subLedgerResult = await client.query(
-        `
-        INSERT INTO ${subLedgerTable} (
-          company_id,
-          ${partyColumn},
-          document_type,
-          document_id,
-          document_no,
-          posting_date,
-          description,
-          currency_id,
-          exchange_rate,
-          original_amount_fcy,
-          remaining_amount_fcy,
-          original_amount_lcy,
-          remaining_amount_lcy,
-          is_open,
-          journal_entry_id,
-          journal_line_id,
-          created_at,
-          updated_at
-        )
-        VALUES (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9,
-          $10, $10, $11, $11, true, NULL, NULL,
-          NOW(), NOW()
-        )
-        RETURNING id
-      `,
-        [
-          companyId,
-          opening.party_id,
-          subLedgerDocType,
-          id,
-          documentNo,
-          postingDate,
-          description,
-          currencyId,
-          exchangeRate,
-          originalAmountFCY,
-          originalAmountLCY,
-        ],
-      );
-
-      const subLedgerEntryId = subLedgerResult.rows[0]?.id;
-
-      if (!subLedgerEntryId) {
-        throw new Error("Failed to create the party sub-ledger entry.");
-      }
-
-      // 14. Mark the opening balance as posted.
-      //
-      // Adjust these tracking columns to match your actual table schema.
-      await client.query(
-        `
-        UPDATE ${tableName}
-        SET
-          status = 'Posted',
-          posted_at = NOW(),
-          posted_by = $1,
-          gl_ledger_entry_id = $2,
-          general_ledger_document_no = $3,
-          updated_at = NOW()
-        WHERE id = $4
-          AND company_id = $5
-          AND status = 'Open'
-      `,
-        [postedBy || null, partyGlEntryId, documentNo, id, companyId],
-      );
-
-      await client.query("COMMIT");
-    } catch (err) {
-      await client.query("ROLLBACK");
-      throw err;
-    } finally {
-      client.release();
-    }
+    if (!done.rowCount) fail(`${label} could not be marked as posted.`);
+    return documentNo;
   }
 }

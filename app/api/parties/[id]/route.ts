@@ -1,6 +1,7 @@
 // app/api/parties/[id]/route.ts
 
 import { NextResponse } from "next/server";
+import { guardPartyRecord, partyDenied, PARTY_ROLES, type PartyRole } from "@/lib/services/parties/party-access";
 import { pool } from "@/lib/db";
 import { ensurePartyStatementEmailColumns } from "@/lib/services/parties/party-statement-emails";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
@@ -27,9 +28,9 @@ type Props = {
 };
 
 export async function GET(_: Request, { params }: Props) {
-  const companyId = await getCompanyId();
-  if (!companyId)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const guard = await guardPartyRecord((await params).id, "view", "any");
+  if (guard instanceof NextResponse) return guard;
+  const companyId = guard.access.companyId;
 
   const { id } = await params;
   const client = await pool.connect();
@@ -146,16 +147,24 @@ export async function GET(_: Request, { params }: Props) {
    2. UPDATE PARTY (PUT /api/parties/[id])
 ============================================================ */
 export async function PUT(req: Request, { params }: Props) {
-  const companyId = await getCompanyId();
-  if (!companyId) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const guard = await guardPartyRecord((await params).id, "edit", "any");
+  if (guard instanceof NextResponse) return guard;
+  const companyId = guard.access.companyId;
 
   const { id } = await params;
 
   try {
     const rawBody = await req.json();
     const validatedAccount = PartySchema.parse(rawBody.account);
+
+    // Giving the party a new role needs Add for it; taking a role away needs Delete for it
+    const wanted = (r: PartyRole) => (validatedAccount as Record<string, unknown>)[r] === true;
+    const added = PARTY_ROLES.filter((r) => wanted(r) && !guard.roles.includes(r));
+    const removed = guard.roles.filter((r) => !wanted(r));
+    const cannotAdd = added.filter((r) => !guard.access.can(r, "create"));
+    if (cannotAdd.length) return partyDenied("create", cannotAdd);
+    const cannotRemove = removed.filter((r) => !guard.access.can(r, "delete"));
+    if (cannotRemove.length) return partyDenied("delete", cannotRemove);
 
     const rawContacts = Array.isArray(rawBody.contacts) ? rawBody.contacts : [];
     const validatedContacts: PartyContactInput[] = rawContacts.map(
@@ -794,10 +803,9 @@ export async function PUT(req: Request, { params }: Props) {
    3. DELETE PARTY (DELETE /api/parties/[id])
 ============================================================ */
 export async function DELETE(_: Request, { params }: Props) {
-  const companyId = await getCompanyId();
-  if (!companyId) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const guard = await guardPartyRecord((await params).id, "delete", "all");
+  if (guard instanceof NextResponse) return guard;
+  const companyId = guard.access.companyId;
 
   const { id } = await params;
   const client = await pool.connect();

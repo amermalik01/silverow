@@ -1,6 +1,7 @@
 // app/api/parties/[id]/ledger/summary/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { guardPartyRecord, roleFromType } from "@/lib/services/parties/party-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
 
@@ -9,10 +10,9 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const companyId = await getCompanyId();
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  const guard = await guardPartyRecord((await params).id, "view", "any", { only: roleFromType(new URL(req.url).searchParams.get("partyType") || "supplier") ?? undefined });
+  if (guard instanceof NextResponse) return guard;
+  const companyId = guard.access.companyId;
 
     const { id: partyId } = await params;
     const { searchParams } = new URL(req.url);

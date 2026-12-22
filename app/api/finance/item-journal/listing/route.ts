@@ -1,10 +1,11 @@
 // app/api/finance/item-journal/listing/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { ItemJournalService } from "@/lib/services/item-journal/item-journal.service";
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const companyId = await getCompanyId();
     if (!companyId) {
@@ -46,3 +47,6 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const POST = withFinancePermission([["item_journal", "view"]], handlePOST);

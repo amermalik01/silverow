@@ -1,6 +1,7 @@
 // app/api/inventory/items/[id]/activity-listings/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
 
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { ItemActivityListingService } from "@/lib/services/inventory/item-activity-listing.service";
@@ -15,7 +16,7 @@ interface ListingRequest extends FetchParams {
   listingType?: "movements" | "warehouse";
 }
 
-export async function POST(request: NextRequest, { params }: RouteContext) {
+async function handlePOST(request: NextRequest, { params }: RouteContext) {
   const companyId = await getCompanyId();
 
   if (!companyId) {
@@ -73,3 +74,6 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     );
   }
 }
+
+// Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts
+export const POST = withItemPermission("view", handlePOST);

@@ -8,6 +8,6 @@ import { FaDepreciationService } from "@/lib/services/fixed-assets/fa-depreciati
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export const POST = faRoute<{ id: string }>("Post depreciation run", async ({ actor, params }) => ({
+export const POST = faRoute<{ id: string }>("post", "Post depreciation run", async ({ actor, params }) => ({
   data: await FaDepreciationService.postRun(actor, params.id),
 }));

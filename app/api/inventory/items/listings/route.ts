@@ -1,11 +1,12 @@
 // app/api/inventory/items/listings/route.ts
 
 import { NextResponse } from "next/server";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { FetchParams } from "@/types/table";
 import { ItemsService } from "@/lib/services/inventory/Items.service";
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     const companyId = await getCompanyId();
     if (!companyId) {
@@ -27,3 +28,6 @@ export async function POST(req: Request) {
     );
   }
 }
+
+// Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts
+export const POST = withItemPermission("view", handlePOST);

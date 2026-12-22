@@ -24,6 +24,8 @@ import ItemJournalModals from "./item-journal/components/ItemJournalModals";
 
 import { PostedTransactionsModal } from "../posted-entries/PostedTransactionsModal";
 import { GeneralConfirmModal } from "../../shared/modals/GeneralConfirmModal";
+import { useFinanceAccess } from "../hooks/useFinanceAccess";
+import DeleteDraftJournalButton from "./DeleteDraftJournalButton";
 
 const MODULE = "item_journal";
 const ACCEPT = "application/pdf,image/png,image/jpeg";
@@ -84,7 +86,10 @@ function PickerButton({
 }
 
 export default function ItemJournalForm(props: ItemJournalFormProps) {
-  const { slug, journalId, redirectPath, readOnly = false } = props;
+  const { slug, journalId, redirectPath } = props;
+  // Role permissions (Item Journal): Add / Edit to save, Post to post, Delete for drafts.
+  const access = useFinanceAccess("item_journal");
+  const readOnly = (props.readOnly ?? false) || !(journalId ? access.canEdit : access.canCreate);
   const router = useRouter();
 
   const [showNavigateModal, setShowNavigateModal] = useState(false);
@@ -104,7 +109,7 @@ export default function ItemJournalForm(props: ItemJournalFormProps) {
   const pendingRef = useRef<File[]>([]);
   pendingRef.current = pendingFiles;
 
-  const journal = useItemJournal(props, {
+  const journal = useItemJournal({ ...props, readOnly }, {
     afterSave: async (id) => {
       const files = pendingRef.current;
       if (!files.length) return;
@@ -612,6 +617,14 @@ export default function ItemJournalForm(props: ItemJournalFormProps) {
           >
             {formDisabled ? "Back" : "Cancel"}
           </button>
+          {journalId && !isPosted && access.canDelete && (
+            <DeleteDraftJournalButton
+              endpoint={`/api/finance/item-journal/${journalId}`}
+              entryNo={metadata.entry_no}
+              disabled={busy}
+              onDeleted={() => router.push(redirectPath)}
+            />
+          )}
           {!readOnly && !isPosted && (
             <>
               <button
@@ -626,6 +639,7 @@ export default function ItemJournalForm(props: ItemJournalFormProps) {
                 />
                 Save Draft
               </button>
+              {access.canPost && (
               <button
                 type="button"
                 onClick={askPost}
@@ -638,6 +652,7 @@ export default function ItemJournalForm(props: ItemJournalFormProps) {
                 />
                 Post Journal
               </button>
+              )}
             </>
           )}
         </div>

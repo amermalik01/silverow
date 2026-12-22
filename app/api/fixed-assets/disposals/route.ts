@@ -8,7 +8,7 @@ import { FaDisposalService } from "@/lib/services/fixed-assets/fa-disposal.servi
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export const GET = faRoute("Load asset disposals", async ({ request, actor }) => {
+export const GET = faRoute("view", "Load asset disposals", async ({ request, actor }) => {
   const q = request.nextUrl.searchParams;
   return {
     data: await FaDisposalService.list(actor.companyId, {
@@ -19,8 +19,12 @@ export const GET = faRoute("Load asset disposals", async ({ request, actor }) =>
   };
 });
 
-export const POST = faRoute(
-  "Create asset disposal",
-  async ({ request, actor }) => ({ data: await FaDisposalService.create(actor, await readJson(request)) }),
+export const POST = faRoute("create", "Create asset disposal",
+  async ({ request, actor, require }) => {
+    const body = await readJson(request);
+    // Posting straight away needs the Post permission as well
+    if (body.post === true) await require("post");
+    return { data: await FaDisposalService.create(actor, body) };
+  },
   { status: 201 },
 );

@@ -5,11 +5,20 @@ import Link from "next/link";
 import { ItemListRow } from "@/types/inventory";
 
 
-export function getItemCellRenderers(slug: string) {
+export type ItemRowActions = {
+  /** Items → Edit: links open the edit page, otherwise the read-only view. */
+  canEdit?: boolean;
+  /** Items → Delete: shows the Delete button. */
+  canDelete?: boolean;
+  onDelete?: (row: ItemListRow) => void;
+};
+
+export function getItemCellRenderers(slug: string, opts: ItemRowActions = { canEdit: true }) {
+  const openHref = (row: ItemListRow) => `/${slug}/inventory/items/${row.id}${opts.canEdit ? "/edit" : ""}`;
   return {
     item_code: (row: ItemListRow) => (
       <Link
-        href={`/${slug}/inventory/items/${row.id}/edit`}
+        href={openHref(row)}
         className="font-mono font-medium text-emerald-800 dark:text-emerald-400 hover:underline"
       >
         {row.item_code || "-"}
@@ -38,11 +47,20 @@ export function getItemCellRenderers(slug: string) {
     actions: (row: ItemListRow) => (
       <div className="flex items-center gap-1.5">
         <Link
-          href={`/${slug}/inventory/items/${row.id}/edit`}
+          href={openHref(row)}
           className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/30 transition-colors"
         >
-          Edit
+          {opts.canEdit ? "Edit" : "View"}
         </Link>
+        {opts.canDelete && opts.onDelete && (
+          <button
+            type="button"
+            onClick={() => opts.onDelete?.(row)}
+            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/30 transition-colors"
+          >
+            Delete
+          </button>
+        )}
       </div>
     ),
   };

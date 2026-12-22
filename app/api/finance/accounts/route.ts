@@ -1,11 +1,12 @@
 // app/api/finance/accounts/route.ts
 
 import { NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { accountFormSchema } from "@/lib/validations/account.schema";
 
-export async function GET() {
+async function handleGET() {
   const companyId = await getCompanyId();
   if (!companyId)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -86,7 +87,7 @@ export async function GET() {
   }
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const companyId = await getCompanyId();
   if (!companyId)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -146,3 +147,7 @@ export async function POST(req: Request) {
     );
   }
 }
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const GET = withFinancePermission([["chart_of_accounts", "view"], ["gl_journal", "view"], ["customer_journal", "view"], ["supplier_journal", "view"], ["item_journal", "view"], ["opening_balance", "view"]], handleGET);
+export const POST = withFinancePermission([["chart_of_accounts", "create"]], handlePOST);

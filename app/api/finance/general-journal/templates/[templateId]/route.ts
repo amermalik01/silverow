@@ -2,11 +2,12 @@
 // DELETE: remove a saved general journal template.
 
 import { NextRequest, NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { JournalTemplateService } from "@/lib/services/finance/journal-template.service";
 
-export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ templateId: string }> }) {
+async function handleDELETE(_req: NextRequest, { params }: { params: Promise<{ templateId: string }> }) {
   try {
     const companyId = await getCompanyId();
     if (!companyId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -20,3 +21,6 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: "Could not delete the template." }, { status: 500 });
   }
 }
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const DELETE = withFinancePermission([["gl_journal", "delete"]], handleDELETE);

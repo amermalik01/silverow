@@ -10,13 +10,13 @@ export const revalidate = 0;
 
 type P = { id: string };
 
-export const GET = faRoute<P>("Load asset", async ({ actor, params }) => ({ data: await FaAssetService.get(actor.companyId, params.id) }));
+export const GET = faRoute<P>("view", "Load asset", async ({ actor, params }) => ({ data: await FaAssetService.get(actor.companyId, params.id) }));
 
-export const PUT = faRoute<P>("Update asset", async ({ request, actor, params }) => ({
+export const PUT = faRoute<P>("edit", "Update asset", async ({ request, actor, params }) => ({
   data: await FaAssetService.update(actor, params.id, await readJson(request)),
 }));
 
-export const DELETE = faRoute<P>("Delete asset", async ({ actor, params }) => {
+export const DELETE = faRoute<P>("delete", "Delete asset", async ({ actor, params }) => {
   await FaAssetService.remove(actor, params.id);
   return { ok: true };
 });

@@ -1,44 +1,23 @@
 // app/api/finance/opening-balances/gl/[id]/route.ts
+// Role permissions: Setup › Roles › Finance › Opening Balances (see lib/services/finance/finance-access.ts).
 
-import { NextRequest, NextResponse } from "next/server";
-
-import { getCompanyId } from "@/lib/auth/getCompanyId";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { GLAccountOpeningBalanceService } from "@/lib/services/finance/opening-balances/gl/gl-account-opening-balance.service";
+import { fail, jsonBody, obHandler } from "@/lib/services/finance/opening-balances/opening-balance-common";
 
-type RouteContext = {
-  params: Promise<{ id: string }>;
-};
+/** PUT { ...line }: changes an Open line. */
+const handlePUT = obHandler(async ({ req, companyId, params }) => {
+  const body = await jsonBody(req);
+  if (!body || typeof body !== "object" || Array.isArray(body)) fail("Invalid request body.");
+  const line = body as Record<string, unknown>;
+  const [data] = await GLAccountOpeningBalanceService.save(companyId, { lines: [{ ...line, id: params.id }] });
+  return { data, message: "G/L account opening balance updated." };
+}, "Update G/L account opening balance");
 
-export async function DELETE(_req: NextRequest, context: RouteContext) {
-  try {
-    const companyId = await getCompanyId();
+const handleDELETE = obHandler(async ({ companyId, params }) => {
+  await GLAccountOpeningBalanceService.delete(companyId, params.id);
+  return { message: "G/L account opening balance deleted." };
+}, "Delete G/L account opening balance");
 
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const { id } = await context.params;
-
-    await GLAccountOpeningBalanceService.delete(companyId, id);
-
-    return NextResponse.json({
-      message: "GL opening balance deleted successfully.",
-    });
-  } catch (error: unknown) {
-    console.error("GL opening balance DELETE error:", error);
-
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to delete GL opening balance.";
-
-    const status =
-      message === "Opening balance not found."
-        ? 404
-        : message === "Invalid opening balance ID."
-          ? 400
-          : 400;
-
-    return NextResponse.json({ error: message }, { status });
-  }
-}
+export const PUT = withFinancePermission([["opening_balance", "edit"]], handlePUT);
+export const DELETE = withFinancePermission([["opening_balance", "delete"]], handleDELETE);

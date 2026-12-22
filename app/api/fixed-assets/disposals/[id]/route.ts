@@ -10,10 +10,13 @@ export const revalidate = 0;
 
 type P = { id: string };
 
-export const GET = faRoute<P>("Load asset disposal", async ({ actor, params }) => ({ data: await FaDisposalService.get(actor.companyId, params.id) }));
+export const GET = faRoute<P>("view", "Load asset disposal", async ({ actor, params }) => ({ data: await FaDisposalService.get(actor.companyId, params.id) }));
 
-export const PUT = faRoute<P>("Update asset disposal", async ({ request, actor, params }) => ({
-  data: await FaDisposalService.update(actor, params.id, await readJson(request)),
-}));
+export const PUT = faRoute<P>("edit", "Update asset disposal", async ({ request, actor, params, require }) => {
+  const body = await readJson(request);
+  // Posting straight away needs the Post permission as well
+  if (body.post === true) await require("post");
+  return { data: await FaDisposalService.update(actor, params.id, body) };
+});
 
-export const DELETE = faRoute<P>("Cancel asset disposal", async ({ actor, params }) => ({ data: await FaDisposalService.cancel(actor, params.id) }));
+export const DELETE = faRoute<P>("delete", "Cancel asset disposal", async ({ actor, params }) => ({ data: await FaDisposalService.cancel(actor, params.id) }));

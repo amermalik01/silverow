@@ -1,6 +1,7 @@
 // app/api/inventory/items/[id]/uoms/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
 import { pool } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -29,7 +30,7 @@ type ItemUOMRow = QueryResultRow & {
   volume: string | null;
 };
 
-export async function GET(_req: NextRequest, { params }: Params) {
+async function handleGET(_req: NextRequest, { params }: Params) {
   try {
     const session = await getServerSession(authOptions);
 
@@ -94,7 +95,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
   }
 }
 
-export async function POST(req: NextRequest, { params }: Params) {
+async function handlePOST(req: NextRequest, { params }: Params) {
   const client = await pool.connect();
 
   try {
@@ -208,3 +209,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     client.release();
   }
 }
+
+// Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts
+export const GET = withItemPermission("view", handleGET);
+export const POST = withItemPermission("edit", handlePOST);

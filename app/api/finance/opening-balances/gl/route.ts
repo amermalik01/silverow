@@ -1,86 +1,31 @@
 // app/api/finance/opening-balances/gl/route.ts
+// Role permissions: Setup › Roles › Finance › Opening Balances (see lib/services/finance/finance-access.ts).
 
-import { NextRequest, NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
+import { GLAccountOpeningBalanceService } from "@/lib/services/finance/opening-balances/gl/gl-account-opening-balance.service";
+import { jsonBody, obHandler, readLines } from "@/lib/services/finance/opening-balances/opening-balance-common";
 
-import { getCompanyId } from "@/lib/auth/getCompanyId";
-import {
-  GLAccountOpeningBalancePayload,
-  GLAccountOpeningBalanceService,
-} from "@/lib/services/finance/opening-balances/gl/gl-account-opening-balance.service";
+/** GET ?status=Open|Posted */
+const handleGET = obHandler(async ({ req, companyId }) => {
+  const status = new URL(req.url).searchParams.get("status");
+  const data = await GLAccountOpeningBalanceService.list(companyId, status === "Open" || status === "Posted" ? status : undefined);
+  return { data };
+}, "GL opening balances");
 
-export async function GET() {
-  try {
-    const companyId = await getCompanyId();
+/** POST { lines: [...] }: saves lines (a line with an id changes that Open line). */
+const handlePOST = obHandler(async ({ req, companyId }) => {
+  const data = await GLAccountOpeningBalanceService.save(companyId, await jsonBody(req));
+  return { status: 201, data, message: `${data.length} G/L account opening balance line${data.length === 1 ? "" : "s"} saved.` };
+}, "Save G/L account opening balances");
 
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const result = await GLAccountOpeningBalanceService.list(companyId);
-
-    return NextResponse.json(result);
-  } catch (error: unknown) {
-    console.error("GL opening balance GET error:", error);
-
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Failed to load GL opening balances.",
-      },
-      { status: 500 },
-    );
-  }
+/** Lines that change saved lines also need Edit. */
+async function editRules(req: Request) {
+  const body = (await req
+    .clone()
+    .json()
+    .catch(() => null)) as { lines?: Array<{ id?: unknown }> } | null;
+  return Array.isArray(body?.lines) && body.lines.some((l) => l && l.id) ? ([["opening_balance", "edit"]] as const) : null;
 }
 
-export async function POST(req: NextRequest) {
-  try {
-    const companyId = await getCompanyId();
-
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const body: unknown = await req.json();
-
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return NextResponse.json(
-        { error: "Invalid request body." },
-        { status: 400 },
-      );
-    }
-
-    const input = body as Record<string, unknown>;
-
-    if (!Array.isArray(input.lines)) {
-      return NextResponse.json(
-        { error: "lines must be an array." },
-        { status: 400 },
-      );
-    }
-
-    const payload: GLAccountOpeningBalancePayload = {
-      lines: input.lines as GLAccountOpeningBalancePayload["lines"],
-    };
-
-    const result = await GLAccountOpeningBalanceService.save(
-      companyId,
-      payload,
-    );
-
-    return NextResponse.json(result);
-  } catch (error: unknown) {
-    console.error("GL opening balance SAVE error:", error);
-
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Failed to save GL opening balances.",
-      },
-      { status: 400 },
-    );
-  }
-}
+export const GET = withFinancePermission([["opening_balance", "view"]], handleGET);
+export const POST = withFinancePermission([["opening_balance", "create"]], handlePOST, { resolve: editRules });

@@ -1,10 +1,11 @@
 // /app/api/finance/item-journal/[id]/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { deleteDraftJournal, financeAccess, withFinancePermission } from "@/lib/services/finance/finance-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { ItemJournalService } from "@/lib/services/item-journal/item-journal.service";
 
-export async function GET(
+async function handleGET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -39,7 +40,7 @@ export async function GET(
   }
 }
 
-export async function PUT(
+async function handlePUT(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -129,3 +130,16 @@ export async function PUT(
     return NextResponse.json({ error: message }, { status });
   }
 }
+
+/** Deletes a draft (unposted) journal. Posted journals can't be deleted. */
+async function handleDELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const access = await financeAccess();
+  if (access instanceof NextResponse) return access;
+  const { id } = await params;
+  return deleteDraftJournal(access.companyId, id, ["ITEM_JOURNAL"]);
+}
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const GET = withFinancePermission([["item_journal", "view"]], handleGET);
+export const PUT = withFinancePermission([["item_journal", "edit"]], handlePUT, { postFlagModule: "item_journal" });
+export const DELETE = withFinancePermission([["item_journal", "delete"]], handleDELETE);

@@ -8,4 +8,4 @@ import { FaDisposalService } from "@/lib/services/fixed-assets/fa-disposal.servi
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export const POST = faRoute<{ id: string }>("Post asset disposal", async ({ actor, params }) => ({ data: await FaDisposalService.post(actor, params.id) }));
+export const POST = faRoute<{ id: string }>("post", "Post asset disposal", async ({ actor, params }) => ({ data: await FaDisposalService.post(actor, params.id) }));

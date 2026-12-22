@@ -26,6 +26,8 @@ import CustomerLookupModal, { CustomerLookupItem } from "@/app/components/shared
 import SupplierLookupModal, { SupplierLookupItem } from "@/app/components/shared/modals/SupplierLookupModal";
 import GLAccountLookupModal, { GLAccountLookupRecord } from "@/app/components/shared/modals/GLAccountLookupModal";
 import JournalForm from "@/app/components/finance/journals/JournalForm";
+import { useFinanceAccess } from "@/app/components/finance/hooks/useFinanceAccess";
+import DeleteDraftJournalButton from "@/app/components/finance/journals/DeleteDraftJournalButton";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                               */
@@ -295,7 +297,10 @@ export default function PartyJournalForm({
   const fileInput = useRef<HTMLInputElement>(null);
   const { upload, isUploading } = useAttachmentUpload();
 
-  const readOnly = isPosted;
+  // Role permissions (Customer / Supplier Journal): Add / Edit to save, Post to post, Delete for drafts.
+  const access = useFinanceAccess(partyType === "customer" ? "customer_journal" : "supplier_journal");
+  const canSave = journalId ? access.canEdit : access.canCreate;
+  const readOnly = isPosted || !canSave;
   const tab = cfg.tabs[mode];
   const docType = documentTypeFor(partyType, mode, direction);
 
@@ -1234,6 +1239,14 @@ export default function PartyJournalForm({
           >
             {readOnly ? "Back" : "Cancel"}
           </button>
+          {journalId && !isPosted && !legacy && access.canDelete && (
+            <DeleteDraftJournalButton
+              endpoint={`${cfg.apiBase}/${journalId}`}
+              entryNo={entryNo}
+              disabled={busy || loading}
+              onDeleted={() => router.push(listPath)}
+            />
+          )}
           {!readOnly && (
             <>
               <button
@@ -1248,6 +1261,7 @@ export default function PartyJournalForm({
                 />
                 Save Draft
               </button>
+              {access.canPost && (
               <button
                 type="button"
                 onClick={() => {
@@ -1265,6 +1279,7 @@ export default function PartyJournalForm({
                 <Icon icon={saving === "post" ? "tabler:loader-2" : "tabler:check"} className={`h-5 w-5 ${saving === "post" ? "animate-spin" : ""}`} />
                 {tab.post}
               </button>
+              )}
             </>
           )}
         </div>

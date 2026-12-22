@@ -8,7 +8,7 @@ import { FaAssetService } from "@/lib/services/fixed-assets/fa-asset.service";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export const POST = faRoute("Load asset register", async ({ request, actor }) => {
+export const POST = faRoute("view", "Load asset register", async ({ request, actor }) => {
   const body = await readJson(request);
   return FaAssetService.listing(actor.companyId, body as Parameters<typeof FaAssetService.listing>[1]);
 });

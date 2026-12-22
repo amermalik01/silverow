@@ -1,6 +1,7 @@
 // app/api/parties/dashboard/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { partyAccess, partyDenied, type PartyRole } from "@/lib/services/parties/party-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
 
@@ -58,16 +59,17 @@ const pctChange = (current: number, previous: number): number | null => {
 
 export async function GET(req: NextRequest) {
   try {
-    const companyId = await getCompanyId();
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const access = await partyAccess();
+    if (access instanceof NextResponse) return access;
+    const companyId = access.companyId;
 
     const search = req.nextUrl.searchParams;
     const role = search.get("role") || "is_customer";
     if (!ROLE_FLAGS.has(role)) {
       return NextResponse.json({ error: "Invalid role." }, { status: 400 });
     }
+    // The dashboard of an area needs View on it
+    if (!access.can(role as PartyRole, "view")) return partyDenied("view", [role as PartyRole]);
 
     /* Period (default: this month to date) and the previous period */
     const today = new Date();

@@ -1,83 +1,32 @@
-//  app/api/finance/opening-balances/stock/route.ts
+// app/api/finance/opening-balances/stock/route.ts
+// Role permissions: Setup › Roles › Finance › Opening Balances (see lib/services/finance/finance-access.ts).
 
-import { NextRequest, NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
+import { StockOpeningBalanceService } from "@/lib/services/finance/opening-balances/stock/stock-opening-balance.service";
+import type { StockOpeningBalancePayload } from "@/lib/services/finance/opening-balances/stock/stock-opening-balance.service";
+import { jsonBody, obHandler, readLines } from "@/lib/services/finance/opening-balances/opening-balance-common";
 
-import { getCompanyId } from "@/lib/auth/getCompanyId";
-import {
-  StockOpeningBalancePayload,
-  StockOpeningBalanceService,
-} from "@/lib/services/finance/opening-balances/stock/stock-opening-balance.service";
+/** GET ?status=Open|Posted */
+const handleGET = obHandler(async ({ req, companyId }) => {
+  const status = new URL(req.url).searchParams.get("status");
+  const data = await StockOpeningBalanceService.list(companyId, status === "Open" || status === "Posted" ? status : undefined);
+  return { data };
+}, "Stock opening balances");
 
-export async function GET() {
-  try {
-    const companyId = await getCompanyId();
+/** POST { lines: [...] }: saves lines (a line with an id changes that Open line). */
+const handlePOST = obHandler(async ({ req, companyId }) => {
+  const data = await StockOpeningBalanceService.save(companyId, { lines: readLines(await jsonBody(req)) as unknown as StockOpeningBalancePayload["lines"] });
+  return { status: 201, data, message: `${data.length} stock opening balance line${data.length === 1 ? "" : "s"} saved.` };
+}, "Save stock opening balances");
 
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const result = await StockOpeningBalanceService.list(companyId);
-
-    return NextResponse.json(result);
-  } catch (error: unknown) {
-    console.error("Stock opening balance GET error:", error);
-
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Failed to load stock opening balances.",
-      },
-      { status: 500 },
-    );
-  }
+/** Lines that change saved lines also need Edit. */
+async function editRules(req: Request) {
+  const body = (await req
+    .clone()
+    .json()
+    .catch(() => null)) as { lines?: Array<{ id?: unknown }> } | null;
+  return Array.isArray(body?.lines) && body.lines.some((l) => l && l.id) ? ([["opening_balance", "edit"]] as const) : null;
 }
 
-export async function POST(req: NextRequest) {
-  try {
-    const companyId = await getCompanyId();
-
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const body: unknown = await req.json();
-
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return NextResponse.json(
-        { error: "Invalid request body." },
-        { status: 400 },
-      );
-    }
-
-    const input = body as Record<string, unknown>;
-
-    if (!Array.isArray(input.lines)) {
-      return NextResponse.json(
-        { error: "lines must be an array." },
-        { status: 400 },
-      );
-    }
-
-    const payload: StockOpeningBalancePayload = {
-      lines: input.lines as StockOpeningBalancePayload["lines"],
-    };
-
-    const result = await StockOpeningBalanceService.save(companyId, payload);
-
-    return NextResponse.json(result, { status: 200 });
-  } catch (error: unknown) {
-    console.error("Stock opening balance POST error:", error);
-
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Failed to save stock opening balances.",
-      },
-      { status: 400 },
-    );
-  }
-}
+export const GET = withFinancePermission([["opening_balance", "view"]], handleGET);
+export const POST = withFinancePermission([["opening_balance", "create"]], handlePOST, { resolve: editRules });

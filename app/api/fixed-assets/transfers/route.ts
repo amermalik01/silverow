@@ -8,7 +8,7 @@ import { FaTransferService } from "@/lib/services/fixed-assets/fa-transfer.servi
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export const GET = faRoute("Load asset transfers", async ({ request, actor }) => {
+export const GET = faRoute("view", "Load asset transfers", async ({ request, actor }) => {
   const q = request.nextUrl.searchParams;
   return {
     data: await FaTransferService.list(actor.companyId, {
@@ -19,8 +19,7 @@ export const GET = faRoute("Load asset transfers", async ({ request, actor }) =>
   };
 });
 
-export const POST = faRoute(
-  "Create asset transfer",
+export const POST = faRoute("create", "Create asset transfer",
   async ({ request, actor }) => ({ data: await FaTransferService.create(actor, await readJson(request)) }),
   { status: 201 },
 );

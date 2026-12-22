@@ -1,6 +1,7 @@
 // app/api/finance/allocations/details/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import type { QueryResultRow } from "pg";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { pool } from "@/lib/db";
@@ -15,7 +16,7 @@ interface AllocationDetailRow extends QueryResultRow {
   order_no: string | null;
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const companyId = await getCompanyId();
 
@@ -173,3 +174,6 @@ export async function GET(req: NextRequest) {
     );
   }
 } */
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const GET = withFinancePermission([["finance", "view"], ["customer_journal", "view"], ["supplier_journal", "view"]], handleGET);

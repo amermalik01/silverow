@@ -4,6 +4,10 @@ import { runQuery } from "@/lib/db";
 import { PermissionCacheService } from "@/lib/services/auth/permission-cache.service";
 import { ensureDashboardSetup } from "@/lib/services/dashboard/dashboard-setup";
 import { ensureFaReportPermission } from "@/lib/services/fixed-assets/fa-report.service";
+import { ensureFaPermissions } from "@/lib/services/fixed-assets/fa-permissions";
+import { ensurePartyPermissions } from "@/lib/services/parties/party-access";
+import { ensureItemPermissions } from "@/lib/services/inventory/item-access";
+import { ensureFinancePermissions } from "@/lib/services/finance/finance-access";
 import type {
   PermissionScope,
   RbacCatalog,
@@ -66,6 +70,14 @@ export class PermissionService {
     await ensureDashboardSetup();
     // Makes sure "Fixed Asset Reports → View / Export" is listed too.
     await ensureFaReportPermission();
+    // ... and "Fixed Assets → View / Add / Edit / Delete / Post".
+    await ensureFaPermissions();
+    // ... and the party areas: View / Add / Edit / Delete / Convert / Export.
+    await ensurePartyPermissions();
+    // ... and Items: View / Add / Edit / Delete / Export.
+    await ensureItemPermissions();
+    // ... and the Finance areas: View / Add / Edit / Delete / Post.
+    await ensureFinancePermissions();
 
     const [modules, permissions] = await Promise.all([
       runQuery<RbacModule>(

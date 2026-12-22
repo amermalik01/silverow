@@ -1,122 +1,26 @@
 // app/api/finance/opening-balances/customer/route.ts
+// Role permissions: Setup › Roles › Finance › Opening Balances (see lib/services/finance/finance-access.ts).
 
-import { NextRequest, NextResponse } from "next/server";
-import { pool } from "@/lib/db";
-import { getCompanyId } from "@/lib/auth/getCompanyId";
-
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { CustomerSupplierOpeningBalanceService } from "@/lib/services/finance/opening-balances/customer-supplier-opening-balance.service";
+import { jsonBody, obHandler } from "@/lib/services/finance/opening-balances/opening-balance-common";
 
-export async function GET(req: NextRequest) {
-  try {
-    const companyId = await getCompanyId();
+/** GET ?status=Open|Posted&party_id= */
+const handleGET = obHandler(async ({ req, companyId }) => {
+  const sp = new URL(req.url).searchParams;
+  const status = sp.get("status");
+  const data = await CustomerSupplierOpeningBalanceService.list(companyId, "customer", {
+    partyId: sp.get("party_id") || undefined,
+    status: status === "Open" || status === "Posted" ? status : undefined,
+  });
+  return { data };
+}, "Customer opening balances");
 
-    if (!companyId) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Unauthorized",
-        },
-        {
-          status: 401,
-        },
-      );
-    }
+/** POST { lines: [...] }: saves new Open lines. */
+const handlePOST = obHandler(async ({ req, companyId }) => {
+  const data = await CustomerSupplierOpeningBalanceService.create(companyId, "customer", await jsonBody(req));
+  return { status: 201, data, message: `${data.length} customer opening balance line${data.length === 1 ? "" : "s"} saved.` };
+}, "Save customer opening balances");
 
-    const { searchParams } = new URL(req.url);
-
-    const partyId = searchParams.get("party_id") || undefined;
-
-    const data = await CustomerSupplierOpeningBalanceService.list(
-      companyId,
-      "customer",
-      partyId,
-    );
-
-    return NextResponse.json({
-      success: true,
-      data,
-    });
-  } catch (error: unknown) {
-    console.error("Customer opening balances GET error:", error);
-
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to load customer opening balances";
-
-    return NextResponse.json(
-      {
-        success: false,
-        error: message,
-      },
-      {
-        status: 500,
-      },
-    );
-  }
-}
-
-export async function POST(req: NextRequest) {
-  const client = await pool.connect();
-
-  try {
-    const companyId = await getCompanyId();
-
-    if (!companyId) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Unauthorized",
-        },
-        {
-          status: 401,
-        },
-      );
-    }
-
-    const body: unknown = await req.json();
-
-    await client.query("BEGIN");
-
-    const data = await CustomerSupplierOpeningBalanceService.create(
-      client,
-      companyId,
-      "customer",
-      body,
-    );
-
-    await client.query("COMMIT");
-
-    return NextResponse.json(
-      {
-        success: true,
-        data,
-      },
-      {
-        status: 201,
-      },
-    );
-  } catch (error: unknown) {
-    await client.query("ROLLBACK");
-
-    console.error("Customer opening balances POST error:", error);
-
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Failed to save customer opening balances";
-
-    return NextResponse.json(
-      {
-        success: false,
-        error: message,
-      },
-      {
-        status: 400,
-      },
-    );
-  } finally {
-    client.release();
-  }
-}
-
+export const GET = withFinancePermission([["opening_balance", "view"]], handleGET);
+export const POST = withFinancePermission([["opening_balance", "create"]], handlePOST);

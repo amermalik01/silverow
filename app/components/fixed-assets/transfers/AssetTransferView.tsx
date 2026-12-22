@@ -19,6 +19,7 @@ import { useFaLookups } from "../hooks/useFaLookups";
 import { useFaAsset, useFaCurrency, useNextNumber } from "../hooks/useFaAsset";
 import AssetInfoCard from "../shared/AssetInfoCard";
 import AssetLookupModal from "../shared/AssetLookupModal";
+import { useFaAccess } from "../hooks/useFaAccess";
 
 type Employee = { id: string; name: string; employee_code: string | null };
 
@@ -46,6 +47,7 @@ const blank = (): FormState => ({
 
 export default function AssetTransferView({ slug }: { slug: string }) {
   const searchParams = useSearchParams();
+  const access = useFaAccess();
   const { locations, departments } = useFaLookups();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [form, setForm] = useState<FormState>(blank);
@@ -319,7 +321,7 @@ export default function AssetTransferView({ slug }: { slug: string }) {
               <button type="button" onClick={reset} disabled={saving} className={btnSecondary}>
                 Clear
               </button>
-              <button type="button" onClick={() => void save()} disabled={saving || disposed} className={btnPrimary}>
+              <button type="button" onClick={() => void save()} disabled={saving || disposed || !access.canCreate} title={access.canCreate ? undefined : "You don't have permission to transfer assets"} className={btnPrimary}>
                 {saving ? <Icon icon="tabler:loader-2" className="animate-spin" /> : <Icon icon="tabler:arrows-exchange" />}
                 Transfer Asset
               </button>
@@ -444,7 +446,7 @@ export default function AssetTransferView({ slug }: { slug: string }) {
                       </span>
                     </td>
                     <td className="px-3 py-2 text-right">
-                      {latestByAsset.get(t.asset_id) === t.id && (
+                      {latestByAsset.get(t.asset_id) === t.id && access.canDelete && (
                         <button type="button" title="Cancel transfer (move the asset back)" onClick={() => setCancelling(t)} className="text-rose-600 hover:text-rose-800">
                           <Icon icon="tabler:arrow-back-up" className="text-lg" />
                         </button>

@@ -1,6 +1,7 @@
 // app/api/inventory/items/route.ts
 
 import { NextResponse } from "next/server";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { ItemSchema, ItemWarehouseSchema } from "@/lib/validations/item.schema";
@@ -38,7 +39,7 @@ const toNumberOrDefault = (val: unknown, fallback = 0) => {
 /* ==========================================================
    1. GET ITEMS LIST (GET /api/inventory/items)
 ============================================================ */
-export async function GET(req: Request) {
+async function handleGET(req: Request) {
   const companyId = await getCompanyId();
   if (!companyId) {
     return NextResponse.json(
@@ -113,7 +114,7 @@ export async function GET(req: Request) {
 /* ==========================================================
    2. CREATE ITEM (POST /api/inventory/items)
 ============================================================ */
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const companyId = await getCompanyId();
   if (!companyId) {
     return NextResponse.json(
@@ -807,3 +808,7 @@ export async function POST(req: Request) {
     );
   }
 } */
+
+// Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts
+export const GET = withItemPermission("view", handleGET);
+export const POST = withItemPermission("create", handlePOST);

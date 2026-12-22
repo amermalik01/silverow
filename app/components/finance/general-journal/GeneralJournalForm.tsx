@@ -20,6 +20,8 @@ import AttachmentLinks from "@/app/components/shared/AttachmentLinks";
 import { useAttachmentUpload } from "@/app/components/shared/AttachmentPicker";
 import { GeneralConfirmModal } from "@/app/components/shared/modals/GeneralConfirmModal";
 import { PostedTransactionsModal } from "@/app/components/finance/posted-entries/PostedTransactionsModal";
+import { useFinanceAccess } from "@/app/components/finance/hooks/useFinanceAccess";
+import DeleteDraftJournalButton from "@/app/components/finance/journals/DeleteDraftJournalButton";
 
 import GLAccountLookupModal, { GLAccountLookupRecord } from "@/app/components/shared/modals/GLAccountLookupModal";
 
@@ -196,7 +198,10 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
   const fileInput = useRef<HTMLInputElement>(null);
   const { upload, isUploading } = useAttachmentUpload();
 
-  const readOnly = isPosted;
+  // Role permissions (General Journal): Add / Edit to save, Post to post, Delete for drafts.
+  const access = useFinanceAccess("gl_journal");
+  const canSave = journalId ? access.canEdit : access.canCreate;
+  const readOnly = isPosted || !canSave;
 
   /* Load lookups and the journal */
   useEffect(() => {
@@ -955,6 +960,14 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
           >
             {readOnly ? "Back" : "Cancel"}
           </button>
+          {journalId && !isPosted && access.canDelete && (
+            <DeleteDraftJournalButton
+              endpoint={`/api/finance/general-journal/${journalId}`}
+              entryNo={entryNo}
+              disabled={busy || loading}
+              onDeleted={() => router.push(listPath)}
+            />
+          )}
           {!readOnly && (
             <>
               <button
@@ -966,6 +979,7 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
                 <Icon icon={saving === "draft" ? "tabler:loader-2" : "tabler:device-floppy"} className={`h-5 w-5 ${saving === "draft" ? "animate-spin" : ""}`} />
                 Save Draft
               </button>
+              {access.canPost && (
               <button
                 type="button"
                 onClick={() => {
@@ -983,6 +997,7 @@ export default function GeneralJournalForm({ slug, journalId }: { slug: string; 
                 <Icon icon={saving === "post" ? "tabler:loader-2" : "tabler:check"} className={`h-5 w-5 ${saving === "post" ? "animate-spin" : ""}`} />
                 Post Journal
               </button>
+              )}
             </>
           )}
         </div>

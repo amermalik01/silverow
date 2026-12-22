@@ -33,6 +33,7 @@ import {
   makeFaMoney,
 } from "../faUi";
 import { useFaLookups } from "../hooks/useFaLookups";
+import { useFaAccess } from "../hooks/useFaAccess";
 
 type Props = { slug: string; assetId?: string; initialMode?: "view" | "edit" };
 
@@ -159,6 +160,11 @@ export default function AssetFormView({ slug, assetId, initialMode = "view" }: P
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const { upload, isUploading } = useAttachmentUpload();
 
+  const access = useFaAccess();
+  /* Opened with ?edit=1 by someone who may not edit: stay in view mode */
+  useEffect(() => {
+    if (access.ready && isEdit && !access.canEdit) setEditing(false);
+  }, [access.ready, access.canEdit, isEdit]);
   const readOnly = !editing;
   const [currency, setCurrency] = useState("GBP");
   const fmt = useMemo(() => makeFaMoney(currency), [currency]);
@@ -446,7 +452,7 @@ export default function AssetFormView({ slug, assetId, initialMode = "view" }: P
           <div className="flex flex-wrap items-center gap-2">
             {readOnly ? (
               <>
-                {asset && asset.status !== "DISPOSED" && (
+                {asset && asset.status !== "DISPOSED" && access.canCreate && (
                   <>
                     <button type="button" onClick={() => router.push(`/${slug}/${FA_BASE}/transfers?assetId=${asset.id}`)} className={btnSecondary}>
                       <Icon icon="tabler:arrows-exchange" className="text-emerald-600" />
@@ -458,7 +464,7 @@ export default function AssetFormView({ slug, assetId, initialMode = "view" }: P
                     </button>
                   </>
                 )}
-                {asset?.status !== "DISPOSED" && (
+                {asset?.status !== "DISPOSED" && access.canEdit && (
                   <button type="button" onClick={() => setEditing(true)} className={btnSecondary}>
                     <Icon icon="tabler:pencil" className="text-emerald-600" />
                     Edit
@@ -473,10 +479,12 @@ export default function AssetFormView({ slug, assetId, initialMode = "view" }: P
                 <button type="button" onClick={cancelEdit} disabled={saving} className={btnSecondary}>
                   Cancel
                 </button>
-                <button type="button" onClick={() => void save(true)} disabled={saving || isUploading} className={btnSecondary}>
-                  <Icon icon="tabler:copy-plus" className="text-emerald-600" />
-                  Save &amp; New
-                </button>
+                {access.canCreate && (
+                  <button type="button" onClick={() => void save(true)} disabled={saving || isUploading} className={btnSecondary}>
+                    <Icon icon="tabler:copy-plus" className="text-emerald-600" />
+                    Save &amp; New
+                  </button>
+                )}
                 <button type="button" onClick={() => void save(false)} disabled={saving || isUploading} className={btnPrimary}>
                   {saving ? <Icon icon="tabler:loader-2" className="animate-spin" /> : <Icon icon="tabler:device-floppy" />}
                   Save
@@ -580,16 +588,27 @@ export default function AssetFormView({ slug, assetId, initialMode = "view" }: P
                 </Field>
 
                 <Field label="Category" required error={fieldErrors.category_id}>
-                  <SelectWithAddModal
-                    value={form.category_id}
-                    onChange={chooseCategory}
-                    items={categories}
-                    placeholder="Select category"
-                    apiEndpoint="/api/setup/fixed-assets/categories"
-                    disabled={readOnly}
-                    className={selectClass}
-                    onItemAdded={(item) => setCategories((c) => [...c, item as unknown as (typeof categories)[number]])}
-                  />
+                  {/* New categories need G/L accounts, so only company admins add them (Setup › Fixed Assets) */}
+                  {access.isAdmin ? (
+                    <SelectWithAddModal
+                      value={form.category_id}
+                      onChange={chooseCategory}
+                      items={categories}
+                      placeholder="Select category"
+                      apiEndpoint="/api/setup/fixed-assets/categories"
+                      disabled={readOnly}
+                      className={selectClass}
+                      onItemAdded={(item) => setCategories((c) => [...c, item as unknown as (typeof categories)[number]])}
+                    />
+                  ) : (
+                    <FaSelect
+                      value={form.category_id}
+                      onChange={chooseCategory}
+                      placeholder="Select category"
+                      disabled={readOnly}
+                      options={categories.filter((c) => c.is_active || c.id === form.category_id).map((c) => ({ value: c.id, label: c.name }))}
+                    />
+                  )}
                 </Field>
 
                 <Field label="Sub Category">
@@ -652,7 +671,7 @@ export default function AssetFormView({ slug, assetId, initialMode = "view" }: P
                 <button
                   type="button"
                   onClick={() => fileRef.current?.click()}
-                  disabled={isUploading || asset?.status === "DISPOSED"}
+                  disabled={isUploading || asset?.status === "DISPOSED" || (readOnly && !access.canEdit)}
                   className="group relative flex aspect-square w-full flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 text-slate-500 transition hover:border-emerald-500 hover:bg-emerald-50/50 disabled:cursor-default dark:border-slate-700 dark:bg-slate-800/40"
                   title="Upload a photo"
                 >
@@ -897,7 +916,7 @@ export default function AssetFormView({ slug, assetId, initialMode = "view" }: P
               <div className="p-4">
                 {sideTab === "schedule" && <ScheduleTable rows={schedule} money={fmt} />}
                 {sideTab === "history" && <HistoryList rows={history} />}
-                {sideTab === "attachments" && <AttachmentsTab module="fixed_asset" recordId={assetId} readonly={asset?.status === "DISPOSED"} />}
+                {sideTab === "attachments" && <AttachmentsTab module="fixed_asset" recordId={assetId} readonly={asset?.status === "DISPOSED" || !access.canEdit} />}
               </div>
             </section>
           ) : (

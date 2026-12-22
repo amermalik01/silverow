@@ -8,12 +8,11 @@ import { FaSetupService } from "@/lib/services/fixed-assets/fa-setup.service";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export const GET = faRoute("Load asset sub-categories", async ({ request, actor }) =>
+export const GET = faRoute("view", "Load asset sub-categories", async ({ request, actor }) =>
   FaSetupService.listSubCategories(actor.companyId, request.nextUrl.searchParams.get("categoryId")),
 );
 
-export const POST = faRoute(
-  "Save asset sub-category",
+export const POST = faRoute("create", "Save asset sub-category",
   async ({ request, actor }) => FaSetupService.saveSubCategory(actor.companyId, await readJson(request)),
   { status: 201 },
 );

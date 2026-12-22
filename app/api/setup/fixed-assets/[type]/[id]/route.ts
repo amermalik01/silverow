@@ -16,11 +16,11 @@ function listType(type: string) {
   return type;
 }
 
-export const PUT = faRoute<P>("Save setup list item", async ({ request, actor, params }) =>
+export const PUT = faRoute<P>("admin", "Save setup list item", async ({ request, actor, params }) =>
   FaSetupService.updateItem(actor.companyId, listType(params.type), params.id, await readJson(request)),
 );
 
-export const DELETE = faRoute<P>("Delete setup list item", async ({ actor, params }) => {
+export const DELETE = faRoute<P>("admin", "Delete setup list item", async ({ actor, params }) => {
   await FaSetupService.deleteItem(actor.companyId, listType(params.type), params.id);
   return { ok: true };
 });

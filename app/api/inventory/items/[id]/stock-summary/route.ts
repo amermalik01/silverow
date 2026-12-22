@@ -1,6 +1,7 @@
 // app/api/inventory/items/[id]/stock-summary/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { ItemActivityService } from "@/lib/services/inventory/item-activity.service";
 
@@ -8,7 +9,7 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-export async function GET(
+async function handleGET(
   _req: NextRequest,
   { params }: RouteContext,
 ) {
@@ -58,3 +59,6 @@ export async function GET(
     );
   }
 }
+
+// Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts
+export const GET = withItemPermission("view", handleGET);

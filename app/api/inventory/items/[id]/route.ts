@@ -1,6 +1,7 @@
 // app/api/inventory/items/[id]/route.ts
 
 import { NextResponse } from "next/server";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { ItemSchema, ItemWarehouseSchema } from "@/lib/validations/item.schema";
@@ -49,7 +50,7 @@ const toNumberOrDefault = (val: unknown, fallback = 0) => {
 /* ==========================================================
    1. GET ITEM BY ID (GET /api/inventory/items/[id])
 ============================================================ */
-export async function GET(_: Request, { params }: Props) {
+async function handleGET(_: Request, { params }: Props) {
   const companyId = await getCompanyId();
   if (!companyId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -99,7 +100,7 @@ export async function GET(_: Request, { params }: Props) {
 /* ==========================================================
    2. UPDATE ITEM (PUT)
 ============================================================ */
-export async function PUT(req: Request, { params }: Props) {
+async function handlePUT(req: Request, { params }: Props) {
   const companyId = await getCompanyId();
   if (!companyId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -788,7 +789,7 @@ export async function PUT(req: Request, { params }: Props) {
 /* ==========================================================
    3. DELETE ITEM
 ============================================================ */
-export async function DELETE(_: Request, { params }: Props) {
+async function handleDELETE(_: Request, { params }: Props) {
   const companyId = await getCompanyId();
   if (!companyId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -1801,3 +1802,8 @@ export async function DELETE(_: Request, { params }: Props) {
     client.release();
   }
 } */
+
+// Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts
+export const GET = withItemPermission("view", handleGET);
+export const PUT = withItemPermission("edit", handlePUT);
+export const DELETE = withItemPermission("delete", handleDELETE);

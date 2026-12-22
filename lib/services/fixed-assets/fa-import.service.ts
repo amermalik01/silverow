@@ -178,6 +178,8 @@ export async function importFixedAssetRows(
   rows: ImportRow[],
   user: ImportUser,
   events: ImportRunEvents,
+  /** canEdit: the user may change existing assets (Fixed Assets → Edit). */
+  options: { canEdit: boolean } = { canEdit: false },
 ): Promise<ImportResult> {
   // The same cell checks the page ran (types, lengths, required columns, allowed words)
   const cellProblems = checkRows(rows, faImportTemplate());
@@ -211,6 +213,9 @@ export async function importFixedAssetRows(
               )
             ).rows[0]
           : undefined;
+        if (existing && !options.canEdit) {
+          throw new RowError(`Asset No. ${assetNo} already exists, and you don't have permission to change existing assets`);
+        }
         const old = existing ? await FaAssetService.getOne(client, user.companyId, existing.id) : null;
 
         /* Reference columns: a filled cell must match; an empty one keeps what is saved */

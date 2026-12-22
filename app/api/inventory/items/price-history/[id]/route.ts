@@ -1,6 +1,7 @@
 // app/api/inventory/items/price-history/[id]/route.ts
 
 import { NextResponse } from "next/server";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 
@@ -8,7 +9,7 @@ type Props = {
   params: Promise<{ id: string }>;
 };
 
-export async function GET(_: Request, { params }: Props) {
+async function handleGET(_: Request, { params }: Props) {
   const companyId = await getCompanyId();
 
   if (!companyId) {
@@ -60,3 +61,6 @@ export async function GET(_: Request, { params }: Props) {
     );
   }
 }
+
+// Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts
+export const GET = withItemPermission("view", handleGET);

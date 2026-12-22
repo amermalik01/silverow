@@ -12,7 +12,7 @@ export const revalidate = 0;
 const SERIES = ["asset", "transfer", "disposal", "depreciation"] as const;
 type Series = (typeof SERIES)[number];
 
-export const GET = faRoute("Load next number", async ({ request, actor }) => {
+export const GET = faRoute("view", "Load next number", async ({ request, actor }) => {
   const requested = request.nextUrl.searchParams.get("series") ?? "asset";
   const series: Series = (SERIES as readonly string[]).includes(requested) ? (requested as Series) : "asset";
   await ensureFaSequences(actor.companyId);

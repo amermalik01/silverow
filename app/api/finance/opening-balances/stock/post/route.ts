@@ -1,41 +1,16 @@
 // app/api/finance/opening-balances/stock/post/route.ts
+// Role permissions: Setup › Roles › Finance › Opening Balances (see lib/services/finance/finance-access.ts).
 
-import { NextRequest, NextResponse } from "next/server";
-import { getCompanyId } from "@/lib/auth/getCompanyId";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { StockOpeningBalanceService } from "@/lib/services/finance/opening-balances/stock/stock-opening-balance.service";
+import { currentUserId, jsonBody, obHandler, readIds } from "@/lib/services/finance/opening-balances/opening-balance-common";
 
-export async function POST(req: NextRequest) {
-  try {
-    const companyId = await getCompanyId();
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+/** POST { ids: [...] }: posts the lines together (all or nothing). */
+const handlePOST = obHandler(async ({ req, companyId }) => {
+  const ids = readIds(await jsonBody(req));
+  const result = await StockOpeningBalanceService.post(companyId, ids, (await currentUserId()) ?? undefined);
+  const posted = Number(result.postedLines);
+  return { ...result, posted, message: `${posted} stock opening balance line${posted === 1 ? "" : "s"} posted.` };
+}, "Post stock opening balances");
 
-    const body = await req.json().catch(() => null);
-    if (!body || typeof body !== "object" || !Array.isArray(body.ids)) {
-      return NextResponse.json(
-        { error: "Invalid request. 'ids' array is required." },
-        { status: 400 },
-      );
-    }
-
-    const result = await StockOpeningBalanceService.post(
-      companyId,
-      body.ids,
-    );
-
-    return NextResponse.json(result, { status: 200 });
-  } catch (error: unknown) {
-    console.error("Stock opening balance POST error:", error);
-
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Failed to post stock opening balances.",
-      },
-      { status: 400 },
-    );
-  }
-}
+export const POST = withFinancePermission([["opening_balance", "post"]], handlePOST);

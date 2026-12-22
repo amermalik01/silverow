@@ -1,57 +1,16 @@
 // app/api/finance/opening-balances/gl/post/route.ts
+// Role permissions: Setup › Roles › Finance › Opening Balances (see lib/services/finance/finance-access.ts).
 
-import { NextRequest, NextResponse } from "next/server";
-
-import { getCompanyId } from "@/lib/auth/getCompanyId";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { GLAccountOpeningBalanceService } from "@/lib/services/finance/opening-balances/gl/gl-account-opening-balance.service";
+import { currentUserId, jsonBody, obHandler, readIds } from "@/lib/services/finance/opening-balances/opening-balance-common";
 
-export async function POST(req: NextRequest) {
-  try {
-    const companyId = await getCompanyId();
+/** POST { ids: [...] }: posts the lines together (all or nothing). */
+const handlePOST = obHandler(async ({ req, companyId }) => {
+  const ids = readIds(await jsonBody(req));
+  const result = await GLAccountOpeningBalanceService.post(companyId, ids, (await currentUserId()) ?? undefined);
+  const posted = Number(result.posted);
+  return { ...result, posted, message: `${posted} G/L account opening balance line${posted === 1 ? "" : "s"} posted.` };
+}, "Post G/L account opening balances");
 
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const body: unknown = await req.json().catch(() => null);
-
-    if (
-      !body ||
-      typeof body !== "object" ||
-      Array.isArray(body) ||
-      !("ids" in body) ||
-      !Array.isArray(body.ids)
-    ) {
-      return NextResponse.json(
-        { error: "Invalid request. An 'ids' array is required." },
-        { status: 400 },
-      );
-    }
-
-    if (!body.ids.every((id: unknown) => typeof id === "string")) {
-      return NextResponse.json(
-        { error: "Every opening balance ID must be a string." },
-        { status: 400 },
-      );
-    }
-
-    const result = await GLAccountOpeningBalanceService.post(
-      companyId,
-      body.ids,
-    );
-
-    return NextResponse.json(result);
-  } catch (error: unknown) {
-    console.error("GL opening balance POST error:", error);
-
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Failed to post GL opening balances.",
-      },
-      { status: 400 },
-    );
-  }
-}
+export const POST = withFinancePermission([["opening_balance", "post"]], handlePOST);

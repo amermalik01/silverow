@@ -6,6 +6,7 @@ import { UnifiedInventoryEngineService } from "@/lib/services/inventory/unified-
 import { AccountResolutionService } from "@/lib/services/gl/account-resolution.service";
 import { GLJournalSource } from "@/lib/services/gl/gl-posting.service";
 import { validateLedgerPostingDate } from "@/lib/validations/postingGate";
+import { OpeningBalanceError, ymd } from "../opening-balance-common";
 
 export interface StockOpeningBalanceInput {
   id?: string;
@@ -49,7 +50,7 @@ function nullableString(value: unknown): string | null {
 
 function requiredString(value: unknown, field: string): string {
   if (typeof value !== "string" || !value.trim()) {
-    throw new Error(`${field} is required.`);
+    throw new OpeningBalanceError(`${field} is required.`);
   }
 
   return value.trim();
@@ -61,7 +62,7 @@ function nullableDate(value: unknown, field: string): string | null {
   if (!date) return null;
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    throw new Error(`${field} must be a valid date.`);
+    throw new OpeningBalanceError(`${field} must be a valid date.`);
   }
 
   const parsed = new Date(`${date}T00:00:00.000Z`);
@@ -70,7 +71,7 @@ function nullableDate(value: unknown, field: string): string | null {
     Number.isNaN(parsed.getTime()) ||
     parsed.toISOString().slice(0, 10) !== date
   ) {
-    throw new Error(`${field} must be a valid date.`);
+    throw new OpeningBalanceError(`${field} must be a valid date.`);
   }
 
   return date;
@@ -80,7 +81,7 @@ function validateInput(input: StockOpeningBalanceInput, index: number): void {
   const row = index + 1;
 
   if (input.id && !UUID_REGEX.test(input.id)) {
-    throw new Error(`Invalid opening balance ID on row ${row}.`);
+    throw new OpeningBalanceError(`Invalid opening balance ID on row ${row}.`);
   }
 
   for (const [field, value] of [
@@ -88,12 +89,12 @@ function validateInput(input: StockOpeningBalanceInput, index: number): void {
     ["warehouse_id", input.warehouse_id],
   ] as const) {
     if (!UUID_REGEX.test(value)) {
-      throw new Error(`Invalid ${field} on row ${row}.`);
+      throw new OpeningBalanceError(`Invalid ${field} on row ${row}.`);
     }
   }
 
   if (input.location_id && !UUID_REGEX.test(input.location_id)) {
-    throw new Error(`Invalid location on row ${row}.`);
+    throw new OpeningBalanceError(`Invalid location on row ${row}.`);
   }
 
   nullableDate(input.posting_date, `Posting date on row ${row}`);
@@ -103,15 +104,15 @@ function validateInput(input: StockOpeningBalanceInput, index: number): void {
   nullableDate(input.use_by_date, `Use by date on row ${row}`);
 
   if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
-    throw new Error(`Quantity must be greater than zero on row ${row}.`);
+    throw new OpeningBalanceError(`Quantity must be greater than zero on row ${row}.`);
   }
 
   if (!Number.isFinite(input.unit_price) || input.unit_price < 0) {
-    throw new Error(`Unit cost cannot be negative on row ${row}.`);
+    throw new OpeningBalanceError(`Unit cost cannot be negative on row ${row}.`);
   }
 
   if (input.quantity > 1e14 || input.unit_price > 1e14) {
-    throw new Error(`Numeric value exceeds the allowed range on row ${row}.`);
+    throw new OpeningBalanceError(`Numeric value exceeds the allowed range on row ${row}.`);
   }
 
   requiredString(input.posting_date, `Posting date on row ${row}`);
@@ -124,53 +125,59 @@ export class StockOpeningBalanceService {
   /**
    * LIST
    */
-  static async list(companyId: string) {
+  static async list(companyId: string, status?: "Open" | "Posted") {
+    const values: unknown[] = [companyId];
+    let where = "WHERE s.company_id = $1";
+    if (status) {
+      values.push(status);
+      where += " AND COALESCE(s.status, 'Open') = $2";
+    }
     const result = await pool.query(
       `
       SELECT
-        id,
-        posting_date,
-        item_id,
-        item_no,
-        item_description,
-        uom,
-        production_date,
-        date_received,
-        use_by_date,
-        consignment_no,
-        ref_no,
-        batch_no,
-        warehouse_id,
-        warehouse_code,
-        warehouse_name,
-        location_id,
-        location_name,
-        quantity,
-        unit_price,
-        amount,
-        status,
-        posted_at,
-        posted_by,
-        inventory_ledger_entry_id,
-        general_ledger_document_no,
-        created_at,
-        updated_at
-      FROM stock_opening_balances
-      WHERE company_id = $1
-      ORDER BY posting_date, created_at, id
+        s.id::text AS id,
+        to_char(s.posting_date, 'YYYY-MM-DD') AS posting_date,
+        s.item_id::text AS item_id,
+        s.item_no,
+        s.item_description,
+        s.uom,
+        to_char(s.production_date, 'YYYY-MM-DD') AS production_date,
+        to_char(s.date_received, 'YYYY-MM-DD') AS date_received,
+        to_char(s.use_by_date, 'YYYY-MM-DD') AS use_by_date,
+        s.consignment_no,
+        s.ref_no,
+        s.batch_no,
+        s.warehouse_id::text AS warehouse_id,
+        s.warehouse_code,
+        s.warehouse_name,
+        s.location_id::text AS location_id,
+        s.location_name,
+        s.quantity,
+        s.unit_price,
+        COALESCE(s.status, 'Open') AS status,
+        s.posted_at,
+        s.inventory_ledger_entry_id,
+        s.general_ledger_document_no,
+        s.created_at,
+        s.updated_at
+      FROM stock_opening_balances s
+      ${where}
+      ORDER BY s.posting_date DESC, s.item_no, s.created_at
       `,
-      [companyId],
+      values,
     );
 
-    return {
-      data: result.rows.map((row: DbRow) => ({
+    return result.rows.map((row: DbRow) => {
+      const quantity = Number(row.quantity) || 0;
+      const unitPrice = Number(row.unit_price) || 0;
+      return {
         ...row,
-        quantity: Number(row.quantity),
-        unit_price: Number(row.unit_price),
-        amount: Number(row.amount),
+        quantity,
+        unit_price: unitPrice,
+        amount: Math.round(quantity * unitPrice * 100) / 100,
         posted: row.status === "Posted",
-      })),
-    };
+      };
+    });
   }
 
   /**
@@ -181,28 +188,31 @@ export class StockOpeningBalanceService {
    */
   static async save(companyId: string, payload: StockOpeningBalancePayload) {
     if (!Array.isArray(payload.lines) || payload.lines.length === 0) {
-      throw new Error("Please provide at least one opening balance line.");
+      throw new OpeningBalanceError("Please provide at least one opening balance line.");
     }
 
     if (payload.lines.length > 500) {
-      throw new Error("You can save a maximum of 500 lines at a time.");
+      throw new OpeningBalanceError("You can save a maximum of 500 lines at a time.");
     }
 
-    const itemIds = new Set<string>();
+    const stockKeys = new Set<string>();
     const recordIds = new Set<string>();
 
     payload.lines.forEach((line, index) => {
       validateInput(line, index);
 
-      if (itemIds.has(line.item_id)) {
-        throw new Error(`Duplicate item found on row ${index + 1}.`);
+      // The same item can be in several warehouses, locations and batches.
+      const key = [line.item_id, line.warehouse_id, line.location_id || "", (line.batch_no || "").trim().toLowerCase()].join("|");
+      if (stockKeys.has(key)) {
+        throw new OpeningBalanceError(
+          `Line ${index + 1}: ${line.item_no} is entered twice for the same warehouse, location and batch. Combine the quantities on one line.`,
+        );
       }
-
-      itemIds.add(line.item_id);
+      stockKeys.add(key);
 
       if (line.id) {
         if (recordIds.has(line.id)) {
-          throw new Error("Duplicate opening balance ID in request.");
+          throw new OpeningBalanceError("Duplicate opening balance ID in request.");
         }
 
         recordIds.add(line.id);
@@ -214,9 +224,11 @@ export class StockOpeningBalanceService {
     try {
       await client.query("BEGIN");
 
-      const savedRows: DbRow[] = [];
+      const savedIds: string[] = [];
 
       for (const [index, line] of payload.lines.entries()) {
+        await this.checkReferences(client, companyId, line, index);
+
         const postingDate = nullableDate(
           line.posting_date,
           `Posting date on row ${index + 1}`,
@@ -293,13 +305,13 @@ export class StockOpeningBalanceService {
             );
 
             if (!exists.rowCount) {
-              throw new Error("Opening balance not found.");
+              throw new OpeningBalanceError("Opening balance not found.", 404);
             }
 
-            throw new Error("Posted opening balances cannot be modified.");
+            throw new OpeningBalanceError("A posted opening balance can't be changed.", 409);
           }
 
-          savedRows.push(updated.rows[0]);
+          savedIds.push(String(updated.rows[0].id));
         } else {
           const inserted = await client.query(
             `
@@ -335,16 +347,14 @@ export class StockOpeningBalanceService {
             [companyId, ...values],
           );
 
-          savedRows.push(inserted.rows[0]);
+          savedIds.push(String(inserted.rows[0].id));
         }
       }
 
       await client.query("COMMIT");
 
-      return {
-        message: "Stock opening balances saved successfully.",
-        data: savedRows,
-      };
+      const all = await this.list(companyId);
+      return all.filter((row) => savedIds.includes(String((row as DbRow).id)));
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -353,12 +363,42 @@ export class StockOpeningBalanceService {
     }
   }
 
+  /** The item, warehouse and location must belong to the company (and the location to the warehouse). */
+  private static async checkReferences(
+    client: PoolClient,
+    companyId: string,
+    line: StockOpeningBalanceInput,
+    index: number,
+  ): Promise<void> {
+    const row = `Line ${index + 1}: `;
+    const item = await client.query(`SELECT 1 FROM items WHERE id::text = $1 AND company_id = $2 LIMIT 1`, [line.item_id, companyId]);
+    if (!item.rowCount) throw new OpeningBalanceError(`${row}Item ${line.item_no} was not found.`, 404);
+
+    const warehouse = await client.query(
+      `SELECT 1 FROM warehouses WHERE id::text = $1 AND company_id = $2 LIMIT 1`,
+      [line.warehouse_id, companyId],
+    );
+    if (!warehouse.rowCount) throw new OpeningBalanceError(`${row}The warehouse was not found.`, 404);
+
+    if (line.location_id) {
+      const location = await client.query(
+        `SELECT warehouse_id::text AS warehouse_id FROM warehouse_locations WHERE id::text = $1 AND company_id = $2 LIMIT 1`,
+        [line.location_id, companyId],
+      );
+      if (!location.rowCount) throw new OpeningBalanceError(`${row}The location was not found.`, 404);
+      const locationWarehouse = location.rows[0].warehouse_id;
+      if (locationWarehouse && locationWarehouse !== line.warehouse_id) {
+        throw new OpeningBalanceError(`${row}The location isn't in the chosen warehouse.`);
+      }
+    }
+  }
+
   /**
    * DELETE DRAFT
    */
   static async delete(companyId: string, id: string): Promise<void> {
     if (!UUID_REGEX.test(id)) {
-      throw new Error("Invalid opening balance ID.");
+      throw new OpeningBalanceError("Invalid opening balance ID.");
     }
 
     const result = await pool.query(
@@ -383,12 +423,10 @@ export class StockOpeningBalanceService {
       );
 
       if (!existing.rowCount) {
-        throw new Error("Opening balance not found.");
+        throw new OpeningBalanceError("Opening balance not found.", 404);
       }
 
-      throw new Error(
-        "Posted opening balances cannot be deleted. Use the reversal process.",
-      );
+      throw new OpeningBalanceError("A posted opening balance can't be deleted.", 409);
     }
   }
 
@@ -401,25 +439,25 @@ export class StockOpeningBalanceService {
 
   static async post(companyId: string, ids: string[], userId?: string) {
     if (!Array.isArray(ids) || ids.length === 0) {
-      throw new Error("No stock opening balance lines specified for posting.");
+      throw new OpeningBalanceError("No stock opening balance lines specified for posting.");
     }
 
     if (ids.length > 500) {
-      throw new Error(
+      throw new OpeningBalanceError(
         "You can post a maximum of 500 stock opening balance lines at a time.",
       );
     }
 
     if (ids.some((id) => typeof id !== "string" || !UUID_REGEX.test(id))) {
-      throw new Error("One or more opening balance IDs are invalid.");
+      throw new OpeningBalanceError("One or more opening balance IDs are invalid.");
     }
 
     if (new Set(ids).size !== ids.length) {
-      throw new Error("Duplicate opening balance IDs are not allowed.");
+      throw new OpeningBalanceError("Duplicate opening balance IDs are not allowed.");
     }
 
     if (userId && !UUID_REGEX.test(userId)) {
-      throw new Error("Invalid posting user ID.");
+      throw new OpeningBalanceError("Invalid posting user ID.");
     }
 
     const client = await pool.connect();
@@ -468,7 +506,7 @@ export class StockOpeningBalanceService {
       const rows = rowsResult.rows;
 
       if (rows.length !== ids.length) {
-        throw new Error(
+        throw new OpeningBalanceError(
           "One or more stock opening balance records were not found.",
         );
       }
@@ -480,7 +518,7 @@ export class StockOpeningBalanceService {
 
       for (const row of orderedRows) {
         if (row.status !== "Open") {
-          throw new Error(
+          throw new OpeningBalanceError(
             `Stock opening balance for item ${row.item_no} has already been posted or is not open.`,
           );
         }
@@ -496,7 +534,7 @@ export class StockOpeningBalanceService {
         const rowDate = this.formatPostingDate(row.posting_date);
 
         if (rowDate !== postingDate) {
-          throw new Error(
+          throw new OpeningBalanceError(
             "All stock opening balance lines in a posting batch must have the same posting date.",
           );
         }
@@ -505,7 +543,7 @@ export class StockOpeningBalanceService {
       const gateCheck = await validateLedgerPostingDate(companyId, postingDate);
 
       if (!gateCheck.allowed) {
-        throw new Error(
+        throw new OpeningBalanceError(
           gateCheck.reason ||
             "The stock opening balance posting date is locked.",
         );
@@ -532,7 +570,7 @@ export class StockOpeningBalanceService {
         !setup?.opening_balance_stock_account_id ||
         !setup?.opening_balance_equity_account_id
       ) {
-        throw new Error(
+        throw new OpeningBalanceError(
           "Stock Account and Opening Balance Equity Account must be configured in Finance Setup before posting.",
         );
       }
@@ -542,7 +580,7 @@ export class StockOpeningBalanceService {
       const equityAccountId = String(setup.opening_balance_equity_account_id);
 
       if (stockAccountId === equityAccountId) {
-        throw new Error(
+        throw new OpeningBalanceError(
           "Stock Account and Opening Balance Equity Account must be different accounts.",
         );
       }
@@ -601,7 +639,7 @@ export class StockOpeningBalanceService {
       const exchangeRate = Number(journal.exchange_rate || 1);
 
       if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
-        throw new Error("The journal exchange rate is invalid.");
+        throw new OpeningBalanceError("The journal exchange rate is invalid.");
       }
 
       // ---------------------------------------------------------
@@ -621,13 +659,13 @@ export class StockOpeningBalanceService {
         const unitPrice = Number(row.unit_price);
 
         if (!Number.isFinite(quantity) || quantity <= 0) {
-          throw new Error(
+          throw new OpeningBalanceError(
             `Quantity must be greater than zero for item ${row.item_no}.`,
           );
         }
 
         if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-          throw new Error(
+          throw new OpeningBalanceError(
             `Unit cost cannot be negative for item ${row.item_no}.`,
           );
         }
@@ -674,7 +712,7 @@ export class StockOpeningBalanceService {
         const ledgerEntry = inventoryResult.ledgerEntry;
 
         if (!ledgerEntry?.id) {
-          throw new Error(
+          throw new OpeningBalanceError(
             `Inventory ledger entry was not created for item ${row.item_no}.`,
           );
         }
@@ -682,7 +720,7 @@ export class StockOpeningBalanceService {
         const inventoryValue = Number(ledgerEntry.total_cost);
 
         if (!Number.isFinite(inventoryValue) || inventoryValue < 0) {
-          throw new Error(
+          throw new OpeningBalanceError(
             `Invalid inventory valuation for item ${row.item_no}.`,
           );
         }
@@ -848,7 +886,7 @@ export class StockOpeningBalanceService {
         );
 
         if (!updateResult.rowCount) {
-          throw new Error(
+          throw new OpeningBalanceError(
             `Could not finalize stock opening balance ${entry.openingBalanceId}.`,
           );
         }
@@ -875,7 +913,7 @@ export class StockOpeningBalanceService {
       );
 
       if (!finalizedJournal.rowCount) {
-        throw new Error(
+        throw new OpeningBalanceError(
           "The stock opening balance journal could not be finalized.",
         );
       }
@@ -910,7 +948,7 @@ export class StockOpeningBalanceService {
    */
   private static formatPostingDate(value: unknown): string {
     if (value instanceof Date) {
-      return value.toISOString().slice(0, 10);
+      return ymd(value);
     }
 
     const stringValue = String(value ?? "").trim();
@@ -922,9 +960,9 @@ export class StockOpeningBalanceService {
     const date = new Date(stringValue);
 
     if (Number.isNaN(date.getTime())) {
-      throw new Error("Invalid stock opening balance posting date.");
+      throw new OpeningBalanceError("Invalid stock opening balance posting date.");
     }
 
-    return date.toISOString().slice(0, 10);
+    return ymd(date);
   }
 }

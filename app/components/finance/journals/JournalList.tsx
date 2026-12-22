@@ -9,6 +9,7 @@ import { DataTable } from "@/app/components/DataTable/DataTable";
 import { ColumnConfig, FetchParams, FetchResponse } from "@/types/table";
 import { getJournalCellRenderers, JournalRecord } from "./journalCellRenderers";
 import Breadcrumbs from "../../layout/shared/breadcrumb/BreadcrumbComp";
+import { JOURNAL_SOURCE_AREA, useFinanceAccess } from "../hooks/useFinanceAccess";
 
 type StatusFilter = "unposted" | "posted" | "all";
 
@@ -34,6 +35,7 @@ export default function JournalList({
   createPath,
 }: Props) {
   const [status, setStatus] = useState<StatusFilter>("unposted");
+  const access = useFinanceAccess(JOURNAL_SOURCE_AREA[sourceType]);
 
   // Custom cell renderers (entry links, formatted numbers, status badges)
   const cellRenderers = useMemo(() => {
@@ -109,6 +111,7 @@ export default function JournalList({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {access.canCreate && (
           <Link
             href={createPath}
             className="flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900"
@@ -116,6 +119,7 @@ export default function JournalList({
             <Icon icon="tabler:plus" className="text-base" />
             New Journal
           </Link>
+          )}
         </div>
       </div>
 

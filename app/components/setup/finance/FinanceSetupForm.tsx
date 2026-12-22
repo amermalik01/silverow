@@ -2,7 +2,7 @@
 
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
 
 import VatRatesList from "@/app/components/setup/VatRatesList";
@@ -16,15 +16,13 @@ import InventorySystemSetup from "../posting/InventorySystemSetup";
 import PurchasePostingGroups from "../posting/PurchasePostingGroups";
 import InventoryPostingGroups from "../posting/InventoryPostingGroups";
 
-import BankOpeningBalancesForm from "../opening-balances/bank/BankOpeningBalancesForm";
-import StockOpeningBalanceForm from "../opening-balances/stock/StockOpeningBalanceForm";
-
-import CustomerOpeningBalancesList from "../opening-balances/customer/CustomerOpeningBalancesList";
-import CustomerOpeningBalancesForm from "../opening-balances/customer/CustomerOpeningBalancesForm";
-import SupplierOpeningBalancesList from "../opening-balances/supplier/SupplierOpeningBalancesList";
-import SupplierOpeningBalancesForm from "../opening-balances/supplier/SupplierOpeningBalancesForm";
+// Opening balances: one listing + entry pattern for all five (see ../opening-balances/shared).
+import BankOpeningBalances from "../opening-balances/bank/BankOpeningBalances";
+import PartyOpeningBalances from "../opening-balances/party/PartyOpeningBalances";
+import StockOpeningBalances from "../opening-balances/stock/StockOpeningBalances";
+import GLOpeningBalances from "../opening-balances/gl/GLOpeningBalances";
 import GlobalFinanceSetupForm from "./GlobalFinanceSetupForm";
-import GLAccountOpeningBalanceForm from "../opening-balances/gl/GLAccountOpeningBalanceForm";
+import { useFinanceAccess } from "@/app/components/finance/hooks/useFinanceAccess";
 
 type TabType =
   | "global_finance_setup"
@@ -77,51 +75,61 @@ const tabs: {
   {
     id: "bank_opening_balance",
     label: "Bank Opening Balance",
-    icon: "solar:calendar-date-linear",
+    icon: "tabler:building-bank",
   },
   {
     id: "customer_opening_balance",
     label: "Customer Opening Balance",
-    icon: "solar:calendar-date-linear",
+    icon: "tabler:user-dollar",
   },
   {
     id: "supplier_opening_balance",
     label: "Supplier Opening Balance",
-    icon: "solar:calendar-date-linear",
+    icon: "tabler:truck-delivery",
   },
   {
     id: "stock_opening_balance",
     label: "Stock Opening Balance",
-    icon: "solar:calendar-date-linear",
+    icon: "tabler:packages",
   },
   {
     id: "gl_account_opening_balance",
     label: "G/L Account Opening Balance",
-    icon: "solar:bill-list-linear",
+    icon: "tabler:scale",
   },
 ];
 
+// Users who aren't company admins see only the opening balance tabs, with
+// Setup › Roles › Finance › Opening Balances → View (or Finance → View).
+const OPENING_BALANCE_TABS = new Set<TabType>([
+  "bank_opening_balance",
+  "customer_opening_balance",
+  "supplier_opening_balance",
+  "stock_opening_balance",
+  "gl_account_opening_balance",
+]);
+
 export default function FinanceSetupForm() {
-  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(
-    null,
-  );
-  const [showCustomerForm, setShowCustomerForm] = useState(false);
-
-  const [editingSupplierId, setEditingSupplierId] = useState<string | null>(
-    null,
-  );
-
-  const [showSupplierForm, setshowSupplierForm] = useState(false);
-
+  const openingAccess = useFinanceAccess("opening_balance");
+  const visibleTabs = openingAccess.isAdmin
+    ? tabs
+    : tabs.filter((tab) => OPENING_BALANCE_TABS.has(tab.id) && openingAccess.canView);
   const [activeTab, setActiveTab] = useState<TabType>("global_finance_setup");
 
-  const activeTabInfo = tabs.find((tab) => tab.id === activeTab);
+  useEffect(() => {
+    if (!openingAccess.ready || !visibleTabs.length) return;
+    if (!visibleTabs.some((tab) => tab.id === activeTab)) setActiveTab(visibleTabs[0].id);
+  }, [openingAccess.ready, visibleTabs, activeTab]);
+
+  const activeTabInfo = visibleTabs.find((tab) => tab.id === activeTab);
+  // Nothing renders until the tab is one the user may open.
+  const shownTab: TabType | null = activeTabInfo ? activeTab : null;
 
   return (
     <div className="w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
       <div className="border-b border-slate-200 bg-slate-50/70 px-3 py-3 dark:border-slate-800 dark:bg-slate-950/40">
         <div className="flex flex-wrap items-center gap-1.5">
-          {tabs.map((tab) => {
+          {visibleTabs.map((tab) => {
             const isActive = activeTab === tab.id;
 
             return (
@@ -203,9 +211,9 @@ export default function FinanceSetupForm() {
       </div>
 
       <div className="p-3 sm:p-4">
-        {activeTab === "global_finance_setup" && <GlobalFinanceSetupForm />}
+        {shownTab === "global_finance_setup" && <GlobalFinanceSetupForm />}
 
-        {activeTab === "posting_setup" && (
+        {shownTab === "posting_setup" && (
           <>
             <div className="space-y-6 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl shadow-sm p-4">
               <InventorySystemSetup />
@@ -231,71 +239,23 @@ export default function FinanceSetupForm() {
             </div>
           </>
         )}
-        {activeTab === "matrix" && <VatPostingSetupList />}
+        {shownTab === "matrix" && <VatPostingSetupList />}
 
-        {activeTab === "business" && <VatBusinessPostingGroupsList />}
+        {shownTab === "business" && <VatBusinessPostingGroupsList />}
 
-        {activeTab === "rates" && <VatRatesList />}
+        {shownTab === "rates" && <VatRatesList />}
 
-        {activeTab === "posting_date_range" && <PostingDateRangeSetup />}
+        {shownTab === "posting_date_range" && <PostingDateRangeSetup />}
 
-        {activeTab === "bank_opening_balance" && <BankOpeningBalancesForm />}
+        {shownTab === "bank_opening_balance" && <BankOpeningBalances />}
 
-        {activeTab === "customer_opening_balance" && (
-          <>
-            {showCustomerForm ? (
-              <CustomerOpeningBalancesForm
-                recordId={editingCustomerId ?? undefined}
-                onEditComplete={() => {
-                  setShowCustomerForm(false);
-                  setEditingCustomerId(null);
-                }}
-              />
-            ) : (
-              <CustomerOpeningBalancesList
-                onAdd={() => {
-                  setEditingCustomerId(null);
-                  setShowCustomerForm(true);
-                }}
-                onEdit={(id) => {
-                  setEditingCustomerId(id);
-                  setShowCustomerForm(true);
-                }}
-              />
-            )}
-          </>
-        )}
+        {shownTab === "customer_opening_balance" && <PartyOpeningBalances key="customer" partyType="customer" />}
 
-        {activeTab === "supplier_opening_balance" && (
-          <>
-            {showSupplierForm ? (
-              <SupplierOpeningBalancesForm
-                recordId={editingSupplierId ?? undefined}
-                onEditComplete={() => {
-                  setshowSupplierForm(false);
-                  setEditingSupplierId(null);
-                }}
-              />
-            ) : (
-              <SupplierOpeningBalancesList
-                onAdd={() => {
-                  setEditingSupplierId(null);
-                  setshowSupplierForm(true);
-                }}
-                onEdit={(id) => {
-                  setEditingSupplierId(id);
-                  setshowSupplierForm(true);
-                }}
-              />
-            )}
-          </>
-        )}
+        {shownTab === "supplier_opening_balance" && <PartyOpeningBalances key="supplier" partyType="supplier" />}
 
-        {activeTab === "stock_opening_balance" && <StockOpeningBalanceForm />}
+        {shownTab === "stock_opening_balance" && <StockOpeningBalances />}
 
-        {activeTab === "gl_account_opening_balance" && (
-          <GLAccountOpeningBalanceForm />
-        )}
+        {shownTab === "gl_account_opening_balance" && <GLOpeningBalances />}
       </div>
     </div>
   );

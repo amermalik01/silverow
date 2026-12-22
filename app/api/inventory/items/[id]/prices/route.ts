@@ -1,6 +1,7 @@
 // /api/inventory/items/[id]/prices/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { withItemPermission } from "@/lib/services/inventory/item-access";
 import { pool } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -11,7 +12,7 @@ type Props = {
   }>;
 };
 
-export async function POST(req: NextRequest, { params }: Props) {
+async function handlePOST(req: NextRequest, { params }: Props) {
   const session = await getServerSession(authOptions);
 
   if (!session) {
@@ -81,3 +82,6 @@ export async function POST(req: NextRequest, { params }: Props) {
 
   return NextResponse.json(result.rows[0]);
 }
+
+// Role permissions (Setup › Roles › Items), see lib/services/inventory/item-access.ts
+export const POST = withItemPermission("edit", handlePOST);

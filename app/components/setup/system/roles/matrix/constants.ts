@@ -63,6 +63,7 @@ export const MODULE_ICONS: Record<string, string> = {
   support: "solar:headphones-round-linear",
   reports: "solar:chart-2-linear",
   data_migration: "solar:transfer-vertical-linear",
+  fixed_asset: "solar:buildings-2-linear",
 };
 
 export const REPORTS_MODULE = "reports";

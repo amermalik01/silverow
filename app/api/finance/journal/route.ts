@@ -1,11 +1,12 @@
 // /api/finance/journal/route.ts
 
 import { NextResponse } from "next/server";
+import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { pool } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 
-export async function GET(req: Request) {
+async function handleGET(req: Request) {
   const { searchParams } = new URL(req.url);
   const status = searchParams.get("status");
 
@@ -30,7 +31,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const session = await getServerSession(authOptions);
   const body = await req.json();
 
@@ -100,3 +101,7 @@ export async function POST(req: Request) {
     client.release();
   }
 }
+
+// Role permissions (Setup › Roles › Finance), see lib/services/finance/finance-access.ts
+export const GET = withFinancePermission([["gl_journal", "view"]], handleGET);
+export const POST = withFinancePermission([["gl_journal", "create"]], handlePOST, { postFlagModule: "gl_journal" });

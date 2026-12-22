@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useMemo, useCallback, useState } from "react";
+import { useMemo, useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@iconify/react";
@@ -11,6 +11,9 @@ import { DataTable } from "@/app/components/DataTable/DataTable";
 import { ColumnConfig, FetchParams, FetchResponse } from "@/types/table";
 import { getPartyCellRenderers, PartyRecord } from "./partyCellRenderers";
 import Breadcrumbs from "../layout/shared/breadcrumb/BreadcrumbComp";
+import { usePermissions } from "@/lib/hooks/usePermissions";
+import type { PermissionCode } from "@/types/rbac";
+import PartyExportButton from "./PartyExportButton";
 import PartyDashboard, {
   PeriodSelect,
   type PeriodKey,
@@ -24,6 +27,14 @@ type Props = {
   moduleKey?: string;
   roleFlag: RoleFlag;
   basePath: string;
+};
+
+/** Setup › Roles permission module of each area. */
+const PERMISSION_MODULE: Record<RoleFlag, string> = {
+  is_customer: "customer",
+  is_supplier: "supplier",
+  is_crm_lead: "crm_lead",
+  is_srm_vendor: "srm",
 };
 
 /** Singular label for the "New …" button. */
@@ -42,6 +53,11 @@ export default function PartyList({
   basePath,
 }: Props) {
   const router = useRouter();
+  const { can } = usePermissions();
+  const canCreate = can(`${PERMISSION_MODULE[roleFlag]}.create` as PermissionCode);
+  const canExport = can(`${PERMISSION_MODULE[roleFlag]}.export` as PermissionCode);
+  /* Last search / filters / sort the table asked for, so Export matches what is on screen */
+  const lastParams = useRef<FetchParams | null>(null);
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -79,6 +95,7 @@ export default function PartyList({
   // 3. Stable reference for pagination/search fetch handler
   const fetchParties = useCallback(
     async (params: FetchParams): Promise<FetchResponse<PartyRecord>> => {
+      lastParams.current = params;
       const res = await fetch("/api/parties/listing", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -152,6 +169,15 @@ export default function PartyList({
                 />
                 Dashboard
               </button>
+              {canExport && (
+                <PartyExportButton
+                  role={roleFlag}
+                  title={title}
+                  moduleKey={moduleKey}
+                  getParams={() => lastParams.current}
+                  getColumns={() => columnsConfigApi.get(moduleKey)}
+                />
+              )}
               {/* <button
                 type="button"
                 onClick={() => changeView("dashboard")}
@@ -180,6 +206,7 @@ export default function PartyList({
             </>
           )}
 
+          {canCreate && (
           <Link
             href={`/${slug}/${basePath}/new`}
             className="flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900"
@@ -187,6 +214,7 @@ export default function PartyList({
             <Icon icon="tabler:plus" className="text-base" />
             {NEW_LABEL[roleFlag]}
           </Link>
+          )}
         </div>
       </div>
 

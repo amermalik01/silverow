@@ -2,7 +2,10 @@
 
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { usePermissions } from "@/lib/hooks/usePermissions";
+import ListExportButton from "@/app/components/shared/ListExportButton";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@iconify/react";
@@ -39,8 +42,34 @@ export default function ItemList({ slug }: Props) {
     [pathname, router, searchParams],
   );
 
+  /* Role permissions (Setup › Roles › Items) */
+  const { can } = usePermissions();
+  const canCreate = can("product.create");
+  const canEdit = can("product.edit");
+  const canDelete = can("product.delete");
+  const canExport = can("product.export");
+  const lastParams = useRef<FetchParams | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const deleteItem = useCallback(async (row: ItemListing) => {
+    const label = [row.item_code, row.name].filter(Boolean).join(" · ") || "this item";
+    if (!window.confirm(`Delete ${label}? Items used in documents or stock movements can't be deleted.`)) return;
+    try {
+      const res = await fetch(`/api/inventory/items/${row.id}`, { method: "DELETE" });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (!res.ok) throw new Error(body.error || body.message || "The item could not be deleted.");
+      toast.success(`${label} deleted.`);
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The item could not be deleted.");
+    }
+  }, []);
+
   // 1. Cell renderers registry
-  const cellRenderers = useMemo(() => getItemCellRenderers(slug), [slug]);
+  const cellRenderers = useMemo(
+    () => getItemCellRenderers(slug, { canEdit, canDelete, onDelete: (row) => void deleteItem(row as unknown as ItemListing) }),
+    [slug, canEdit, canDelete, deleteItem],
+  );
 
   // 2. Cell dispatcher
   const renderRowCell = useCallback(
@@ -54,6 +83,8 @@ export default function ItemList({ slug }: Props) {
   // 3. Data fetcher (stable so the table does not reload on every render)
   const fetchItems = useCallback(
     async (params: FetchParams): Promise<FetchResponse<ItemListing>> => {
+      void reloadKey;
+      lastParams.current = params;
       const res = await fetch("/api/inventory/items/listings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -61,7 +92,7 @@ export default function ItemList({ slug }: Props) {
       });
       return res.json();
     },
-    [],
+    [reloadKey],
   );
 
   // 4. Configuration APIs
@@ -118,6 +149,15 @@ export default function ItemList({ slug }: Props) {
                 <Icon icon="tabler:layout-dashboard" className="h-4.5 w-4.5 text-emerald-700" />
                 Dashboard
               </button>
+              {canExport && (
+                <ListExportButton
+                  endpoint="/api/inventory/items/export"
+                  title="Items"
+                  moduleKey="inventory_items"
+                  getParams={() => lastParams.current}
+                  getColumns={() => columnsConfigApi.get("inventory_items")}
+                />
+              )}
               <button type="button" onClick={() => changeView("dashboard")} className={outlineButton} title="Close the list">
                 <Icon icon="tabler:x" className="h-4.5 w-4.5" />
                 Cancel
@@ -133,6 +173,7 @@ export default function ItemList({ slug }: Props) {
             </>
           )}
 
+          {canCreate && (
           <Link
             href={`/${slug}/inventory/items/new`}
             className="flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900"
@@ -140,6 +181,7 @@ export default function ItemList({ slug }: Props) {
             <Icon icon="tabler:plus" className="text-base" />
             New Item
           </Link>
+          )}
         </div>
       </div>
 
