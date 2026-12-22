@@ -162,9 +162,17 @@ export default function RebateTransactions({
                     {formatRebateNumber(r.rebate_amount)}
                   </td>
                   <td className="py-2.5 px-4">
-                    <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                      {r.status}
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                        r.status === "SETTLED"
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
+                          : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
+                      }`}
+                      title={r.settled_document_no ? `Settled by ${r.settled_document_no}` : undefined}
+                    >
+                      {r.status === "SETTLED" ? "Settled" : "Earned"}
                     </span>
+                    {r.settled_document_no && <p className="mt-0.5 font-mono text-[10px] text-slate-500">{r.settled_document_no}</p>}
                   </td>
                 </tr>
               ))

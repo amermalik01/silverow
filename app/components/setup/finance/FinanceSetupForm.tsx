@@ -22,6 +22,7 @@ import PartyOpeningBalances from "../opening-balances/party/PartyOpeningBalances
 import StockOpeningBalances from "../opening-balances/stock/StockOpeningBalances";
 import GLOpeningBalances from "../opening-balances/gl/GLOpeningBalances";
 import GlobalFinanceSetupForm from "./GlobalFinanceSetupForm";
+import RebateSetupCard from "./RebateSetupCard";
 import { useFinanceAccess } from "@/app/components/finance/hooks/useFinanceAccess";
 
 type TabType =
@@ -211,7 +212,12 @@ export default function FinanceSetupForm() {
       </div>
 
       <div className="p-3 sm:p-4">
-        {shownTab === "global_finance_setup" && <GlobalFinanceSetupForm />}
+        {shownTab === "global_finance_setup" && (
+          <>
+            <GlobalFinanceSetupForm />
+            <RebateSetupCard />
+          </>
+        )}
 
         {shownTab === "posting_setup" && (
           <>

@@ -13,6 +13,7 @@ import RebateList from "./RebateList";
 import RebateForm from "./RebateForm";
 import RebateHistoryModal from "./RebateHistoryModal";
 import RebateTransactions from "./RebateTransactions";
+import RebateSettleModal from "./RebateSettleModal";
 import { GeneralConfirmModal } from "@/app/components/shared/modals/GeneralConfirmModal";
 import {
   SCOPE_LABELS,
@@ -54,6 +55,8 @@ export default function RebateTab({
   const [showTransactions, setShowTransactions] = useState(false);
   const [txKey, setTxKey] = useState(0);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  /** Settle one agreement (its id) or all of the party's rebates ("all"). */
+  const [settleFor, setSettleFor] = useState<string | null>(null);
 
   const partyLabel = rebateType === "SALES" ? "Customer" : "Supplier";
 
@@ -256,6 +259,17 @@ export default function RebateTab({
         <div className="flex items-center gap-2 text-sm font-semibold text-black dark:text-slate-100 shrink-0 px-1">
           <Icon icon="tabler:discount-check" className="text-emerald-800 dark:text-emerald-400 text-3xl" />
           <span>{partyLabel} Rebates</span>
+          {!isReadonly && rows.some((r) => r.status !== "DRAFT") && (
+            <button
+              type="button"
+              className={`${secondaryButtonClass} ml-2`}
+              onClick={() => setSettleFor("all")}
+              title={`Settle everything earned on all of this ${partyLabel.toLowerCase()}'s rebates`}
+            >
+              <Icon icon="tabler:cash-banknote" className="text-base" />
+              Settle All
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
@@ -402,6 +416,18 @@ export default function RebateTab({
                       Recalculate
                     </button>
                   )}
+                  {!isReadonly && selected.status !== "DRAFT" && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className={secondaryButtonClass}
+                      onClick={() => setSettleFor(selected.id || null)}
+                      title={rebateType === "SALES" ? "Pay the earned rebate back with a credit note" : "Claim the earned rebate with a debit note"}
+                    >
+                      <Icon icon="tabler:cash-banknote" className="text-base" />
+                      Settle
+                    </button>
+                  )}
                   {!isReadonly && selected.status === "ACTIVE" && (
                     <button type="button" disabled={busy} className={secondaryButtonClass} onClick={() => setConfirmEnd(true)}>
                       <Icon icon="tabler:copy" className="text-base" />
@@ -502,6 +528,27 @@ export default function RebateTab({
         onCancel={() => !busy && setConfirmEnd(false)}
         loading={busy}
       />
+
+      {settleFor && (
+        <RebateSettleModal
+          title={
+            settleFor === "all"
+              ? `Settle all ${partyLabel.toLowerCase()} rebates`
+              : `Settle ${rows.find((r) => r.id === settleFor)?.rebate_no ?? "rebate"}`
+          }
+          side={rebateType}
+          partyId={partyId}
+          previewUrl={settleFor === "all" ? `/api/parties/${partyId}/rebates/settle?side=${rebateType}` : `/api/rebates/${settleFor}/settle`}
+          postUrl={settleFor === "all" ? `/api/parties/${partyId}/rebates/settle` : `/api/rebates/${settleFor}/settle`}
+          extraBody={settleFor === "all" ? { side: rebateType } : undefined}
+          onClose={() => setSettleFor(null)}
+          onDone={() => {
+            setSettleFor(null);
+            setShowTransactions(true);
+            setTxKey((k) => k + 1);
+          }}
+        />
+      )}
 
       {historyId && (
         <RebateHistoryModal

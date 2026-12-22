@@ -6,6 +6,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@iconify/react";
 
+import { DatePicker } from "@/components/ui/date-picker";
+
 /* ------------------------------------------------------------------ styles */
 
 export const card = "rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]";
@@ -158,6 +160,51 @@ export function CurrencySelect({
       ))}
       {value && !cur.byId(value) && <option value={value}>?</option>}
     </select>
+  );
+}
+
+/** Theme date picker sized like the other inputs. */
+export const datePickerCls =
+  "h-10 rounded-lg border-slate-200 px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100";
+
+/**
+ * Theme date picker for a DATE column: the value is "YYYY-MM-DD" (or "" for none), read and
+ * written in local time so the day never shifts across time zones.
+ */
+export function DateField({
+  value,
+  onChange,
+  disabled,
+  placeholder = "Select date",
+  invalid,
+  minDate,
+  maxDate,
+}: {
+  value: string;
+  onChange: (ymd: string) => void;
+  disabled?: boolean;
+  placeholder?: string;
+  invalid?: boolean;
+  minDate?: string;
+  maxDate?: string;
+}) {
+  return (
+    <div className="flex items-center gap-1">
+      <DatePicker
+        value={parseYmd(value)}
+        onChange={(d) => onChange(d ? ymdLocal(d) : "")}
+        disabled={disabled}
+        placeholder={placeholder}
+        minDate={parseYmd(minDate)}
+        maxDate={parseYmd(maxDate)}
+        className={`${datePickerCls} ${invalid ? "border-rose-400" : ""}`}
+      />
+      {value && !disabled && (
+        <button type="button" onClick={() => onChange("")} title="Clear date" aria-label="Clear date" className="rounded p-1 text-slate-400 hover:text-rose-600">
+          <Icon icon="tabler:x" className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
   );
 }
 

@@ -11,7 +11,7 @@ import ItemLookupModal, { type ItemLookupRecord } from "@/app/components/shared/
 
 import ObList, { statusTotals, type ObColumn, type ObRow, type ObTotal } from "../shared/ObList";
 import ObEntry, { type AddControlsProps, type EntryColumn, type ObLine, type PickerProps, type SummaryItem } from "../shared/ObEntry";
-import { btnGhost, btnOutline, btnPrimary, card, fmt2, fmtQty, inputCls, labelCls, newKey, NumberInput, PickerButton, round2, showDate, toNum, useCurrencies } from "../shared/ob-ui";
+import { btnGhost, btnOutline, btnPrimary, card, DateField, fmt2, fmtQty, inputCls, labelCls, newKey, NumberInput, PickerButton, round2, showDate, toNum, useCurrencies } from "../shared/ob-ui";
 
 const API = "/api/finance/opening-balances/stock";
 const NOUN = "stock opening balance";
@@ -202,11 +202,11 @@ function DetailsModal({ line, close, update }: { line: StockLine; close: () => v
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className={labelCls}>Production Date</label>
-            <input type="date" value={draft.production_date} onChange={(e) => setDraft({ ...draft, production_date: e.target.value })} className={inputCls} />
+            <DateField value={draft.production_date} onChange={(v) => setDraft({ ...draft, production_date: v })} maxDate={draft.date_received || undefined} />
           </div>
           <div>
             <label className={labelCls}>Date Received</label>
-            <input type="date" value={draft.date_received} onChange={(e) => setDraft({ ...draft, date_received: e.target.value })} className={inputCls} />
+            <DateField value={draft.date_received} onChange={(v) => setDraft({ ...draft, date_received: v })} minDate={draft.production_date || undefined} />
           </div>
           <div>
             <label className={labelCls}>Consignment No.</label>
@@ -393,8 +393,8 @@ export default function StockOpeningBalances() {
       },
       {
         label: "Use-by Date",
-        className: "w-40",
-        cell: (l, api) => <input type="date" value={l.use_by_date} onChange={(e) => api.update({ use_by_date: e.target.value })} disabled={api.readOnly} className={inputCls} />,
+        className: "w-44",
+        cell: (l, api) => <DateField value={l.use_by_date} onChange={(v) => api.update({ use_by_date: v })} disabled={api.readOnly} placeholder="None" />,
       },
       {
         label: "Quantity",

@@ -25,6 +25,8 @@ import { pool } from "@/lib/db";
 import { calculateRebates } from "./rebate-calculation.service";
 import { findEligibleRebates, type RebateContext } from "./rebate-eligibility.service";
 import { RebateError } from "./rebate.service";
+import { ensureRebateSchema, getRebateSetup } from "./rebate-setup.service";
+import { GLPostingService } from "@/lib/services/gl/gl-posting.service";
 
 export type RebateDocumentType = "SALES_INVOICE" | "SALES_CREDIT_NOTE" | "PURCHASE_INVOICE" | "PURCHASE_DEBIT_NOTE";
 
@@ -97,34 +99,8 @@ const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
 /* ------------------------------------------------------------------ schema */
 
-let schemaReady: Promise<void> | null = null;
-
-/**
- * Columns and the one-record-per-line key used by stage 2 (and settlement in stage 4).
- * Also in scripts/sql/2026-12-22_rebate_earned.sql.
- */
-export function ensureRebateEarnedSchema(): Promise<void> {
-  if (!schemaReady) {
-    schemaReady = (async () => {
-      await pool.query(`
-        ALTER TABLE rebate_transactions
-          ADD COLUMN IF NOT EXISTS document_no varchar(50),
-          ADD COLUMN IF NOT EXISTS base_amount_lcy numeric(18,6),
-          ADD COLUMN IF NOT EXISTS rebate_amount_lcy numeric(18,6),
-          ADD COLUMN IF NOT EXISTS settlement_id uuid,
-          ADD COLUMN IF NOT EXISTS settled_at timestamptz,
-          ADD COLUMN IF NOT EXISTS settled_document_no varchar(50)`);
-      await pool.query(
-        `CREATE UNIQUE INDEX IF NOT EXISTS rebate_transactions_line_uq
-           ON rebate_transactions (company_id, source_document_type, source_document_line_id)`,
-      );
-    })().catch((error: unknown) => {
-      schemaReady = null;
-      throw error;
-    });
-  }
-  return schemaReady;
-}
+/** Kept for callers of stage 2/3: the tables are now ensured in rebate-setup.service. */
+export const ensureRebateEarnedSchema = ensureRebateSchema;
 
 /* ------------------------------------------------------------------ recording */
 
@@ -205,6 +181,7 @@ export async function recordDocumentRebates(
     [companyId, type, documentId],
   );
   const recorded = new Set(done.rows.map((r) => r.line_id));
+  const inserted: { id: string; amount: number }[] = [];
 
   for (const line of lines) {
     const lineId = str(line.id);
@@ -253,7 +230,8 @@ export async function recordDocumentRebates(
          document_no, posting_date, item_id, uom_id, quantity, base_amount, rebate_rate, rebate_amount,
          base_amount_lcy, rebate_amount_lcy, currency_id, exchange_rate, settlement_method, status
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 'EARNED')
-       ON CONFLICT DO NOTHING`,
+       ON CONFLICT DO NOTHING
+       RETURNING id::text AS id`,
       [
         companyId,
         quote.rebate_id,
@@ -278,12 +256,62 @@ export async function recordDocumentRebates(
       ],
     );
     if (ins.rowCount) {
+      inserted.push({ id: String(ins.rows[0].id), amount: rebateAmount });
       result.lines += 1;
       result.amount = round6(result.amount + rebateAmount);
       result.byRebate[quote.rebate_id] = round6((result.byRebate[quote.rebate_id] ?? 0) + rebateAmount);
     }
   }
+  if (inserted.length) await postAccrual(client, companyId, def.side, inserted, { documentId, documentNo, postingDate, currencyId, rate });
   return result;
+}
+
+/**
+ * Optional accrual (Setup › Finance › Global Finance Setup › Rebates → "Post rebates at invoice posting"):
+ *   customer: Dr Rebate expense, Cr Rebates payable     (reversed for credit notes)
+ *   supplier: Dr Rebates receivable, Cr Purchase rebate income (reversed for debit notes)
+ * Settling later clears the payable / receivable. Without the accounts nothing is accrued.
+ */
+async function postAccrual(
+  client: PoolClient,
+  companyId: string,
+  side: "SALES" | "PURCHASE",
+  records: { id: string; amount: number }[],
+  doc: { documentId: string; documentNo: string; postingDate: string; currencyId: string; rate: number },
+) {
+  const setup = await getRebateSetup(client, companyId);
+  if (!setup.accrue_at_posting) return;
+  const debitAccount = side === "SALES" ? setup.sales_rebate_expense_account_id : setup.purchase_rebate_receivable_account_id;
+  const creditAccount = side === "SALES" ? setup.sales_rebate_payable_account_id : setup.purchase_rebate_income_account_id;
+  if (!debitAccount || !creditAccount) {
+    console.warn("[rebates] accrual is on but the rebate accounts are not set; rebates were recorded without an accrual.");
+    return;
+  }
+  const total = Math.round(records.reduce((s, r) => s + r.amount, 0) * 100) / 100;
+  if (!total) return;
+  const amount = Math.abs(total);
+  const [dr, cr] = total > 0 ? [debitAccount, creditAccount] : [creditAccount, debitAccount];
+
+  const journal = await GLPostingService.postJournal(client, {
+    company_id: companyId,
+    entry_date: doc.postingDate,
+    source: "GENERAL",
+    journal_type: "REBATE_ACCRUAL",
+    reference: doc.documentNo || null,
+    source_id: doc.documentId,
+    description: `${side === "SALES" ? "Customer" : "Supplier"} rebate accrual${doc.documentNo ? ` – ${doc.documentNo}` : ""}`,
+    currency_id: doc.currencyId,
+    exchange_rate: doc.rate,
+    lines: [
+      { account_id: dr, debit: amount, credit: 0, description: `Rebate accrual ${doc.documentNo}` },
+      { account_id: cr, debit: 0, credit: amount, description: `Rebate accrual ${doc.documentNo}` },
+    ],
+  });
+  await client.query(`UPDATE rebate_transactions SET accrued = true, accrual_journal_id = $2 WHERE company_id = $1 AND id::text = ANY($3::text[])`, [
+    companyId,
+    journal.id,
+    records.map((r) => r.id),
+  ]);
 }
 
 /**

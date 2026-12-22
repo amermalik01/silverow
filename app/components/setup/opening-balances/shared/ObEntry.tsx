@@ -12,7 +12,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { GeneralConfirmModal } from "@/app/components/shared/modals/GeneralConfirmModal";
 import { useFinanceAccess } from "@/app/components/finance/hooks/useFinanceAccess";
 
-import { apiJson, btnOutline, card, labelCls, parseYmd, SectionIcon, ymdLocal } from "./ob-ui";
+import { apiJson, btnOutline, card, datePickerCls, labelCls, parseYmd, SectionIcon, ymdLocal } from "./ob-ui";
 
 export type ObLine = { key: string; id?: string };
 
@@ -229,7 +229,12 @@ export default function ObEntry<L extends ObLine>(props: ObEntryProps<L>) {
                 <label className={labelCls}>
                   Posting Date <span className="text-rose-500">*</span>
                 </label>
-                <DatePicker value={postingDate} onChange={setPostingDate} disabled={readOnly || busy} />
+                <DatePicker
+                  value={postingDate}
+                  onChange={setPostingDate}
+                  disabled={readOnly || busy}
+                  className={`${datePickerCls} ${submitted && !postingDate ? "border-rose-400" : ""}`}
+                />
                 {submitted && !postingDate && <p className="mt-1 text-[11px] font-medium text-rose-600">Choose the posting date.</p>}
               </div>
               <div className="flex items-end">
