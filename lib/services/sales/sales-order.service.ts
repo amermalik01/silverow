@@ -8,6 +8,7 @@ import {
   SalesOrderAddress,
   SalesOrderLine,
   SalesOrderPayload,
+  SalesDispatchLine,
 } from "@/types/sales-order";
 import { SalesOrderPayloadSchema } from "@/lib/validations/sales-order.schema";
 import { InventoryAllocationService } from "@/lib/services/inventory/inventory-allocation.service";
@@ -35,6 +36,54 @@ async function ensureSoLineSiteColumn(db: Pick<PoolClient, "query"> = pool): Pro
   ensureSoLineSiteColumnReady = true;
 }
 
+const normText = (value: unknown): string | null => {
+  if (value === null || value === undefined || value === "") return null;
+  return String(value);
+};
+const sameText = (a: unknown, b: unknown) => normText(a) === normText(b);
+/** Equal to 6 decimals (numeric columns vs. values worked out in the browser). */
+const nearly = (a: unknown, b: unknown) => Math.abs(Number(a ?? 0) - Number(b ?? 0)) < 0.000001;
+
+/** Reservations as one comparable text: source stock row + quantity, order-independent. */
+const reservationSignature = (rows: { source: string; qty: number }[]) =>
+  rows
+    .filter((r) => r.qty > 0)
+    .map((r) => `${r.source}|${r.qty.toFixed(6)}`)
+    .sort()
+    .join("~");
+
+const ADDRESS_FIELDS = [
+  "address_type",
+  "name",
+  "attention",
+  "contact_name",
+  "contact_person",
+  "phone",
+  "email",
+  "address_1",
+  "address_2",
+  "city",
+  "state",
+  "county",
+  "postcode",
+  "country",
+] as const;
+const addressSignature = (a: Record<string, unknown>) =>
+  ADDRESS_FIELDS.map((f) => normText(a[f]) ?? "").join("|");
+
+/** Must stay identical to the trigram index idx_so_search_trgm. */
+/**
+ * Order VAT from the payload. The form sends the fresh total as tax_amount; vat_amount in
+ * the payload is the value loaded with the order, so it is only the fallback.
+ */
+const headerVat = (order: unknown): number | null => {
+  const o = order as { vat_amount?: unknown; tax_amount?: unknown };
+  const v = o.tax_amount ?? o.vat_amount;
+  return v === undefined || v === null || v === "" ? null : Number(v);
+};
+
+const SO_SEARCH_EXPRESSION = `(COALESCE(so.order_no, '') || ' ' || COALESCE(so.customer_no, '') || ' ' || COALESCE(so.customer_name, '') || ' ' || COALESCE(so.cust_order_no, '') || ' ' || COALESCE(so.reference, '') || ' ' || COALESCE(so.sales_quote_no, ''))`;
+
 export class SalesOrderService {
   static async list(companyId: string): Promise<SalesOrder[]> {
     const result = await pool.query(
@@ -44,7 +93,7 @@ export class SalesOrderService {
         p.name AS customer_name
       FROM sales_orders so
       LEFT JOIN parties p ON p.id = so.customer_id
-      WHERE so.company_id = $1 AND so.status::text != 'completed'
+      WHERE so.company_id = $1 AND so.status <> 'completed'
       ORDER BY so.created_at DESC
       `,
       [companyId],
@@ -82,7 +131,8 @@ export class SalesOrderService {
       current_stage: "cos.name",
       sell_to_cust_no: "so.customer_no",
       sell_to_cust_name: "so.customer_name",
-      sell_to_city: "so.billing_address->>'city'",
+      // (there is no billing_address column: the city comes from the order's addresses)
+      sell_to_city: "soa.city",
       sale_person: "so.salesperson",
       currency_code: "c.code",
       net_amount: "so.subtotal",
@@ -93,7 +143,7 @@ export class SalesOrderService {
       dispatch_date: "so.dispatch_date",
       delivery_date: "so.delivery_date",
       shipment_method_code: "sm.name",
-      ship_to_city: "so.shipping_address->>'city'",
+      ship_to_city: "ship_a.city",
     };
 
     const orderByColumn =
@@ -101,9 +151,10 @@ export class SalesOrderService {
     const orderDirection = sortOrder?.toUpperCase() === "ASC" ? "ASC" : "DESC";
 
     const queryValues: (string | number)[] = [companyId];
+    // Same conditions as the partial indexes idx_so_open_* (status compared as the enum)
     const whereClauses = [
       "so.company_id = $1",
-      "so.status::text != 'completed'",
+      "so.status <> 'completed'",
       "so.is_posted = false",
     ];
 
@@ -121,16 +172,10 @@ export class SalesOrderService {
     if (search) {
       queryValues.push(`%${search}%`);
       const searchParam = `$${queryValues.length}`;
-      whereClauses.push(
-        ` ( so.order_no ILIKE ${searchParam} OR 
-            so.supp_order_no ILIKE ${searchParam} OR 
-            so.supplier_no ILIKE ${searchParam} OR 
-            so.customer_name ILIKE ${searchParam} OR 
-            cos.name ILIKE ${searchParam} OR 
-            c.code ILIKE ${searchParam} OR 
-            sm.name ILIKE ${searchParam} OR 
-            so.purchaser ILIKE ${searchParam} ) `,
-      );
+      // One expression, identical to idx_so_search_trgm. (The old search named
+      // purchase-order columns — supp_order_no, supplier_no, purchaser — and failed.)
+      // Stage, currency and shipment method have column filters.
+      whereClauses.push(`${SO_SEARCH_EXPRESSION} ILIKE ${searchParam}`);
     }
 
     // Dynamic Filter Parsing
@@ -189,45 +234,35 @@ export class SalesOrderService {
     const whereSql =
       whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
 
-    // Shared SQL Join Clause
+    // Joins. The salesperson by salesperson_id; addresses looked up per row (one row each),
+    // so no DISTINCT is needed.
     const joinSql = `
       FROM sales_orders so
-      
       LEFT JOIN currencies c ON c.id = so.currency_id
-      LEFT JOIN employees e ON (
-        e.company_id = so.company_id AND (
-          e.id::text = so.salesperson OR 
-          e.display_name ILIKE so.salesperson OR
-          CONCAT(e.first_name, ' ', e.last_name) ILIKE so.salesperson
-        )
-      )
-      
+      LEFT JOIN employees e ON e.id = so.salesperson_id AND e.company_id = so.company_id
       LEFT JOIN shipment_method sm ON sm.id = so.shipment_method_id
-      LEFT JOIN common_order_stages cos ON cos.id = so.stage_id       
-      LEFT JOIN sales_order_addresses soa 
-          ON soa.sales_order_id = so.id 
-          AND soa.address_type = 'primary'
-      LEFT JOIN sales_order_addresses ship_a 
-          ON ship_a.sales_order_id = so.id 
-          AND ship_a.address_type = 'shipping'
+      LEFT JOIN common_order_stages cos ON cos.id = so.stage_id
+      LEFT JOIN LATERAL (
+        SELECT a.address_1, a.address_2, a.city, a.county, a.postcode, a.country, a.phone, a.email
+          FROM sales_order_addresses a
+         WHERE a.sales_order_id = so.id AND a.address_type = 'primary'
+         LIMIT 1
+      ) soa ON true
+      LEFT JOIN LATERAL (
+        SELECT a.address_1, a.address_2, a.city, a.county, a.postcode
+          FROM sales_order_addresses a
+         WHERE a.sales_order_id = so.id AND a.address_type = 'shipping'
+         LIMIT 1
+      ) ship_a ON true
     `;
-    /* LEFT JOIN common_order_stages cos 
-          ON cos.company_id = so.company_id 
-          AND cos.stage_type = 'sales_order' 
-          AND cos.name ILIKE so.status::text */
 
-    // Total Count Query
-    const countQuery = `SELECT COUNT(DISTINCT so.id) as total ${joinSql} ${whereSql}`;
-    const countResult = await pool.query(countQuery, queryValues);
-    const totalRecords = parseInt(countResult.rows[0]?.total || "0", 10);
-
-    // Paginated Record Set Query
+    // One query: the page of rows and the total (window count) together
     const dataQueryValues = [...queryValues, pageSize, offset];
     const limitIdx = dataQueryValues.length - 1;
     const offsetIdx = dataQueryValues.length;
 
     const dataQuery = `
-      SELECT DISTINCT ON (so.id, ${orderByColumn})
+      SELECT
         so.id,
         so.order_no AS sale_order_code,
         so.sales_quote_no AS sale_quote_code,
@@ -249,14 +284,17 @@ export class SalesOrderService {
         so.warehouse_ref_no AS warehouse_booking_ref,
         so.cust_warehouse_ref_no AS customer_warehouse_ref,
         so.converted_by AS converted_to_so_by_name,
-        
+
         -- Joined Labels & Classifications
         cos.name AS current_stage,
         so.customer_no AS sell_to_cust_no,
         so.customer_name AS sell_to_cust_name,
         c.code AS currency_code,
-        COALESCE(e.display_name, TRIM(CONCAT(e.first_name, ' ', e.last_name)), so.salesperson) AS sale_person,
-        -- sa.code AS shipping_agent_code,
+        COALESCE(
+          NULLIF(BTRIM(e.display_name), ''),
+          NULLIF(BTRIM(CONCAT(e.first_name, ' ', e.last_name)), ''),
+          so.salesperson
+        ) AS sale_person,
         sm.name AS shipment_method_code,
 
         -- Primary / Customer Address details
@@ -274,15 +312,24 @@ export class SalesOrderService {
         ship_a.address_2 AS ship_to_address2,
         ship_a.city AS ship_to_city,
         ship_a.county AS ship_to_county,
-        ship_a.postcode AS ship_to_post_code
+        ship_a.postcode AS ship_to_post_code,
 
+        COUNT(*) OVER() AS total_records
       ${joinSql}
       ${whereSql}
-      ORDER BY ${orderByColumn} ${orderDirection}, so.id ASC
+      ORDER BY ${orderByColumn} ${orderDirection} NULLS LAST, so.id ${orderDirection}
       LIMIT $${limitIdx} OFFSET $${offsetIdx}
     `;
 
     const dataResult = await pool.query(dataQuery, dataQueryValues);
+
+    let totalRecords = Number(dataResult.rows[0]?.total_records ?? 0);
+    // A page past the end returns no rows (and so no window count): count separately then
+    if (!dataResult.rows.length && offset > 0) {
+      const countResult = await pool.query(`SELECT COUNT(*)::int AS total ${joinSql} ${whereSql}`, queryValues);
+      totalRecords = Number(countResult.rows[0]?.total ?? 0);
+    }
+    for (const row of dataResult.rows) delete row.total_records;
 
     return {
       data: dataResult.rows,
@@ -290,27 +337,14 @@ export class SalesOrderService {
     };
   }
 
-  static async get(companyId: string, id: string) {
-    await ensureSoLineSiteColumn();
-    const orderResult = await pool.query(
-      `
-      SELECT so.*,
-        so.sales_invoice_no AS invoice_no,
-        pt.name AS payment_terms,
-        pm.name AS payment_method,
-        sm.name AS shipment_method
-      FROM sales_orders so
-      LEFT JOIN payment_terms pt ON pt.id = so.payment_terms_id
-      LEFT JOIN payment_method pm ON pm.id = so.payment_method_id
-      LEFT JOIN shipment_method sm ON sm.id = so.shipment_method_id
-      WHERE so.id = $1 AND so.company_id = $2
-      `,
-      [id, companyId],
-    );
+  /**
+   * Lines of a sales order with their stock reservations, as the form uses them.
+   * One function for the order screen, the lines route and the save response.
+   */
+  static async loadLines(db: Pick<PoolClient, "query">, companyId: string, id: string) {
+    await ensureSoLineSiteColumn(db);
 
-    if (!orderResult.rows.length) return null;
-
-    const linesResult = await pool.query(
+    const linesPromise = db.query(
       `
       SELECT 
         sol.*, 
@@ -342,44 +376,14 @@ export class SalesOrderService {
       LEFT JOIN uoms u ON sol.uom_id = u.id AND u.company_id = $2
       LEFT JOIN energy_sites es ON es.id = sol.energy_site_id AND es.company_id = $2
 
-      WHERE sol.sales_order_id = $1 AND sol.is_deleted = false
+      WHERE sol.sales_order_id = $1 AND sol.company_id = $2 AND sol.is_deleted = false
       ORDER BY sol.line_no
       `,
       [id, companyId],
     );
 
-    // const allocationsResult = await pool.query(
-    //   `
-    //   SELECT
-    //       ia.id,
-    //       ia.source_allocation_id,
-    //       ia.inbound_entry_id,
-
-    //       ia.sales_order_line_id,
-    //       ia.item_id,
-    //       ia.warehouse_id,
-    //       ia.warehouse_location_id AS location_id,
-
-    //       wl.title AS location_name,
-    //       ia.allocated_quantity AS quantity,
-
-    //       ia.batch_no,
-    //       ia.bin_code,
-
-    //       TO_CHAR(ia.expiry_date,'YYYY-MM-DD') AS expiry_date,
-    //       TO_CHAR(ia.created_at,'YYYY-MM-DD') AS date_received,
-
-    //       ia.unit_cost
-
-    //   FROM inventory_allocations ia
-    //   LEFT JOIN warehouse_locations wl ON wl.id = ia.warehouse_location_id
-    //   INNER JOIN sales_order_lines sol ON ia.sales_order_line_id = sol.id
-    //   WHERE sol.sales_order_id = $1 AND ia.company_id = $2
-    //   `,
-    //   [id, companyId],
-    // );
-
-    const allocationsResult = await pool.query(
+    // Draft reservations (not yet shipped) of the order's lines
+    const allocationsPromise = db.query(
       `
       SELECT
           ia.id,
@@ -393,12 +397,10 @@ export class SalesOrderService {
           ia.allocated_quantity AS quantity,
           ia.batch_no,
           ia.bin_code,
-          COALESCE(
-            NULLIF(BTRIM(ia.serial_no), ''),
-            NULLIF(BTRIM(ia.bin_code), '')
-          ) AS tracking_code,
+          ia.serial_no,
           TO_CHAR(ia.expiry_date, 'YYYY-MM-DD') AS expiry_date,
-          TO_CHAR(ia.created_at, 'YYYY-MM-DD') AS date_received,
+          TO_CHAR(COALESCE(ia.date_received, ia.created_at::date), 'YYYY-MM-DD') AS date_received,
+          TO_CHAR(ia.prod_date, 'YYYY-MM-DD') AS prod_date,
           ia.unit_cost,
           ia.status
       FROM inventory_allocations ia
@@ -418,22 +420,26 @@ export class SalesOrderService {
       [id, companyId],
     );
 
-    const linesWithAllocations = linesResult.rows.map((line) => {
+    const [linesResult, allocationsResult] = await Promise.all([linesPromise, allocationsPromise]);
+
+    return linesResult.rows.map((line) => {
       const lineAllocations = allocationsResult.rows
         .filter((alloc) => alloc.sales_order_line_id === line.id)
         .map((alloc) => ({
+          // The reservation row's id is not sent back: saving needs the source stock row
           source_allocation_id: alloc.source_allocation_id,
 
           inbound_entry_id: alloc.inbound_entry_id,
 
           date_received: alloc.date_received || "",
-          prod_date: "",
+          prod_date: alloc.prod_date || "",
 
           expiry_date: alloc.expiry_date || "",
 
           batch_no: alloc.batch_no || "",
-          serial_no: alloc.tracking_code || "",
-          bin_code: alloc.tracking_code || "",
+          // Serial and bin kept apart (both used to show the same value)
+          serial_no: alloc.serial_no || "",
+          bin_code: alloc.bin_code || "",
 
           location_id: alloc.location_id || "",
           location_name: alloc.location_name || "",
@@ -443,18 +449,37 @@ export class SalesOrderService {
           unit_cost: Number(alloc.unit_cost) || 0,
         }));
 
+      const reserved = lineAllocations.reduce((sum, a) => sum + a.quantity, 0);
       return {
         ...line,
+        quantity: Number(line.quantity) || 0,
+        unit_price: Number(line.unit_price) || 0,
         allocations: lineAllocations,
         initialAllocations: lineAllocations,
-        is_allocated:
-          lineAllocations.length > 0 &&
-          lineAllocations.reduce((sum, a) => sum + a.quantity, 0) ===
-            Number(line.quantity),
+        is_allocated: lineAllocations.length > 0 && Math.abs(reserved - Number(line.quantity)) < 0.000001,
       };
     });
+  }
 
-    const addressResult = await pool.query(
+  static async get(companyId: string, id: string) {
+    // Header, lines (with reservations) and addresses are independent: load them in parallel
+    const orderPromise = pool.query(
+      `
+      SELECT so.*,
+        so.sales_invoice_no AS invoice_no,
+        pt.name AS payment_terms,
+        pm.name AS payment_method,
+        sm.name AS shipment_method
+      FROM sales_orders so
+      LEFT JOIN payment_terms pt ON pt.id = so.payment_terms_id
+      LEFT JOIN payment_method pm ON pm.id = so.payment_method_id
+      LEFT JOIN shipment_method sm ON sm.id = so.shipment_method_id
+      WHERE so.id = $1 AND so.company_id = $2
+      `,
+      [id, companyId],
+    );
+
+    const addressPromise = pool.query(
       `SELECT
           id,
           address_type,
@@ -472,9 +497,17 @@ export class SalesOrderService {
           postcode,
           country
         FROM sales_order_addresses
-        WHERE sales_order_id=$1`,
-      [id],
+        WHERE sales_order_id = $1 AND company_id = $2`,
+      [id, companyId],
     );
+
+    const [orderResult, addressResult, linesWithAllocations] = await Promise.all([
+      orderPromise,
+      addressPromise,
+      this.loadLines(pool, companyId, id),
+    ]);
+
+    if (!orderResult.rows.length) return null;
 
     return {
       order: orderResult.rows[0],
@@ -639,7 +672,8 @@ export class SalesOrderService {
         order.internal_notes,
 
         order.subtotal,
-        order.vat_amount,
+        // The form sends the order VAT as tax_amount (vat_amount used to be stored empty)
+        headerVat(order),
         order.total_amount,
 
         order.status,
@@ -713,9 +747,7 @@ export class SalesOrderService {
     companyId: string,
     id: string,
     rawPayload: unknown,
-  ): Promise<
-    { id: string; item_id: string; warehouse_id: string; line_no: number }[]
-  > {
+  ): Promise<Awaited<ReturnType<typeof SalesOrderService.loadLines>>> {
     const payload = SalesOrderPayloadSchema.parse(
       rawPayload,
     ) as SalesOrderPayload;
@@ -723,13 +755,14 @@ export class SalesOrderService {
 
     const order = payload.order;
 
+    // Lock the order: two saves at the same time can't mix their lines
     const existingResult = await client.query(
-      `SELECT status FROM sales_orders WHERE id = $1 AND company_id = $2`,
+      `SELECT status, is_posted FROM sales_orders WHERE id = $1 AND company_id = $2 FOR UPDATE`,
       [id, companyId],
     );
 
     if (!existingResult.rows.length) throw new Error("Sales order not found");
-    if (existingResult.rows[0].status === "posted") {
+    if (existingResult.rows[0].status === "posted" || existingResult.rows[0].is_posted) {
       throw new Error("Posted sales order cannot be modified");
     }
 
@@ -851,7 +884,7 @@ export class SalesOrderService {
       order.internal_notes,
 
       order.subtotal,
-      order.vat_amount,
+      headerVat(order),
       order.total_amount,
 
       order.status,
@@ -871,28 +904,133 @@ export class SalesOrderService {
 
     await client.query(updateQry, qryParams);
 
-    // Soft delete unlinked line entries
+    // Current lines of THIS order and company only, locked (full rows: unchanged lines
+    // are not rewritten)
     const existingLinesResult = await client.query(
-      `SELECT id FROM sales_order_lines WHERE sales_order_id = $1 AND is_deleted = false`,
-      [id],
+      `SELECT * FROM sales_order_lines
+        WHERE sales_order_id = $1 AND company_id = $2 AND is_deleted = false
+        FOR UPDATE`,
+      [id, companyId],
     );
-    const existingLineIds = existingLinesResult.rows.map((x) => x.id);
-    const incomingLineIds = payload.lines.map((x) => x.id).filter(Boolean);
+    const existingLines = new Map<string, Record<string, unknown>>(
+      existingLinesResult.rows.map((row) => [String(row.id), row]),
+    );
 
-    for (const existingId of existingLineIds) {
-      if (!incomingLineIds.includes(existingId)) {
-        await client.query(
-          `UPDATE sales_order_lines SET is_deleted = true, updated_at = NOW() WHERE id = $1`,
-          [existingId],
-        );
+    // A line id that isn't one of this order's lines is refused (before, a line of any
+    // order or company could be updated by its id)
+    for (const line of payload.lines) {
+      if (line.id && !existingLines.has(String(line.id))) {
+        throw new Error("A sales order line does not belong to this order. Reload the order and try again.");
       }
     }
 
+    const incomingLineIds = new Set(payload.lines.map((x) => x.id).filter(Boolean).map(String));
+    const removedIds: string[] = [];
+    for (const [existingId, row] of existingLines) {
+      if (incomingLineIds.has(existingId)) continue;
+      if (Number(row.quantity_shipped || 0) > 0 || Number(row.quantity_invoiced || 0) > 0) {
+        throw new Error(
+          `Line ${Math.round(Number(row.line_no || 0) / 10000)} has been shipped or invoiced and cannot be deleted.`,
+        );
+      }
+      removedIds.push(existingId);
+    }
+    if (removedIds.length) {
+      await client.query(
+        `UPDATE sales_order_lines SET is_deleted = true, quantity_reserved = 0, updated_at = NOW()
+          WHERE id = ANY($1::uuid[]) AND sales_order_id = $2 AND company_id = $3`,
+        [removedIds, id, companyId],
+      );
+      // Their reservations free the stock again
+      await client.query(
+        `DELETE FROM inventory_allocations
+          WHERE company_id = $1 AND sales_order_line_id = ANY($2::uuid[])
+            AND source_allocation_id IS NOT NULL
+            AND outbound_entry_id IS NULL AND inbound_entry_id IS NULL
+            AND status = 'ACTIVE'`,
+        [companyId, removedIds],
+      );
+    }
+
+    // Current draft reservations of the kept lines, in one query
+    const keptIds = [...existingLines.keys()].filter((existingId) => incomingLineIds.has(existingId));
+    const draftsByLine = new Map<string, { id: string; source: string; qty: number }[]>();
+    if (keptIds.length) {
+      const drafts = await client.query<{
+        id: string;
+        sales_order_line_id: string;
+        source_allocation_id: string;
+        allocated_quantity: string;
+      }>(
+        `SELECT id::text AS id, sales_order_line_id::text AS sales_order_line_id,
+                source_allocation_id::text AS source_allocation_id, allocated_quantity
+           FROM inventory_allocations
+          WHERE company_id = $1 AND sales_order_line_id = ANY($2::uuid[])
+            AND source_allocation_id IS NOT NULL
+            AND outbound_entry_id IS NULL AND inbound_entry_id IS NULL
+            AND status = 'ACTIVE'`,
+        [companyId, keptIds],
+      );
+      for (const row of drafts.rows) {
+        const list = draftsByLine.get(row.sales_order_line_id) ?? [];
+        list.push({ id: row.id, source: row.source_allocation_id, qty: Number(row.allocated_quantity || 0) });
+        draftsByLine.set(row.sales_order_line_id, list);
+      }
+    }
+
+    // Reservations to rewrite, saved after all lines (see below)
+    const reservationWork: {
+      lineId: string;
+      itemId: string;
+      warehouseId: string;
+      allocations: SO_StockAllocationRecord[];
+    }[] = [];
+
     let lineNo = 10000;
     for (const line of payload.lines) {
-      if (line.id) {
-        await client.query(
-          `
+      const existing = line.id ? existingLines.get(String(line.id)) : undefined;
+      let lineId: string;
+
+      if (existing) {
+        const shipped = Number(existing.quantity_shipped || 0);
+        const invoiced = Number(existing.quantity_invoiced || 0);
+        const rowNo = lineNo / 10000;
+        if (shipped > 0 || invoiced > 0) {
+          if (
+            !sameText(existing.item_id, line.item_id) ||
+            !sameText(existing.line_type, line.line_type) ||
+            !sameText(existing.warehouse_id, line.warehouse_id)
+          ) {
+            throw new Error(`Line ${rowNo}: item, line type and warehouse can't change after shipping or invoicing.`);
+          }
+          const floor = Math.max(shipped, invoiced);
+          if (Number(line.quantity || 0) + 0.000001 < floor) {
+            throw new Error(`Line ${rowNo}: quantity can't be less than the ${floor} already shipped / invoiced.`);
+          }
+        }
+
+        const unchanged =
+          sameText(existing.line_type, line.line_type) &&
+          sameText(existing.item_id, line.item_id) &&
+          sameText(existing.gl_account_id, line.gl_account_id) &&
+          sameText(existing.description, line.description) &&
+          sameText(existing.warehouse_id, line.warehouse_id) &&
+          sameText(existing.uom_id, line.uom_id) &&
+          nearly(existing.quantity, line.quantity) &&
+          nearly(existing.unit_price, line.unit_price) &&
+          sameText(existing.discount_type, line.discount_type) &&
+          nearly(existing.discount_value, line.discount_value) &&
+          nearly(existing.discount_amount, line.discount_amount) &&
+          nearly(existing.vat_percent, line.vat_percent) &&
+          nearly(existing.vat_amount, line.vat_amount) &&
+          nearly(existing.net_amount, line.net_amount) &&
+          nearly(existing.gross_amount, line.gross_amount) &&
+          Number(existing.line_no) === lineNo &&
+          sameText(existing.energy_site_id, line.energy_site_id);
+
+        if (!unchanged) {
+          await client.query(
+            `
             UPDATE sales_order_lines
             SET
               line_type = $1, item_id = $2, gl_account_id = $3, description = $4,
@@ -900,29 +1038,33 @@ export class SalesOrderService {
               unit_price = $8, discount_type = $9, discount_value = $10, discount_amount = $11,
               vat_percent = $12, vat_amount = $13, net_amount = $14, gross_amount = $15,
               line_no = $16, energy_site_id = $18, updated_at = NOW()
-            WHERE id = $17
+            WHERE id = $17 AND sales_order_id = $19 AND company_id = $20
             `,
-          [
-            line.line_type,
-            line.item_id,
-            line.gl_account_id,
-            line.description,
-            line.warehouse_id,
-            line.uom_id,
-            line.quantity,
-            line.unit_price,
-            line.discount_type,
-            line.discount_value,
-            line.discount_amount,
-            line.vat_percent,
-            line.vat_amount,
-            line.net_amount,
-            line.gross_amount,
-            lineNo,
-            line.id,
-            line.energy_site_id || null,
-          ],
-        );
+            [
+              line.line_type,
+              line.item_id,
+              line.gl_account_id,
+              line.description,
+              line.warehouse_id,
+              line.uom_id,
+              line.quantity,
+              line.unit_price,
+              line.discount_type,
+              line.discount_value,
+              line.discount_amount,
+              line.vat_percent,
+              line.vat_amount,
+              line.net_amount,
+              line.gross_amount,
+              lineNo,
+              line.id,
+              line.energy_site_id || null,
+              id,
+              companyId,
+            ],
+          );
+        }
+        lineId = String(existing.id);
       } else {
         const entriesWithUndefined = Object.entries(line).map(
           ([key, value]) => [key, value === null ? undefined : value],
@@ -932,40 +1074,92 @@ export class SalesOrderService {
           entriesWithUndefined,
         ) as SalesOrderLine;
 
-        await this.insertLine(client, companyId, id, sanitizedLine, lineNo);
+        lineId = await this.insertLine(client, companyId, id, sanitizedLine, lineNo);
       }
+
+      // Reservations: only when sent, and only when they differ from what is stored
+      const sent = (line as { allocations?: SO_StockAllocationRecord[] }).allocations;
+      const isItem = line.line_type === "ITEM" || (!line.line_type && line.item_id);
+      // (A line that shipped anything keeps its reservations: the dispatch manages them)
+      const shippedAny = existing ? Number(existing.quantity_shipped || 0) > 0 : false;
+      if (isItem && !shippedAny && Array.isArray(sent) && line.item_id && line.warehouse_id) {
+        const drafts = draftsByLine.get(lineId) ?? [];
+        const sourceOfDraft = new Map(drafts.map((d) => [d.id, d.source]));
+        const sentSignature = reservationSignature(
+          sent.map((a) => {
+            const key = String(a.source_allocation_id || (a as { id?: string }).id || "");
+            return { source: sourceOfDraft.get(key) ?? key, qty: Number(a.quantity || 0) };
+          }),
+        );
+        const sameItemAndWarehouse =
+          !existing || (sameText(existing.item_id, line.item_id) && sameText(existing.warehouse_id, line.warehouse_id));
+        if (!(existing && sameItemAndWarehouse && sentSignature === reservationSignature(drafts))) {
+          reservationWork.push({
+            lineId,
+            itemId: String(line.item_id),
+            warehouseId: String(line.warehouse_id),
+            allocations: sent,
+          });
+        }
+      }
+
       lineNo += 10000;
     }
 
-    await client.query(
-      `DELETE FROM sales_order_addresses WHERE sales_order_id = $1`,
-      [id],
-    );
+    // Free all changed lines' old reservations first, so stock moved from one line to
+    // another of this order isn't counted twice, then save the new ones
+    if (reservationWork.length) {
+      await client.query(
+        `DELETE FROM inventory_allocations
+          WHERE company_id = $1 AND sales_order_line_id = ANY($2::uuid[])
+            AND source_allocation_id IS NOT NULL
+            AND outbound_entry_id IS NULL AND inbound_entry_id IS NULL
+            AND status = 'ACTIVE'`,
+        [companyId, reservationWork.map((w) => w.lineId)],
+      );
+      for (const work of reservationWork) {
+        await this.saveLineAllocations(
+          client,
+          companyId,
+          id,
+          work.lineId,
+          work.itemId,
+          work.warehouseId,
+          work.allocations,
+        );
+      }
+    }
 
-    if (payload.primary_address) {
-      await this.insertAddress(client, id, payload.primary_address, companyId);
-    }
-    if (payload.billing_address) {
-      await this.insertAddress(client, id, payload.billing_address, companyId);
-    }
-    if (payload.shipping_address) {
-      await this.insertAddress(client, id, payload.shipping_address, companyId);
+    // Addresses: rewrite only when one of them changed
+    const incomingAddresses = [payload.primary_address, payload.billing_address, payload.shipping_address].filter(
+      (a): a is NonNullable<typeof a> => Boolean(a),
+    );
+    const storedAddresses = await client.query(
+      `SELECT * FROM sales_order_addresses WHERE sales_order_id = $1 AND company_id = $2`,
+      [id, companyId],
+    );
+    const sameAddresses =
+      storedAddresses.rows.length === incomingAddresses.length &&
+      storedAddresses.rows.map(addressSignature).sort().join("\n") ===
+        incomingAddresses
+          .map((a) => addressSignature(a as unknown as Record<string, unknown>))
+          .sort()
+          .join("\n");
+
+    if (!sameAddresses) {
+      await client.query(
+        `DELETE FROM sales_order_addresses WHERE sales_order_id = $1 AND company_id = $2`,
+        [id, companyId],
+      );
+      for (const address of incomingAddresses) {
+        await this.insertAddress(client, id, address, companyId);
+      }
     }
 
     await this.recalculateStatus(client, id);
 
-    const finalLines = await client.query<{
-      id: string;
-      item_id: string;
-      warehouse_id: string;
-      line_no: number;
-    }>(
-      `SELECT id, item_id, warehouse_id, line_no FROM sales_order_lines 
-       WHERE sales_order_id = $1 AND is_deleted = false ORDER BY line_no`,
-      [id],
-    );
-
-    return finalLines.rows;
+    // The saved lines, complete (names, remaining quantity, reservations)
+    return this.loadLines(client, companyId, id);
   }
 
   static async delete(companyId: string, id: string): Promise<void> {
@@ -1030,8 +1224,8 @@ export class SalesOrderService {
     salesOrderId: string,
     line: SalesOrderLine,
     lineNo: number,
-  ): Promise<void> {
-    await client.query(
+  ): Promise<string> {
+    const inserted = await client.query<{ id: string }>(
       `
     INSERT INTO sales_order_lines (
       company_id,
@@ -1079,6 +1273,7 @@ export class SalesOrderService {
       false,
       NOW()
     )
+    RETURNING id
     `,
       [
         companyId,
@@ -1091,7 +1286,8 @@ export class SalesOrderService {
         line.warehouse_id || null,
         line.uom_id || null,
         line.quantity || 0,
-        line.quantity_shipped || 0,
+        // A new line has shipped nothing (this value used to come from the browser)
+        0,
         line.unit_price || 0,
         line.discount_type || null,
         line.discount_value || 0,
@@ -1103,6 +1299,7 @@ export class SalesOrderService {
         line.energy_site_id || null,
       ],
     );
+    return String(inserted.rows[0].id);
   }
 
   private static async insertAddress(
@@ -1214,22 +1411,31 @@ export class SalesOrderService {
         ? "PARTIALLY_SHIPPED"
         : "PENDING";
 
-    const orderStatus = fullyShipped
-      ? "completed"
-      : partiallyShipped
-        ? "processing"
-        : "open";
-
-    await client.query(
-      `
-      UPDATE sales_orders 
-      SET shipment_status = $1, 
-          status = $2, 
-          updated_at = NOW() 
-      WHERE id = $3
-      `,
-      [shipmentStatus, orderStatus, salesOrderId],
-    );
+    if (fullyShipped || partiallyShipped) {
+      await client.query(
+        `
+        UPDATE sales_orders
+        SET shipment_status = $1,
+            status = $2,
+            updated_at = NOW()
+        WHERE id = $3
+        `,
+        [shipmentStatus, fullyShipped ? "completed" : "processing", salesOrderId],
+      );
+    } else {
+      // Nothing shipped: keep the order's own status (a draft stays a draft); only an order
+      // that was processing / completed goes back to open. (Every save used to set "open".)
+      await client.query(
+        `
+        UPDATE sales_orders
+        SET shipment_status = $1,
+            status = CASE WHEN status IN ('processing', 'completed') THEN 'open'::sales_order_status_enum ELSE status END,
+            updated_at = NOW()
+        WHERE id = $2
+        `,
+        [shipmentStatus, salesOrderId],
+      );
+    }
 
     // for (const line of lines) {
     //   const qty = Number(line.quantity || 0);
@@ -1264,11 +1470,7 @@ export class SalesOrderService {
         quantity_shipped =
           COALESCE(quantity_shipped, 0) + $1,
 
-        remaining_quantity =
-          quantity - (
-            COALESCE(quantity_shipped, 0)
-            + $1
-          ),
+        -- (sales_order_lines has no remaining_quantity column: it is quantity - quantity_shipped)
 
         updated_at = NOW()
 
@@ -1279,6 +1481,109 @@ export class SalesOrderService {
   }
 
   // + COALESCE(cancelled_quantity, 0)
+
+  /**
+   * Dispatch lines for the open quantity of sales order lines, split by the stock reserved
+   * in the allocation modal: each carries the location, batch, bin, serial and use-by
+   * date of its batch, so the stock outbound takes exactly that stock (it used to go out
+   * by FIFO). Quantity without a reservation goes out as one line without lot details.
+   */
+  static async buildDispatchLines(
+    client: PoolClient,
+    companyId: string,
+    lines: {
+      id: string;
+      item_id: string;
+      warehouse_id: string | null;
+      quantity: number | string;
+      quantity_shipped: number | string | null;
+      unit_price: number | string | null;
+      discount_amount: number | string | null;
+    }[],
+    fallbackWarehouseId?: string | null,
+  ): Promise<SalesDispatchLine[]> {
+    if (!lines.length) return [];
+
+    const reservationResult = await client.query<{
+      sales_order_line_id: string;
+      warehouse_location_id: string | null;
+      batch_no: string | null;
+      bin_code: string | null;
+      serial_no: string | null;
+      expiry_date: string | null;
+      allocated_quantity: string;
+    }>(
+      `
+      SELECT sales_order_line_id::text AS sales_order_line_id,
+             warehouse_location_id::text AS warehouse_location_id,
+             batch_no, bin_code, serial_no,
+             TO_CHAR(expiry_date, 'YYYY-MM-DD') AS expiry_date,
+             allocated_quantity
+        FROM inventory_allocations
+       WHERE company_id = $1
+         AND sales_order_line_id = ANY($2::uuid[])
+         AND source_allocation_id IS NOT NULL
+         AND outbound_entry_id IS NULL
+         AND inbound_entry_id IS NULL
+         AND status = 'ACTIVE'
+       ORDER BY created_at, id
+      `,
+      [companyId, lines.map((l) => l.id)],
+    );
+
+    const byLine = new Map<string, typeof reservationResult.rows>();
+    for (const row of reservationResult.rows) {
+      const list = byLine.get(row.sales_order_line_id) ?? [];
+      list.push(row);
+      byLine.set(row.sales_order_line_id, list);
+    }
+
+    const out: SalesDispatchLine[] = [];
+    for (const line of lines) {
+      const lineQty = Number(line.quantity || 0);
+      let open = lineQty - Number(line.quantity_shipped || 0);
+      if (open <= 0.000001) continue;
+
+      // Unit price net of the line discount (as before)
+      const discountPerUnit = Number(line.discount_amount || 0) / (lineQty || 1);
+      const unitPrice = Number(line.unit_price || 0) - discountPerUnit;
+      const base = {
+        sales_order_line_id: String(line.id),
+        item_id: line.item_id,
+        warehouse_id: String(line.warehouse_id || fallbackWarehouseId || ""),
+        unit_price: unitPrice,
+      };
+
+      // Reservations stay ACTIVE until the line's reserved quantity reaches zero, so after a
+      // partial shipment the first rows (in reservation order) were already shipped: skip them
+      let shippedLeft = Number(line.quantity_shipped || 0);
+      for (const r of byLine.get(String(line.id)) ?? []) {
+        let qty = Number(r.allocated_quantity || 0);
+        const skip = Math.min(shippedLeft, qty);
+        shippedLeft -= skip;
+        qty -= skip;
+        const take = Math.min(qty, open);
+        if (take <= 0.000001) continue;
+        open -= take;
+        out.push({
+          ...base,
+          line_no: out.length + 1,
+          location_id: r.warehouse_location_id || undefined,
+          batch_no: r.batch_no || undefined,
+          bin_code: r.bin_code || undefined,
+          serial_no: r.serial_no || undefined,
+          expiry_date: r.expiry_date || undefined,
+          quantity: Number(take.toFixed(6)),
+        } as SalesDispatchLine);
+        if (open <= 0.000001) break;
+      }
+
+      if (open > 0.000001) {
+        out.push({ ...base, line_no: out.length + 1, quantity: Number(open.toFixed(6)) } as SalesDispatchLine);
+      }
+    }
+    return out;
+  }
 
   static async saveLineAllocations(
     client: PoolClient,
@@ -1374,10 +1679,11 @@ export class SalesOrderService {
     //   [companyId, salesOrderLineId],
     // );
 
+    // Draft reservations are deleted, not closed: closing left a new set of CLOSED rows
+    // behind on every save
     await client.query(
       `
-      UPDATE inventory_allocations
-      SET status = 'CLOSED'
+      DELETE FROM inventory_allocations
       WHERE company_id = $1
         AND sales_order_line_id = $2
         AND source_allocation_id IS NOT NULL
@@ -1396,6 +1702,10 @@ export class SalesOrderService {
      */
 
     if (!initialAllocations || initialAllocations.length === 0) {
+      await client.query(
+        `UPDATE sales_order_lines SET quantity_reserved = 0, updated_at = NOW() WHERE id = $1 AND company_id = $2`,
+        [salesOrderLineId, companyId],
+      );
       return;
     }
 
@@ -1429,392 +1739,193 @@ export class SalesOrderService {
       );
     }
 
-    /**
-     * ---------------------------------------------------------
-     * 5. Process every allocation
-     * ---------------------------------------------------------
-     */
-
+    // 5. Requested quantity per source stock row (rows sent twice are added up)
+    const qtyBySource = new Map<string, number>();
     for (const allocation of initialAllocations) {
       const requestedQuantity = Number(allocation.quantity || 0);
-
-      if (requestedQuantity <= 0) {
-        continue;
-      }
-
-      /**
-       * -------------------------------------------------------
-       * 5A. Resolve ORIGINAL source allocation
-       *
-       * Preferred:
-       *
-       * allocation.source_allocation_id
-       *
-       * Fallback:
-       *
-       * allocation.id
-       *
-       * This makes the backend resilient to frontend records
-       * where id represents the original source allocation.
-       * -------------------------------------------------------
-       */
-
-      const requestedSourceAllocationId =
-        allocation.source_allocation_id || allocation.id;
-
-      if (!requestedSourceAllocationId) {
+      if (requestedQuantity <= 0) continue;
+      const sourceId = allocation.source_allocation_id || (allocation as { id?: string }).id;
+      if (!sourceId) {
         throw new Error(
           "Each Sales Order stock allocation must reference an original inventory allocation.",
         );
       }
+      qtyBySource.set(String(sourceId), (qtyBySource.get(String(sourceId)) ?? 0) + requestedQuantity);
+    }
+    const sourceIds = [...qtyBySource.keys()];
 
-      /**
-       * -------------------------------------------------------
-       * 5B. Lock ORIGINAL inventory allocation
-       * -------------------------------------------------------
-       */
-
+    if (sourceIds.length) {
+      // 5B. Source stock rows (this item and warehouse), locked, in one query
       const sourceResult = await client.query(
         `
-      SELECT
-        ia.id,
-
-        ia.company_id,
-
-        ia.inbound_entry_id,
-
-        ia.item_id,
-
-        ia.warehouse_id,
-
-        ia.warehouse_location_id,
-
-        ia.batch_no,
-
-        ia.bin_code,
-
-        ia.expiry_date,
-
-        ia.allocated_quantity,
-
-        ia.unit_cost,
-
-        ia.purchase_order_line_id,
-
-        ia.purchase_invoice_line_id,
-
-        ia.status
-
-      FROM inventory_allocations ia
-
-      WHERE ia.id = $1
-
-        AND ia.company_id = $2
-
-        AND ia.item_id = $3
-
-        AND ia.warehouse_id = $4
-
-        /**
-         * This must be the ORIGINAL/root allocation.
-         */
-        AND ia.source_allocation_id IS NULL
-
-        AND ia.sales_order_line_id IS NULL
-
-       -- AND ia.inbound_entry_id IS NOT NULL
-       AND ia.inbound_entry_id IS NULL
-
-        AND ia.debit_note_line_id IS NULL
-
-        AND ia.credit_note_line_id IS NULL
-
-        AND ia.status = 'ACTIVE'
-
-      FOR UPDATE
-      `,
-        [requestedSourceAllocationId, companyId, itemId, warehouseId],
-      );
-
-      if (!sourceResult.rows.length) {
-        throw new Error(
-          `Source inventory allocation ${requestedSourceAllocationId} was not found or is not a valid original inventory allocation.`,
-        );
-      }
-
-      const source = sourceResult.rows[0];
-
-      /**
-       * -------------------------------------------------------
-       * 5C. Calculate quantities already reserved
-       *
-       * Existing Sales Orders are child allocations:
-       *
-       * source_allocation_id = source.id
-       *
-       * We exclude the current Sales Order because this method
-       * is called after deleting this line's old allocations,
-       * but keeping the condition makes the logic safe.
-       * -------------------------------------------------------
-       */
-
-      const reservedResult = await client.query(
-        `
         SELECT
-          COALESCE(
-            SUM(
-              LEAST(
-                reservation_totals.allocation_quantity,
-                GREATEST(reservation_totals.remaining_reserved_quantity, 0)
-              )
-            ),
-            0
-          ) AS reserved_quantity
-        FROM (
-          SELECT
-            sol.id,
-            SUM(ia.allocated_quantity) AS allocation_quantity,
-            COALESCE(sol.quantity_reserved, 0) AS remaining_reserved_quantity
-          FROM inventory_allocations ia
-          INNER JOIN sales_order_lines sol
-            ON sol.id = ia.sales_order_line_id
-          AND sol.company_id = ia.company_id
-          WHERE ia.company_id = $1
-            AND ia.source_allocation_id = $2
-            AND ia.status = 'ACTIVE'
-            AND ia.sales_order_line_id IS NOT NULL
-            AND ia.outbound_entry_id IS NULL
-            AND ia.inbound_entry_id IS NULL
-            AND sol.sales_order_id <> $3
-            AND COALESCE(sol.is_deleted, false) = false
-          GROUP BY sol.id, sol.quantity_reserved
-        ) reservation_totals
+          ia.id::text AS id,
+          ia.inbound_entry_id,
+          ia.item_id,
+          ia.warehouse_id,
+          ia.warehouse_location_id,
+          ia.batch_no,
+          ia.bin_code,
+          ia.serial_no,
+          ia.expiry_date,
+          ia.date_received,
+          ia.prod_date,
+          ia.allocated_quantity,
+          ia.unit_cost,
+          ia.purchase_order_line_id,
+          ia.purchase_invoice_line_id
+        FROM inventory_allocations ia
+        WHERE ia.id = ANY($1::uuid[])
+          AND ia.company_id = $2
+          AND ia.item_id = $3
+          AND ia.warehouse_id = $4
+          AND ia.source_allocation_id IS NULL
+          AND ia.sales_order_line_id IS NULL
+          AND ia.inbound_entry_id IS NULL
+          AND ia.debit_note_line_id IS NULL
+          AND ia.credit_note_line_id IS NULL
+          AND ia.status = 'ACTIVE'
+        FOR UPDATE
         `,
-        [companyId, source.id, salesOrderId],
+        [sourceIds, companyId, itemId, warehouseId],
       );
-
-      // const reservedResult = await client.query(
-      //   `
-      //     SELECT
-      //       COALESCE(
-      //         SUM(ia.allocated_quantity),
-      //         0
-      //       ) AS reserved_quantity
-
-      //     FROM inventory_allocations ia
-
-      //     INNER JOIN sales_order_lines sol
-      //       ON sol.id = ia.sales_order_line_id
-
-      //     WHERE ia.company_id = $1
-
-      //       AND ia.source_allocation_id = $2
-
-      //       AND ia.status = 'ACTIVE'
-
-      //       AND ia.sales_order_line_id IS NOT NULL
-
-      //       AND sol.sales_order_id <> $3
-      //     `,
-      //   [companyId, source.id, salesOrderId],
-      // );
-
-      const reservedQuantity = Number(
-        reservedResult.rows[0]?.reserved_quantity || 0,
-      );
-
-      /**
-       * -------------------------------------------------------
-       * 5D. Calculate returned quantity
-       *
-       * Keep Debit Note handling consistent with your existing
-       * inventory model.
-       * -------------------------------------------------------
-       */
-
-      const returnedResult = await client.query(
-        `
-      SELECT
-        COALESCE(
-          SUM(ia.allocated_quantity),
-          0
-        ) AS returned_quantity
-
-      FROM inventory_allocations ia
-
-      WHERE ia.company_id = $1
-
-        AND ia.source_allocation_id = $2
-
-        AND ia.status = 'ACTIVE'
-
-        AND ia.debit_note_line_id IS NOT NULL
-      `,
-        [companyId, source.id],
-      );
-
-      const returnedQuantity = Number(
-        returnedResult.rows[0]?.returned_quantity || 0,
-      );
-
-      /**
-       * -------------------------------------------------------
-       * 5E. Calculate true available quantity
-       *
-       * Original stock
-       *     -
-       * Returned quantity
-       *     -
-       * Other Sales Order reservations
-       *     =
-       * Available
-       * -------------------------------------------------------
-       */
-
-      const originalQuantity = Number(source.allocated_quantity || 0);
-
-      const availableQuantity =
-        originalQuantity - returnedQuantity - reservedQuantity;
-
-      /**
-       * -------------------------------------------------------
-       * 5F. Validate requested quantity
-       * -------------------------------------------------------
-       */
-
-      if (requestedQuantity > availableQuantity + 0.000001) {
-        const identifier = source.batch_no || source.bin_code || source.id;
-
-        throw new Error(
-          `Cannot allocate ${requestedQuantity} units from ${identifier}. Only ${Math.max(
-            0,
-            availableQuantity,
-          )} units are available.`,
-        );
+      const sources = new Map(sourceResult.rows.map((r) => [String(r.id), r]));
+      for (const sourceId of sourceIds) {
+        if (!sources.has(sourceId)) {
+          throw new Error(
+            `Source inventory allocation ${sourceId} was not found or is not a valid original inventory allocation.`,
+          );
+        }
       }
 
-      /**
-       * -------------------------------------------------------
-       * 5G. Insert Sales Order CHILD allocation
-       *
-       * THIS IS THE CRITICAL FIX.
-       *
-       * source_allocation_id = source.id
-       *
-       * This creates:
-       *
-       * ORIGINAL INVENTORY
-       *        A
-       *        │
-       *        └── Sales Order allocation
-       *                B
-       *                source_allocation_id = A
-       * -------------------------------------------------------
-       */
-
-      await client.query(
+      // 5C. Already reserved from each source by OTHER lines — including other lines of this
+      //     order (this line's drafts were deleted above; before, the whole current order was
+      //     left out, so two of its lines could reserve the same stock). Same per-line cap as
+      //     before: a line counts at most its remaining reserved quantity.
+      const reservedResult = await client.query<{ source_allocation_id: string; reserved_quantity: string }>(
         `
-      INSERT INTO inventory_allocations (
-        company_id,
+        SELECT t.source_allocation_id::text AS source_allocation_id,
+               COALESCE(SUM(LEAST(t.allocation_quantity, GREATEST(t.remaining_reserved_quantity, 0))), 0) AS reserved_quantity
+          FROM (
+            SELECT ia.source_allocation_id,
+                   sol.id,
+                   SUM(ia.allocated_quantity) AS allocation_quantity,
+                   COALESCE(sol.quantity_reserved, 0) AS remaining_reserved_quantity
+              FROM inventory_allocations ia
+              JOIN sales_order_lines sol ON sol.id = ia.sales_order_line_id AND sol.company_id = ia.company_id
+             WHERE ia.company_id = $1
+               AND ia.source_allocation_id = ANY($2::uuid[])
+               AND ia.status = 'ACTIVE'
+               AND ia.sales_order_line_id IS NOT NULL
+               AND ia.sales_order_line_id <> $3
+               AND ia.outbound_entry_id IS NULL
+               AND ia.inbound_entry_id IS NULL
+               AND COALESCE(sol.is_deleted, false) = false
+             GROUP BY ia.source_allocation_id, sol.id, sol.quantity_reserved
+          ) t
+         GROUP BY t.source_allocation_id
+        `,
+        [companyId, sourceIds, salesOrderLineId],
+      );
+      const reservedBySource = new Map(
+        reservedResult.rows.map((r) => [r.source_allocation_id, Number(r.reserved_quantity || 0)]),
+      );
 
-        source_allocation_id,
+      // 5D. Returned to suppliers (debit notes) from each source, in one query
+      const returnedResult = await client.query<{ source_allocation_id: string; returned_quantity: string }>(
+        `
+        SELECT source_allocation_id::text AS source_allocation_id, COALESCE(SUM(allocated_quantity), 0) AS returned_quantity
+          FROM inventory_allocations
+         WHERE company_id = $1
+           AND source_allocation_id = ANY($2::uuid[])
+           AND status = 'ACTIVE'
+           AND debit_note_line_id IS NOT NULL
+         GROUP BY source_allocation_id
+        `,
+        [companyId, sourceIds],
+      );
+      const returnedBySource = new Map(
+        returnedResult.rows.map((r) => [r.source_allocation_id, Number(r.returned_quantity || 0)]),
+      );
 
-        outbound_entry_id,
-        outbound_line_id,
+      // 5E. Available = original - returned - reserved by other lines
+      for (const sourceId of sourceIds) {
+        const source = sources.get(sourceId);
+        const requestedQuantity = qtyBySource.get(sourceId) ?? 0;
+        const availableQuantity =
+          Number(source.allocated_quantity || 0) -
+          (returnedBySource.get(sourceId) ?? 0) -
+          (reservedBySource.get(sourceId) ?? 0);
+        if (requestedQuantity > availableQuantity + 0.000001) {
+          const identifier = source.batch_no || source.serial_no || source.bin_code || source.id;
+          throw new Error(
+            `Cannot allocate ${requestedQuantity} units from ${identifier}. Only ${Math.max(0, availableQuantity)} units are available.`,
+          );
+        }
+      }
 
-        inbound_entry_id,
-
-        sales_order_line_id,
-
-        item_id,
-        warehouse_id,
-        warehouse_location_id,
-
-        batch_no,
-        bin_code,
-        
-        expiry_date,
-        date_received,
-        prod_date,
-
-        allocated_quantity,
-
-        unit_cost,
-        total_cost,
-
-        allocation_method,
-        status,
-
-        purchase_order_line_id,
-        purchase_invoice_line_id
-      )
-      VALUES (
-        $1,
-
-        $2,
-
-        NULL,
-        NULL,
-
-        $3,
-
-        $4,
-
-        $5,
-        $6,
-        $7,
-
-        $8,
-        $9,
-        $10,
-
-        $11,
-
-        $12,
-        $13,
-        $14,
-        $15,
-
-        'FIFO',
-        'ACTIVE',
-
-        $16,
-        $17
-      )
-      `,
-        [
+      // 5F. Reservation rows, one INSERT for all sources. Serial, received and production
+      //     dates are copied from the source (they used to be stored empty).
+      const values: unknown[] = [];
+      const rowsSql = sourceIds.map((sourceId) => {
+        const source = sources.get(sourceId);
+        const requestedQuantity = qtyBySource.get(sourceId) ?? 0;
+        const unitCost = Number(source.unit_cost || 0);
+        const row = [
           companyId,
-
-          /**
-           * CRITICAL:
-           * Always use the actual database source id.
-           */
           source.id,
-
           source.inbound_entry_id,
-
           salesOrderLineId,
-
           source.item_id,
           source.warehouse_id,
           source.warehouse_location_id,
-
           source.batch_no,
           source.bin_code,
-
-          source.expiry_date === "" ? null : source.expiry_date || null,
-          source.date_received === "" ? null : source.date_received || null,
-          source.prod_date === "" ? null : source.prod_date || null,
-
+          source.serial_no || null,
+          source.expiry_date || null,
+          source.date_received || null,
+          source.prod_date || null,
           requestedQuantity,
-
-          Number(source.unit_cost || 0),
-
-          requestedQuantity * Number(source.unit_cost || 0),
-
+          unitCost,
+          requestedQuantity * unitCost,
           source.purchase_order_line_id,
           source.purchase_invoice_line_id,
-        ],
+        ];
+        const start = values.length;
+        values.push(...row);
+        const p = (n: number) => `$${start + n}`;
+        return `(${p(1)}, ${p(2)}, NULL, NULL, ${p(3)}, ${p(4)}, ${p(5)}, ${p(6)}, ${p(7)}, ${p(8)}, ${p(9)}, ${p(10)}, ${p(11)}, ${p(12)}, ${p(13)}, ${p(14)}, ${p(15)}, ${p(16)}, 'FIFO', 'ACTIVE', ${p(17)}, ${p(18)})`;
+      });
+
+      await client.query(
+        `
+        INSERT INTO inventory_allocations (
+          company_id,
+          source_allocation_id,
+          outbound_entry_id,
+          outbound_line_id,
+          inbound_entry_id,
+          sales_order_line_id,
+          item_id,
+          warehouse_id,
+          warehouse_location_id,
+          batch_no,
+          bin_code,
+          serial_no,
+          expiry_date,
+          date_received,
+          prod_date,
+          allocated_quantity,
+          unit_cost,
+          total_cost,
+          allocation_method,
+          status,
+          purchase_order_line_id,
+          purchase_invoice_line_id
+        )
+        VALUES ${rowsSql.join(",\n")}
+        `,
+        values,
       );
     }
 

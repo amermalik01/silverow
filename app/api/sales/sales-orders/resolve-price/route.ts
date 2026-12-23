@@ -3,6 +3,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
+import { resolveSalesPrices } from "@/lib/services/purchase-orders/po-pricing.service";
+
+/**
+ * POST { customer_id, posting_date, lines: [{ key, item_id, quantity }] } → { prices: { key: unit_price } }
+ * Many lines in one request (re-pricing when the customer / posting date changes).
+ * Same rules as GET below.
+ */
+export async function POST(req: Request) {
+  const companyId = await getCompanyId();
+  if (!companyId) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  try {
+    const body = (await req.json().catch(() => ({}))) as {
+      customer_id?: string;
+      posting_date?: string;
+      lines?: { key?: string; item_id?: string; quantity?: number }[];
+    };
+    const lines = (Array.isArray(body.lines) ? body.lines : []).map((l) => ({
+      key: String(l?.key ?? ""),
+      item_id: String(l?.item_id ?? ""),
+      quantity: Number(l?.quantity) || 1,
+    }));
+    const prices = await resolveSalesPrices(companyId, { customerId: body.customer_id, postingDate: body.posting_date, lines });
+    return NextResponse.json({ prices });
+  } catch (err) {
+    console.error("Resolve sales prices error:", err);
+    return NextResponse.json({ error: "Failed to resolve prices" }, { status: 500 });
+  }
+}
 
 export async function GET(req: Request) {
   const companyId = await getCompanyId();

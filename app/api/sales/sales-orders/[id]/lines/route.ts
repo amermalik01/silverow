@@ -1,9 +1,14 @@
 // app/api/sales/sales-orders/[id]/lines/route.ts
+//
+// Lines of a sales order with their stock reservations. Same data (and the same code) as
+// the order screen: SalesOrderService.loadLines. (This route used to return each
+// reservation with its own row id and no source_allocation_id, so the next save failed.)
 
 import { NextRequest, NextResponse } from "next/server";
 
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
+import { SalesOrderService } from "@/lib/services/sales/sales-order.service";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -14,72 +19,22 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
     const companyId = await getCompanyId();
     const { id } = await params;
 
-    const result = await pool.query(
-      `
-    SELECT
-      sol.*,
+    if (!companyId) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
 
-      i.item_code,
-      i.name as item_name,
+    const [orderResult, lines] = await Promise.all([
+      pool.query(`SELECT id FROM sales_orders WHERE id = $1 AND company_id = $2 LIMIT 1`, [id, companyId]),
+      SalesOrderService.loadLines(pool, companyId, id),
+    ]);
 
-      w.code as warehouse_code,
-      w.name as warehouse_name,
+    if (!orderResult.rows.length) {
+      return NextResponse.json({ success: false, error: "Sales order not found" }, { status: 404 });
+    }
 
-      u.name as uom_name,
-      u.code as uom_code,
-
-      es.site_no AS energy_site_no,
-      (to_jsonb(es)->>'client_site_no') AS energy_client_site_no,
-
-      COALESCE(
-          (
-            SELECT json_agg(
-                json_build_object(
-                  'id', ia.id,
-                  'location_id', ia.warehouse_location_id,
-                  'location_code', wl.code,
-                  'location_name', wl.title,
-                  'quantity', ia.allocated_quantity,
-                  'batch_no', ia.batch_no,
-                  'bin_code', ia.bin_code,
-                  'serial_no', ia.serial_no,
-                  'expiry_date', ia.expiry_date,
-                  'date_received', ia.date_received,
-                  'prod_date', ia.prod_date
-                )
-              )
-            FROM inventory_allocations ia
-            LEFT JOIN warehouse_locations wl 
-              ON wl.id = ia.warehouse_location_id AND wl.company_id = $1
-            WHERE ia.sales_order_line_id = sol.id 
-              AND ia.company_id = $1
-              AND ia.status = 'ACTIVE'
-          ),
-          '[]'::json
-        ) AS allocations
-
-    FROM sales_order_lines sol
-    LEFT JOIN items i ON i.id = sol.item_id
-    LEFT JOIN warehouses w ON w.id = sol.warehouse_id
-    LEFT JOIN uoms u ON u.id = sol.uom_id -- Updated from "units" to "uoms"
-    -- Linked energy site (read through jsonb so this works before the column exists)
-    LEFT JOIN energy_sites es
-      ON es.id::text = (to_jsonb(sol)->>'energy_site_id') AND es.company_id = $1
-
-    WHERE sol.company_id=$1 AND sol.sales_order_id=$2 AND sol.is_deleted=false
-    ORDER BY sol.line_no
-    `,
-      [companyId, id],
-    );
-
-    return NextResponse.json({
-      lines: result.rows,
-    });
-  } catch (error) {
-    console.error("GET Sales Order Lines Error:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch Sales order lines" },
-      { status: 500 },
-    );
+    return NextResponse.json({ success: true, lines });
+  } catch (err) {
+    console.error("Sales order lines error:", err);
+    return NextResponse.json({ success: false, error: "Failed to load sales order lines" }, { status: 500 });
   }
 }

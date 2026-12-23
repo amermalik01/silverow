@@ -11,8 +11,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const client = await pool.connect();
-
+  // pool.query (not one client): the look-ups run in parallel on separate connections.
   try {
     const [
       currenciesRes,
@@ -22,7 +21,7 @@ export async function GET() {
       paymentMethodsRes,
       shipmentMethodsRes,
     ] = await Promise.all([
-      client.query(
+      pool.query(
         `
         SELECT
           c.id,
@@ -40,7 +39,7 @@ export async function GET() {
         [companyId],
       ),
 
-      client.query(
+      pool.query(
         `
         SELECT
           id,
@@ -54,7 +53,7 @@ export async function GET() {
         [companyId],
       ),
 
-      client.query(
+      pool.query(
         `
         SELECT
           id,
@@ -66,7 +65,7 @@ export async function GET() {
         [companyId],
       ),
 
-      client.query(
+      pool.query(
         `
         SELECT
           id,
@@ -81,7 +80,7 @@ export async function GET() {
         [companyId],
       ),
 
-      client.query(
+      pool.query(
         `
         SELECT
           id,
@@ -95,7 +94,7 @@ export async function GET() {
         [companyId],
       ),
 
-      client.query(
+      pool.query(
         `
         SELECT
           id,
@@ -127,7 +126,5 @@ export async function GET() {
       },
       { status: 500 },
     );
-  } finally {
-    client.release();
   }
 }

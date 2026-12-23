@@ -139,7 +139,8 @@ export async function GET(req: NextRequest) {
 
         ia.batch_no,
         ia.bin_code,
-        ia.bin_code AS serial_no,
+        -- The real serial number (this used to show the bin code as the serial)
+        NULLIF(BTRIM(ia.serial_no), '') AS serial_no,
 
         TO_CHAR(ia.expiry_date,'YYYY-MM-DD') AS expiry_date,
         TO_CHAR(ia.date_received,'YYYY-MM-DD') AS date_received,

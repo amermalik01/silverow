@@ -68,35 +68,15 @@ export async function PUT(req: NextRequest, { params }: RouteContext) {
     }
 
     const body = await req.json();
-    const { lines } = body;
 
     await client.query("BEGIN");
 
-    // 1. Core update operation
-    const dbLines = await SalesOrderService.update(client, companyId, id, body);
-
-    // 2. Iterate safely using order indexes to map stock allocations accurately
-    if (lines && Array.isArray(lines)) {
-      for (let i = 0; i < lines.length; i++) {
-        const payloadLine = lines[i];
-        const matchedDbLine = dbLines[i];
-
-        if (matchedDbLine && payloadLine.allocations) {
-          await SalesOrderService.saveLineAllocations(
-            client,
-            companyId,
-            id,
-            matchedDbLine.id,
-            matchedDbLine.item_id,
-            matchedDbLine.warehouse_id,
-            payloadLine.allocations || [],
-          );
-        }
-      }
-    }
+    // The update saves the lines, their stock reservations (only those that changed) and
+    // returns the saved lines, so the form needs no second request
+    const lines = await SalesOrderService.update(client, companyId, id, body);
 
     await client.query("COMMIT");
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, data: { lines } });
   } catch (err) {
     await client.query("ROLLBACK");
     console.error("Sales order update transactional engine crash:", err);

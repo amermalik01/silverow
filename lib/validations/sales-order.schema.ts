@@ -213,6 +213,9 @@ export const SalesOrderSchema = z.object({
 
   subtotal: z.coerce.number().optional(),
   tax_amount: z.coerce.number().optional(),
+  // The column is vat_amount; accepted too (it used to be dropped here, so the order VAT
+  // was saved empty)
+  vat_amount: z.coerce.number().optional(),
   total_amount: z.coerce.number().optional(),
 
   status: looseString,

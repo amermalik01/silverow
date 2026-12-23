@@ -13,6 +13,11 @@ import { pool } from "@/lib/db";
 
 export type PriceRequestLine = { key: string; item_id: string; quantity: number };
 
+/** Which price lists apply: purchase (supplier) or sales (customer). */
+export type PriceSide = "PURCHASE" | "SALES";
+// Fallback price per side when no price list applies (fixed column names, not user input)
+const FALLBACK_COLUMN: Record<PriceSide, string> = { PURCHASE: "standard_cost", SALES: "standard_sales_price" };
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -20,8 +25,15 @@ const today = () => new Date().toISOString().slice(0, 10);
 /** Unit cost per line key. Unknown items are left out. */
 export async function resolvePurchasePrices(
   companyId: string,
-  input: { supplierId?: string | null; postingDate?: string | null; lines: PriceRequestLine[] },
+  input: {
+    /** Supplier (purchase) or customer (sales) the price lists are for. */
+    supplierId?: string | null;
+    postingDate?: string | null;
+    lines: PriceRequestLine[];
+    side?: PriceSide;
+  },
 ): Promise<Record<string, number>> {
+  const side: PriceSide = input.side === "SALES" ? "SALES" : "PURCHASE";
   const lines = input.lines.filter((l) => l && l.key && UUID.test(String(l.item_id))).slice(0, 1000);
   if (!lines.length) return {};
   const date = input.postingDate && DATE.test(input.postingDate) ? input.postingDate : today();
@@ -32,7 +44,7 @@ export async function resolvePurchasePrices(
     WITH req AS (
       SELECT * FROM unnest($3::text[], $4::uuid[], $5::numeric[]) AS r(key, item_id, qty)
     )
-    SELECT r.key, i.standard_cost::float8 AS standard_cost,
+    SELECT r.key, i.${FALLBACK_COLUMN[side]}::float8 AS standard_cost,
            rule.offered_price::float8 AS offered_price,
            vd.discount_type, vd.discount_value::float8 AS discount_value, vd.discounted_price::float8 AS discounted_price
       FROM req r
@@ -43,7 +55,7 @@ export async function resolvePurchasePrices(
           JOIN price_lists pl ON pl.id = pli.price_list_id
          WHERE pli.item_id = r.item_id
            AND pl.company_id = $1
-           AND pl.list_type = 'PURCHASE'
+           AND pl.list_type = $7
            AND pl.status = 1
            AND pl.start_date <= $2::date
            AND pl.end_date >= $2::date
@@ -68,6 +80,7 @@ export async function resolvePurchasePrices(
       lines.map((l) => l.item_id),
       lines.map((l) => (Number(l.quantity) > 0 ? Number(l.quantity) : 1)),
       supplier,
+      side,
     ],
   );
 
@@ -100,6 +113,7 @@ export async function purchaseItemDefaults(
     postingDate?: string | null;
     vatBusinessGroupId?: string | null;
     items: { item_id: string; vat_product_group_id?: string | null }[];
+    side?: PriceSide;
   },
 ): Promise<Record<string, ItemDefaults>> {
   const items = input.items.filter((i) => UUID.test(String(i.item_id))).slice(0, 500);
@@ -128,6 +142,7 @@ export async function purchaseItemDefaults(
       supplierId: input.supplierId,
       postingDate: input.postingDate,
       lines: ids.map((id) => ({ key: id, item_id: id, quantity: 1 })),
+      side: input.side,
     }),
     business && productGroups.length
       ? pool.query(
@@ -161,3 +176,33 @@ export async function purchaseItemDefaults(
   }
   return out;
 }
+
+/** Sales prices: the customer's (or the general) SALES price list, else the item's sales price. */
+export const resolveSalesPrices = (
+  companyId: string,
+  input: { customerId?: string | null; postingDate?: string | null; lines: PriceRequestLine[] },
+) =>
+  resolvePurchasePrices(companyId, {
+    supplierId: input.customerId,
+    postingDate: input.postingDate,
+    lines: input.lines,
+    side: "SALES",
+  });
+
+/** Warehouse, unit price and VAT % for items added to a sales order — one round trip. */
+export const salesItemDefaults = (
+  companyId: string,
+  input: {
+    customerId?: string | null;
+    postingDate?: string | null;
+    vatBusinessGroupId?: string | null;
+    items: { item_id: string; vat_product_group_id?: string | null }[];
+  },
+) =>
+  purchaseItemDefaults(companyId, {
+    supplierId: input.customerId,
+    postingDate: input.postingDate,
+    vatBusinessGroupId: input.vatBusinessGroupId,
+    items: input.items,
+    side: "SALES",
+  });

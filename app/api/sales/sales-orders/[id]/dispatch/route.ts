@@ -113,26 +113,9 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
         exchange_rate: dispatch.exchange_rate,
         userId,
       },
-      lines: unfulfilledLines.map((line, idx) => {
-        const remainingQty =
-          Number(line.quantity || 0) - Number(line.quantity_shipped || 0);
-        const rawPrice = Number(line.unit_price || 0);
-        const totalLineQty = Number(line.quantity || 1);
-        const totalDiscount = Number(line.discount_amount || 0);
-
-        // Pro-rate discount per unit
-        const discountPerUnit = totalDiscount / totalLineQty;
-        const netUnitPrice = rawPrice - discountPerUnit;
-
-        return {
-          line_no: idx + 1,
-          sales_order_line_id: line.id,
-          item_id: line.item_id,
-          warehouse_id: line.warehouse_id || dispatch.warehouse_id,
-          quantity: remainingQty,
-          unit_price: netUnitPrice,
-        };
-      }),
+      // One dispatch line per reserved batch (location, batch, bin, serial, use-by), so the
+      // stock outbound takes exactly the stock reserved on the order (it used to go out by FIFO)
+      lines: await SalesOrderService.buildDispatchLines(client, companyId, unfulfilledLines, dispatch.warehouse_id),
     };
 
     // 4. Execute Transactional Stock Allocation & GL Ledger Entries
@@ -161,4 +144,4 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
   } finally {
     client.release();
   }
-}
+}

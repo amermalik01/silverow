@@ -2,7 +2,7 @@
 
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { memo, useState, useMemo, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@iconify/react";
@@ -21,6 +21,11 @@ import {
 
 import SalesOrderLines from "./SalesOrderLines";
 import { OrderFormTabs } from "./OrderFormTabs";
+import { cachedJson } from "@/app/components/purchases/purchase-orders/utils/poCache";
+import { useStableCallback } from "@/app/components/purchases/purchase-orders/utils/useStableCallback";
+
+// Tabs re-render only when their own props change (not on every line edit)
+const MemoOrderFormTabs = memo(OrderFormTabs);
 import CustomerLookupModal, { CustomerLookupItem } from "./CustomerLookupModal";
 import CustomerDeliveryLocationModal from "./CustomerDeliveryLocationModal";
 
@@ -260,21 +265,21 @@ export const SalesOrderForm: React.FC<Props> = ({
   }, [id]);
 
   useEffect(() => {
-    async function loadMasterData() {
-      try {
-        const res = await fetch("/api/sales/sales-orders/master-data");
-        if (!res.ok) throw new Error();
-
-        const data = await res.json();
-
-        setMasterData(data);
-      } catch (err) {
-        console.error(err);
-      }
-    }
-
-    loadMasterData();
+    let alive = true;
+    // Cached for 5 minutes in this tab: reopening orders doesn't reload it
+    cachedJson<SalesOrderMasterData>("/api/sales/sales-orders/master-data")
+      .then((data) => {
+        if (alive) setMasterData(data);
+      })
+      .catch((err) => console.error(err));
+    return () => {
+      alive = false;
+    };
   }, []);
+
+  // Bumped when the user changes the customer or the posting date: the lines re-price then
+  // (never on load or save)
+  const [repriceToken, setRepriceToken] = useState(0);
 
   const handleGeneralCustomerSelection = () => {
     setCustomerSelectionSource("general");
@@ -346,6 +351,8 @@ export const SalesOrderForm: React.FC<Props> = ({
     }
 
     const customerPostingGroup = customer.posting_group?.trim();
+
+    if (customer.id !== order.customer_id) setRepriceToken((t) => t + 1);
 
     if (!customerPostingGroup) {
       const errorMessage = `Posting group does not exist for customer "${customer.name}". Please assign a posting group to the customer.`;
@@ -461,6 +468,12 @@ export const SalesOrderForm: React.FC<Props> = ({
     field: K,
     value: SalesOrder[K],
   ) => {
+    if (
+      (field === "posting_date" || field === "order_date") &&
+      String(value ?? "") !== String(order[field] ?? "")
+    ) {
+      setRepriceToken((t) => t + 1);
+    }
     setOrder((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -522,7 +535,9 @@ export const SalesOrderForm: React.FC<Props> = ({
           ...order,
           ...currencyConfig,
           subtotal: financials.amount,
+          // Sent under both names: the header column is vat_amount
           tax_amount: financials.vat,
+          vat_amount: financials.vat,
           total_amount: financials.amountInclVat,
         },
 
@@ -566,7 +581,13 @@ export const SalesOrderForm: React.FC<Props> = ({
         id: targetId,
       }));
 
-      await fetchLatestLines(targetId);
+      if (id && Array.isArray(result?.data?.lines)) {
+        // The save response carries the saved lines (ids, names, reservations)
+        setLines(result.data.lines);
+      } else if (id) {
+        await fetchLatestLines(targetId);
+      }
+      // A new order: the edit page loads it
 
       return targetId;
     } catch (error) {
@@ -607,8 +628,6 @@ export const SalesOrderForm: React.FC<Props> = ({
 
     if (id) {
       setIsEditMode(false);
-
-      router.refresh();
     } else {
       router.replace(`/${slug}/sales/orders/${targetId}/edit`);
     }
@@ -878,6 +897,28 @@ export const SalesOrderForm: React.FC<Props> = ({
       hide();
     }
   };
+
+  // Only the header fields the lines use: header typing doesn't re-render the lines table
+  const lineContext = useMemo<Partial<SalesOrder>>(
+    () => ({
+      id: order.id,
+      customer_id: order.customer_id,
+      currency_id: order.currency_id,
+      posting_date: order.posting_date,
+      order_date: order.order_date,
+      vat_business_posting_group_id: order.vat_business_posting_group_id,
+    }),
+    [order.id, order.customer_id, order.currency_id, order.posting_date, order.order_date, order.vat_business_posting_group_id],
+  );
+
+  // Stable handlers for the memoised children (always run the latest version)
+  const stableRefreshLines = useStableCallback(refreshLines);
+  const stableUpdateField = useStableCallback(updateOrderField) as typeof updateOrderField;
+  const stableGeneralCustomerSelect = useStableCallback(handleGeneralCustomerSelection);
+  const stableInvoicingCustomerSelect = useStableCallback(handleInvoicingCustomerSelection);
+  const stablePurchaseOrderSelect = useStableCallback(handlePurchaseOrderSelection);
+  const stableShippingAgentSelect = useStableCallback(handleShippingAgentSelection);
+  const stableSalesPersonSelect = useStableCallback(handleSalesPersonSelection);
 
   const inputNotesStyle =
     "w-full min-h-[64px] rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60";
@@ -1236,7 +1277,7 @@ export const SalesOrderForm: React.FC<Props> = ({
         </div>
 
         <div className="p-4">
-          <OrderFormTabs
+          <MemoOrderFormTabs
             activeTab={activeTab}
             order={order}
             primaryAddress={primaryAddress}
@@ -1248,13 +1289,13 @@ export const SalesOrderForm: React.FC<Props> = ({
             currencyConfig={currencyConfig}
             setCurrencyConfig={setCurrencyConfig}
             masterData={masterData}
-            updateField={updateOrderField}
-            onGeneralCustomerSelect={handleGeneralCustomerSelection}
-            onInvoicingCustomerSelect={handleInvoicingCustomerSelection}
+            updateField={stableUpdateField}
+            onGeneralCustomerSelect={stableGeneralCustomerSelect}
+            onInvoicingCustomerSelect={stableInvoicingCustomerSelect}
             setLocationModalOpen={setLocationModalOpen}
-            onPurchaseOrderSelect={handlePurchaseOrderSelection}
-            onShippingAgentSelect={handleShippingAgentSelection}
-            setSalesPersonModalOpen={handleSalesPersonSelection}
+            onPurchaseOrderSelect={stablePurchaseOrderSelect}
+            onShippingAgentSelect={stableShippingAgentSelect}
+            setSalesPersonModalOpen={stableSalesPersonSelect}
             labelStyle={labelStyle}
             inputStyle={inputStyle}
             inputDateStyle={inputDateStyle}
@@ -1270,8 +1311,9 @@ export const SalesOrderForm: React.FC<Props> = ({
             lines={lines}
             setLines={setLines}
             isReadonly={isFormDisabled}
-            salesOrder={order}
-            refreshLines={refreshLines}
+            salesOrder={lineContext}
+            repriceToken={repriceToken}
+            refreshLines={stableRefreshLines}
           />
         </div>
 
