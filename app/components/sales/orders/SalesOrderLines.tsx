@@ -211,6 +211,22 @@ function SalesOrderLines({
     return lines.find((line, i) => soLineKey(line, i) === activeAllocationLineId) || null;
   }, [activeAllocationLineId, lines]);
 
+  // Stock the OTHER lines of this order hold (same item and warehouse), per source stock
+  // row: the allocation modal takes it off what this line can reserve
+  const reservedByOtherLines = useMemo(() => {
+    const held: Record<string, number> = {};
+    if (!activeAllocationLine) return held;
+    lines.forEach((line, i) => {
+      if (soLineKey(line, i) === activeAllocationLineId) return;
+      if (line.item_id !== activeAllocationLine.item_id || line.warehouse_id !== activeAllocationLine.warehouse_id) return;
+      for (const a of line.allocations || line.initialAllocations || []) {
+        if (!a.source_allocation_id) continue;
+        held[a.source_allocation_id] = (held[a.source_allocation_id] || 0) + Number(a.quantity || 0);
+      }
+    });
+    return held;
+  }, [activeAllocationLine, activeAllocationLineId, lines]);
+
   // ---------------------------------------------------------------- VAT options (cached)
   useEffect(() => {
     let alive = true;
@@ -711,6 +727,7 @@ function SalesOrderLines({
             []
           }
           salesOrderId={salesOrder.id}
+          reservedByOtherLines={reservedByOtherLines}
         />
       )}
     </div>

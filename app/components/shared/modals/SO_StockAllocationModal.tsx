@@ -1,12 +1,28 @@
 // app/components/shared/modals/SO_StockAllocationModal.tsx
+//
+// Sales Order stock allocation (reservation) modal. Same design as the Purchase Order
+// Stock Allocation modal: dark green header, KPI tiles, toolbar, table, footer.
+//
+// How it works
+//  - The batch list comes from /api/sales/sales-orders/available-batches: received stock of
+//    the item in the line's warehouse, minus debit note returns and minus what OTHER sales
+//    orders reserved, sorted first-expiry-first (FEFO). This order's saved reservations
+//    don't count against it (they are being edited here).
+//  - Stock that OTHER LINES of this order hold right now (`reservedByOtherLines`, saved or
+//    not) is taken off each batch's available quantity, so two lines can't reserve the same
+//    stock (the save would refuse it).
+//  - Read-only (posted order or a line that shipped): shows the reserved batches as stored,
+//    without loading the batch list.
+//  - A line can be saved fully reserved, partly reserved or with nothing reserved; the
+//    quantity not reserved goes out first-in-first-out when the stock is dispatched.
 
 "use client";
 
-import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import NumericTextInput from "@/components/ui/NumericTextInput";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
-import { format } from "date-fns";
+
+import NumericTextInput from "@/components/ui/NumericTextInput";
+import AllocationKpiTile from "@/app/components/shared/modals/AllocationKpiTile";
 
 export type SO_StockAllocationRecord = {
   id?: string;
@@ -54,6 +70,7 @@ type RawStockBatch = {
 };
 
 type AvailableStockBatch = {
+  /** The source stock row (inventory allocation) id. */
   id: string;
   source_allocation_id: string;
 
@@ -70,7 +87,10 @@ type AvailableStockBatch = {
   bin_code?: string;
   serial_no?: string;
 
+  /** Available for this line (other orders and other lines of this order taken off). */
   available_qty: number;
+  /** Held by other lines of this order. */
+  held_by_other_lines: number;
   unit_cost?: number;
 };
 
@@ -88,7 +108,25 @@ type Props = {
   uomName?: string;
   initialAllocations?: SO_StockAllocationRecord[];
   salesOrderId?: string;
+  /** Quantity per source stock row held by the other lines of this order. */
+  reservedByOtherLines?: Record<string, number>;
 };
+
+const EPS = 0.000001;
+const NO_ALLOCATIONS: SO_StockAllocationRecord[] = [];
+const NO_RESERVATIONS: Record<string, number> = {};
+
+const inputCls =
+  "h-9 w-full rounded-md border px-2 text-right text-sm font-semibold outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-100 disabled:text-slate-400 dark:bg-slate-900 dark:disabled:bg-slate-800";
+
+/** "2026-12-21" / ISO → "21/12/2026" (no time-zone shift). */
+const fmtDate = (value?: string | null) => {
+  if (!value) return "—";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(value);
+};
+
+const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
 export default function SO_StockAllocationModal({
   open,
@@ -102,492 +140,437 @@ export default function SO_StockAllocationModal({
   warehouseId,
   warehouseName,
   uomName = "Pcs",
-  initialAllocations = [],
+  initialAllocations = NO_ALLOCATIONS,
   salesOrderId,
+  reservedByOtherLines = NO_RESERVATIONS,
 }: Props) {
-  const [availableBatches, setAvailableBatches] = useState<
-    AvailableStockBatch[]
-  >([]);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [rawBatches, setRawBatches] = useState<RawStockBatch[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Track allocations in state keyed by batch.id
-  const [allocationsMap, setAllocationsMap] = useState<Record<string, number>>(
-    {},
-  );
+  // Quantity per source stock row
+  const [allocationsMap, setAllocationsMap] = useState<Record<string, number>>({});
+  // Saved reservations whose stock is no longer available (shown as a warning)
+  const [droppedCount, setDroppedCount] = useState(0);
 
-  // Unique key generator using batch.id
-  const getBatchKey = (batch: AvailableStockBatch, index: number) =>
-    batch.id ||
-    `${batch.location_id}_${batch.batch_no || ""}_${batch.bin_code || ""}_${index}`;
+  const target = Math.max(0, Number(targetQuantity || 0));
 
-  // Fetch stock batches and normalize response fields
+  // ---------------------------------------------------------------- load the batch list
   useEffect(() => {
-    if (!open || !itemId || !warehouseId) return;
+    if (!open || isReadonly || !itemId || !warehouseId) return;
 
-    const fetchStockBatches = async () => {
-      setIsLoading(true);
-      try {
-        const params = new URLSearchParams({
-          item_id: itemId,
-          warehouse_id: warehouseId,
-        });
+    const controller = new AbortController();
+    setIsLoading(true);
+    setLoaded(false);
+    setLoadError(null);
 
-        if (salesOrderId) {
-          params.set("sales_order_id", salesOrderId);
-        }
+    const params = new URLSearchParams({ item_id: itemId, warehouse_id: warehouseId });
+    if (salesOrderId) params.set("sales_order_id", salesOrderId);
 
-        const res = await fetch(
-          `/api/sales/sales-orders/available-batches?${params.toString()}`,
-        );
-
-        if (!res.ok) return;
-
-        const payload = await res.json();
-        const rawBatches: RawStockBatch[] = payload.data ?? [];
-
-        const mappedBatches: AvailableStockBatch[] = rawBatches.map(
-          (b, idx) => ({
-            id:
-              b.id ||
-              `batch_${b.location_id}_${b.batch_no || ""}_${b.bin_code || ""}_${idx}`,
-
-            source_allocation_id: b.source_allocation_id,
-
-            inbound_entry_id: b.inbound_entry_id ?? undefined,
-
-            location_id: b.location_id,
-            location_name: b.location_name,
-
-            date_received: b.date_received,
-            prod_date: b.prod_date,
-            expiry_date: b.expiry_date,
-
-            batch_no: b.batch_no,
-            bin_code: b.bin_code,
-            serial_no: b.serial_no,
-
-            available_qty: Number(b.available_quantity ?? b.available_qty ?? 0),
-
-            unit_cost: Number(b.unit_cost ?? 0),
-          }),
-        );
-
-        setAvailableBatches(mappedBatches);
-      } catch (err) {
+    fetch(`/api/sales/sales-orders/available-batches?${params.toString()}`, { signal: controller.signal })
+      .then(async (res) => {
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(payload?.error || "Failed to load the available stock.");
+        setRawBatches(payload.data ?? []);
+        setLoaded(true);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
         console.error("Failed to load available stock batches", err);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchStockBatches();
-  }, [open, itemId, warehouseId]);
-
-  // Synchronize initial allocations into map representation
-  useEffect(() => {
-    if (open && availableBatches.length > 0) {
-      const initialMap: Record<string, number> = {};
-
-      initialAllocations.forEach((alloc) => {
-        const matchingBatch = availableBatches.find(
-          (b) => b.source_allocation_id === alloc.source_allocation_id,
-        );
-
-        if (matchingBatch) {
-          initialMap[matchingBatch.id] = alloc.quantity;
-        }
+        setLoadError(err instanceof Error ? err.message : "Failed to load the available stock.");
+        setRawBatches([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
       });
 
-      setAllocationsMap(initialMap);
-    }
-  }, [open, initialAllocations, availableBatches]);
+    return () => controller.abort();
+  }, [open, isReadonly, itemId, warehouseId, salesOrderId]);
 
-  const totalAllocated = Object.values(allocationsMap).reduce(
-    (sum, qty) => sum + (qty || 0),
-    0,
+  // Batches with what other lines of this order hold taken off
+  const availableBatches = useMemo<AvailableStockBatch[]>(
+    () =>
+      rawBatches.map((b, idx) => {
+        const id = String(b.source_allocation_id || b.id || `batch_${idx}`);
+        const held = Number(reservedByOtherLines[id] || 0);
+        return {
+          id,
+          source_allocation_id: id,
+          inbound_entry_id: b.inbound_entry_id ?? undefined,
+          location_id: b.location_id,
+          location_name: b.location_name,
+          date_received: b.date_received,
+          prod_date: b.prod_date,
+          expiry_date: b.expiry_date,
+          batch_no: b.batch_no,
+          bin_code: b.bin_code,
+          serial_no: b.serial_no,
+          available_qty: Math.max(0, round6(Number(b.available_quantity ?? b.available_qty ?? 0) - held)),
+          held_by_other_lines: held,
+          unit_cost: Number(b.unit_cost ?? 0),
+        };
+      }),
+    [rawBatches, reservedByOtherLines],
   );
 
-  const qtyToAllocate = Math.max(0, targetQuantity - totalAllocated);
+  // ---------------------------------------------------------------- saved reservations → form (once per open)
+  const syncedRef = useRef(false);
+  useEffect(() => {
+    if (!open) {
+      syncedRef.current = false;
+      return;
+    }
+    if (syncedRef.current || isReadonly || isLoading) return;
+    if (!loaded && !loadError) return; // wait for the batch list
 
-  // Manual numeric input change handler
-  const handleQtyInputChange = (batch: AvailableStockBatch, rawVal: number) => {
-    const key = batch.id;
-    const currentAllocated = allocationsMap[key] || 0;
+    const map: Record<string, number> = {};
+    let dropped = 0;
+    for (const alloc of initialAllocations) {
+      const batch = availableBatches.find((b) => b.source_allocation_id === alloc.source_allocation_id);
+      const qty = Number(alloc.quantity || 0);
+      if (!batch || batch.available_qty <= EPS) {
+        if (qty > 0) dropped += 1;
+        continue;
+      }
+      map[batch.id] = Math.min(qty, batch.available_qty);
+    }
+    setAllocationsMap(map);
+    setDroppedCount(dropped);
+    syncedRef.current = true;
+  }, [open, isReadonly, isLoading, loaded, loadError, availableBatches, initialAllocations]);
 
-    const maxAllowedForThisRow = Math.min(
-      batch.available_qty,
-      qtyToAllocate + currentAllocated,
-    );
+  // ---------------------------------------------------------------- totals
+  const totalAllocated = round6(Object.values(allocationsMap).reduce((sum, qty) => sum + (qty || 0), 0));
+  const readonlyTotal = round6(initialAllocations.reduce((sum, a) => sum + Number(a.quantity || 0), 0));
+  const shownTotal = isReadonly ? readonlyTotal : totalAllocated;
+  const remaining = round6(target - shownTotal);
+  const totalAvailable = round6(availableBatches.reduce((sum, b) => sum + b.available_qty, 0));
 
-    const safeValue = Math.max(0, Math.min(rawVal || 0, maxAllowedForThisRow));
-
+  // ---------------------------------------------------------------- edits
+  const setRow = (batch: AvailableStockBatch, rawVal: number) => {
+    const current = allocationsMap[batch.id] || 0;
+    const maxForRow = Math.min(batch.available_qty, round6(target - totalAllocated + current));
+    let value = Math.max(0, Math.min(Number(rawVal) || 0, maxForRow));
+    if (batch.serial_no) value = Math.floor(value); // one serial number = whole units
     setAllocationsMap((prev) => {
       const next = { ...prev };
-      if (safeValue <= 0) {
-        delete next[key];
-      } else {
-        next[key] = safeValue;
-      }
+      if (value <= EPS) delete next[batch.id];
+      else next[batch.id] = round6(value);
       return next;
     });
   };
 
-  // Checkbox toggle handler for single row
-  const handleCheckboxToggle = (batch: AvailableStockBatch) => {
-    const key = batch.id;
-    const currentAllocated = allocationsMap[key] || 0;
-
-    if (currentAllocated > 0) {
-      // Uncheck / Clear allocation for this batch
+  const toggleRow = (batch: AvailableStockBatch) => {
+    if ((allocationsMap[batch.id] || 0) > 0) {
       setAllocationsMap((prev) => {
         const next = { ...prev };
-        delete next[key];
+        delete next[batch.id];
         return next;
       });
-    } else {
-      // Check / Auto fill up to required quantity or available quantity
-      if (qtyToAllocate <= 0) return;
+      return;
+    }
+    const fill = Math.min(batch.available_qty, Math.max(0, round6(target - totalAllocated)));
+    if (fill > EPS) setAllocationsMap((prev) => ({ ...prev, [batch.id]: round6(fill) }));
+  };
 
-      const fillQty = Math.min(batch.available_qty, qtyToAllocate);
-      if (fillQty > 0) {
-        setAllocationsMap((prev) => ({
-          ...prev,
-          [key]: fillQty,
-        }));
+  /** Fill the line from the batches in the given order. */
+  const autoAllocate = (batches: AvailableStockBatch[]) => {
+    let needed = target;
+    const next: Record<string, number> = {};
+    for (const batch of batches) {
+      if (needed <= EPS) break;
+      let qty = Math.min(batch.available_qty, needed);
+      if (batch.serial_no) qty = Math.floor(qty);
+      if (qty > EPS) {
+        next[batch.id] = round6(qty);
+        needed = round6(needed - qty);
       }
     }
+    setAllocationsMap(next);
   };
 
-  // Auto Allocate descending by available_qty
-  const handleAutoAllocateDescending = () => {
-    const sortedBatches = [...availableBatches].sort(
-      (a, b) => b.available_qty - a.available_qty,
-    );
+  // The API returns the batches first-expiry-first, then oldest received first
+  const allocateFefo = () => autoAllocate(availableBatches);
+  const allocateLargestFirst = () => autoAllocate([...availableBatches].sort((a, b) => b.available_qty - a.available_qty));
 
-    let remainingNeeded = targetQuantity;
-    const newAllocations: Record<string, number> = {};
-
-    for (const batch of sortedBatches) {
-      if (remainingNeeded <= 0) break;
-
-      const allocateQty = Math.min(batch.available_qty, remainingNeeded);
-      if (allocateQty > 0) {
-        newAllocations[batch.id] = allocateQty;
-        remainingNeeded -= allocateQty;
-      }
-    }
-
-    setAllocationsMap(newAllocations);
-  };
-
-  // Reset / Clear all allocations
-  const handleClearAllocations = () => {
-    setAllocationsMap({});
-  };
-
-  // Header checkbox "Select All" toggle
-  const allBatchesSelected =
+  const allSelected =
     availableBatches.length > 0 &&
-    availableBatches.every((b) => (allocationsMap[b.id] || 0) > 0);
+    availableBatches.filter((b) => b.available_qty > EPS).every((b) => (allocationsMap[b.id] || 0) > 0);
 
-  const handleSelectAllToggle = () => {
-    if (allBatchesSelected) {
-      handleClearAllocations();
-    } else {
-      // Auto allocate in default list order across checkboxes
-      let remainingNeeded = targetQuantity;
-      const newAllocations: Record<string, number> = {};
-
-      for (const batch of availableBatches) {
-        if (remainingNeeded <= 0) break;
-
-        const allocateQty = Math.min(batch.available_qty, remainingNeeded);
-        if (allocateQty > 0) {
-          newAllocations[batch.id] = allocateQty;
-          remainingNeeded -= allocateQty;
-        }
-      }
-
-      setAllocationsMap(newAllocations);
-    }
-  };
-
-  const handleCommitSave = () => {
+  const save = () => {
     const records: SO_StockAllocationRecord[] = [];
-
-    availableBatches.forEach((batch) => {
-      const key = batch.id;
-      const allocatedQty = allocationsMap[key] || 0;
-
-      if (allocatedQty > 0) {
-        records.push({
-          source_allocation_id: batch.source_allocation_id,
-
-          inbound_entry_id: batch.inbound_entry_id,
-
-          location_id: batch.location_id,
-          location_name: batch.location_name,
-
-          date_received: batch.date_received,
-          prod_date: batch.prod_date,
-          expiry_date: batch.expiry_date,
-
-          batch_no: batch.batch_no,
-          bin_code: batch.bin_code,
-          serial_no: batch.serial_no,
-
-          quantity: allocatedQty,
-          available_qty: batch.available_qty,
-
-          unit_cost: batch.unit_cost,
-        });
-      }
-    });
-
+    for (const batch of availableBatches) {
+      const qty = allocationsMap[batch.id] || 0;
+      if (qty <= EPS) continue;
+      records.push({
+        source_allocation_id: batch.source_allocation_id,
+        inbound_entry_id: batch.inbound_entry_id,
+        location_id: batch.location_id,
+        location_name: batch.location_name,
+        date_received: batch.date_received,
+        prod_date: batch.prod_date,
+        expiry_date: batch.expiry_date,
+        batch_no: batch.batch_no,
+        bin_code: batch.bin_code,
+        serial_no: batch.serial_no,
+        quantity: qty,
+        available_qty: batch.available_qty,
+        unit_cost: batch.unit_cost,
+      });
+    }
     onSave(records);
     onClose();
   };
 
   if (!open) return null;
 
+  const remainingStatus = remaining < -EPS ? "bad" : remaining > EPS ? "warn" : "good";
+  // Not after a failed load: saving would wipe the line's reservations
+  const canSave = !isReadonly && !isLoading && !loadError && remaining >= -EPS;
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 rounded-lg shadow-2xl w-full max-w-6xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-200 dark:border-slate-800">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
+      <div className="flex max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-xl bg-white text-slate-800 shadow-2xl dark:bg-slate-900 dark:text-slate-100">
         {/* Header */}
-        <div className="flex justify-between items-center px-6 py-3.5 bg-[#103701] dark:bg-[#262F3C] text-white">
-          <div className="flex items-center gap-2.5">
-            <Icon
-              icon="tabler:boxes"
-              className="text-xl text-emerald-400 dark:text-slate-300"
-            />
-            <h2 className="text-sm font-semibold tracking-wide text-white capitalize">
-              Stock Allocation &mdash; {itemCode}
-            </h2>
+        <div className="flex items-center justify-between bg-emerald-900 px-5 py-4 text-white">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10">
+              <Icon icon="tabler:building-warehouse" className="text-xl" />
+            </span>
+            <div>
+              {/* Explicit text-white: the global heading colour would override the parent's */}
+              <h3 className="flex items-center gap-2 text-base font-semibold text-white">
+                Stock Allocation
+                {isReadonly && (
+                  <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium text-emerald-50">View only</span>
+                )}
+              </h3>
+              <p className="text-xs text-emerald-100">
+                {itemCode}
+                {itemName ? ` · ${itemName}` : ""}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-full text-slate-300 hover:text-white hover:bg-white/10 transition"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-white/80 transition hover:bg-white/10 hover:text-white"
+            aria-label="Close"
           >
             <Icon icon="tabler:x" className="text-lg" />
           </button>
         </div>
 
-        {/* Summary Header Bar */}
-        <div className="p-4 grid grid-cols-1 lg:grid-cols-5 gap-4 bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-xs">
-          <div className="space-y-0.5">
-            <div className="text-slate-500 dark:text-slate-400 font-medium">
-              Item Details
-            </div>
-            <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-              {itemCode} - {itemName}
-            </div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-sm">
+          {/* Summary: same colour scheme as the dashboard KPI cards */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <AllocationKpiTile
+              tone="emerald"
+              icon="tabler:package"
+              label="Item"
+              compactValue
+              title={`${itemCode} - ${itemName}`}
+              value={itemCode || "—"}
+              hint={itemName || undefined}
+            />
+            <AllocationKpiTile
+              tone="sky"
+              icon="tabler:building-warehouse"
+              label="Warehouse"
+              compactValue
+              value={warehouseName || "—"}
+              hint={!isReadonly ? `${totalAvailable} ${uomName} available` : undefined}
+            />
+            <AllocationKpiTile tone="violet" icon="tabler:list-numbers" label="Line Quantity" value={target} unit={uomName} />
+            <AllocationKpiTile
+              tone="rose"
+              icon="tabler:hourglass-high"
+              label="Left to Allocate"
+              value={Math.max(0, remaining)}
+              unit={uomName}
+              status={remainingStatus}
+              hint={remaining < -EPS ? `${Math.abs(remaining)} over` : undefined}
+            />
+            <AllocationKpiTile tone="emerald" icon="tabler:circle-check" label="Allocated" value={shownTotal} unit={uomName} />
           </div>
-          <div className="space-y-0.5">
-            <div className="text-slate-500 dark:text-slate-400 font-medium">
-              Warehouse
-            </div>
-            <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-              {warehouseName}
-            </div>
-          </div>
 
-          <div className="grid grid-cols-3 col-span-3 gap-3 text-center">
-            <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded p-2 shadow-xs">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 capitalize font-medium">
-                Target Qty
-              </div>
-              <div className="text-base font-bold text-slate-800 dark:text-slate-100">
-                {targetQuantity}{" "}
-                <span className="text-xs font-normal text-slate-400">
-                  {uomName}
-                </span>
-              </div>
-            </div>
-
-            <div
-              className={`border rounded p-2 shadow-xs transition-colors ${
-                qtyToAllocate > 0
-                  ? "border-amber-300 dark:border-amber-900 bg-amber-50/30 dark:bg-amber-950/20"
-                  : "border-emerald-300 dark:border-emerald-900 bg-emerald-50/30 dark:bg-emerald-950/20"
-              }`}
-            >
-              <div
-                className={`text-[11px] capitalize font-medium ${
-                  qtyToAllocate > 0
-                    ? "text-amber-600 dark:text-amber-400"
-                    : "text-emerald-600 dark:text-emerald-400"
-                }`}
-              >
-                To Allocate
-              </div>
-              <div
-                className={`text-base font-bold ${
-                  qtyToAllocate > 0
-                    ? "text-amber-600 dark:text-amber-400"
-                    : "text-emerald-600 dark:text-emerald-400"
-                }`}
-              >
-                {qtyToAllocate}{" "}
-                <span className="text-xs font-normal opacity-80">
-                  {uomName}
-                </span>
+          {/* Toolbar */}
+          {!isReadonly && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-500">
+                Enter the quantity to reserve from each batch, or fill the line automatically.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={allocateFefo}
+                  disabled={!availableBatches.length || target <= 0}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-emerald-600 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
+                  title="Earliest use-by date first, then oldest stock"
+                >
+                  <Icon icon="tabler:calendar-time" />
+                  Auto Allocate (FEFO)
+                </button>
+                <button
+                  type="button"
+                  onClick={allocateLargestFirst}
+                  disabled={!availableBatches.length || target <= 0}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  title="Fewest batches: the largest quantities first"
+                >
+                  <Icon icon="tabler:sort-descending-numbers" className="text-emerald-700" />
+                  Largest First
+                </button>
+                {totalAllocated > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setAllocationsMap({})}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 px-3 py-2 text-sm text-rose-600 hover:bg-rose-50"
+                  >
+                    <Icon icon="tabler:eraser" />
+                    Clear All
+                  </button>
+                )}
               </div>
             </div>
+          )}
 
-            <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded p-2 shadow-xs">
-              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 capitalize font-medium">
-                Allocated Total
-              </div>
-              <div className="text-base font-bold text-emerald-600 dark:text-emerald-400">
-                {totalAllocated}{" "}
-                <span className="text-xs font-normal text-slate-400">
-                  {uomName}
-                </span>
-              </div>
+          {/* Messages */}
+          {loadError && (
+            <div className="flex items-center gap-2 rounded-md bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-950/20 dark:text-rose-400">
+              <Icon icon="tabler:alert-triangle" className="text-base" />
+              {loadError}
             </div>
-          </div>
-        </div>
-
-        {/* Action Controls Bar */}
-        {!isReadonly && availableBatches.length > 0 && (
-          <div className="px-5 py-2.5 bg-slate-100/70 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-slate-600 dark:text-slate-300">
-                Auto Allocate Options:
-              </span>
-              <Button
-                type="button"
-                onClick={handleAutoAllocateDescending}
-                variant="outline"
-                className="h-7 px-3 text-xs bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 gap-1.5"
-              >
-                <Icon
-                  icon="tabler:sort-descending-numbers"
-                  className="text-sm text-emerald-600"
-                />
-                Descending Order (High Qty First)
-              </Button>
+          )}
+          {droppedCount > 0 && (
+            <div className="flex items-center gap-2 rounded-md bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
+              <Icon icon="tabler:alert-circle" className="text-base" />
+              {droppedCount} reserved batch{droppedCount === 1 ? " has" : "es have"} no stock left and {droppedCount === 1 ? "was" : "were"} removed. Save to update the line.
             </div>
+          )}
 
-            {totalAllocated > 0 && (
-              <Button
-                type="button"
-                onClick={handleClearAllocations}
-                variant="ghost"
-                className="h-7 px-2 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 gap-1"
-              >
-                <Icon icon="tabler:rotate-ccw" className="text-sm" />
-                Clear Selection
-              </Button>
-            )}
-          </div>
-        )}
-
-        {/* Stock Table */}
-        <div className="p-5 overflow-y-auto flex-1">
-          <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden bg-white dark:bg-slate-900 shadow-xs">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-semibold border-b border-slate-200 dark:border-slate-800">
-                  <th className="p-2.5 w-10 text-center">
-                    <input
-                      type="checkbox"
-                      checked={allBatchesSelected}
-                      disabled={isReadonly || availableBatches.length === 0}
-                      onChange={handleSelectAllToggle}
-                      className="rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                    />
-                  </th>
-                  <th className="p-2.5">Storage Location</th>
-                  <th className="p-2.5">Batch No.</th>
-                  <th className="p-2.5">Bin Code / Serial</th>
-                  <th className="p-2.5">Rec. Date</th>
-                  <th className="p-2.5">Expiry Date</th>
-                  <th className="p-2.5 text-right">Available Qty</th>
-                  <th className="p-2.5 text-right w-40">Allocated Stock Qty</th>
+          {/* Stock table */}
+          <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+            <table className="w-full min-w-[1000px] text-sm">
+              <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                <tr>
+                  {!isReadonly && (
+                    <th className="w-10 px-3 py-2.5 text-center">
+                      <input
+                        type="checkbox"
+                        checked={allSelected}
+                        disabled={!availableBatches.length}
+                        onChange={() => (allSelected ? setAllocationsMap({}) : allocateFefo())}
+                        className="h-4 w-4 accent-emerald-700"
+                        title="Fill from all batches (first expiry first)"
+                      />
+                    </th>
+                  )}
+                  <th className="px-3 py-2.5">Storage Location</th>
+                  <th className="px-3 py-2.5">Batch No.</th>
+                  <th className="px-3 py-2.5">Bin</th>
+                  <th className="px-3 py-2.5">Serial No.</th>
+                  <th className="px-3 py-2.5">Received</th>
+                  <th className="px-3 py-2.5">Use By</th>
+                  {!isReadonly && <th className="w-28 px-3 py-2.5 text-right">Available</th>}
+                  <th className="w-36 px-3 py-2.5 text-right">{isReadonly ? "Reserved" : "Allocate"}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {availableBatches.length === 0 ? (
+                {isReadonly ? (
+                  initialAllocations.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-3 py-8 text-center text-slate-400">
+                        No stock reserved on this line.
+                      </td>
+                    </tr>
+                  ) : (
+                    initialAllocations.map((a, idx) => (
+                      <tr key={`${a.source_allocation_id}-${idx}`} className="bg-emerald-50/30 dark:bg-emerald-950/10">
+                        <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">{a.location_name || "—"}</td>
+                        <td className="px-3 py-2 font-mono text-xs">{a.batch_no || "—"}</td>
+                        <td className="px-3 py-2 font-mono text-xs">{a.bin_code || "—"}</td>
+                        <td className="px-3 py-2 font-mono text-xs">{a.serial_no || "—"}</td>
+                        <td className="px-3 py-2">{fmtDate(a.date_received)}</td>
+                        <td className="px-3 py-2">{fmtDate(a.expiry_date)}</td>
+                        <td className="px-3 py-2 text-right font-bold tabular-nums text-emerald-800 dark:text-emerald-300">
+                          {Number(a.quantity || 0)}
+                        </td>
+                      </tr>
+                    ))
+                  )
+                ) : isLoading ? (
                   <tr>
-                    <td
-                      colSpan={8}
-                      className="p-6 text-center text-slate-400 italic"
-                    >
-                      {isLoading
-                        ? "Loading stock data..."
-                        : "No available stock batches found for this item in selected warehouse."}
+                    <td colSpan={9} className="px-3 py-8 text-center text-slate-400">
+                      <Icon icon="tabler:loader-2" className="mr-2 inline animate-spin" />
+                      Loading available stock...
+                    </td>
+                  </tr>
+                ) : availableBatches.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-3 py-8 text-center text-slate-400">
+                      No available stock for this item in {warehouseName || "this warehouse"}.
                     </td>
                   </tr>
                 ) : (
-                  availableBatches.map((batch, idx) => {
-                    const rowKey = getBatchKey(batch, idx);
-                    const currentAllocated = allocationsMap[batch.id] || 0;
-                    const isAllocated = currentAllocated > 0;
-
-                    const maxAllowedForThisRow = Math.min(
-                      batch.available_qty,
-                      qtyToAllocate + currentAllocated,
-                    );
+                  availableBatches.map((batch) => {
+                    const current = allocationsMap[batch.id] || 0;
+                    const isAllocated = current > 0;
+                    const noneLeft = batch.available_qty <= EPS;
+                    const blocked = (remaining <= EPS && !isAllocated) || noneLeft;
+                    const maxForRow = Math.min(batch.available_qty, round6(target - totalAllocated + current));
 
                     return (
                       <tr
-                        key={rowKey}
-                        className={`transition-colors ${
+                        key={batch.id}
+                        className={
                           isAllocated
-                            ? "bg-emerald-50/40 dark:bg-emerald-950/20"
-                            : "hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
-                        }`}
+                            ? "bg-emerald-50/40 dark:bg-emerald-950/10"
+                            : noneLeft
+                              ? "bg-slate-50/60 text-slate-400 dark:bg-slate-800/20"
+                              : "hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                        }
                       >
-                        <td className="p-2.5 text-center">
+                        <td className="px-3 py-2 text-center">
                           <input
                             type="checkbox"
                             checked={isAllocated}
-                            disabled={
-                              isReadonly ||
-                              (qtyToAllocate === 0 && !isAllocated)
-                            }
-                            onChange={() => handleCheckboxToggle(batch)}
-                            className="rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500 cursor-pointer disabled:opacity-40"
+                            disabled={blocked && !isAllocated}
+                            onChange={() => toggleRow(batch)}
+                            className="h-4 w-4 accent-emerald-700 disabled:opacity-40"
                           />
                         </td>
-                        <td className="p-2.5 font-medium text-slate-900 dark:text-slate-100">
-                          {batch.location_name}
+                        <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">{batch.location_name || "—"}</td>
+                        <td className="px-3 py-2 font-mono text-xs">{batch.batch_no || "—"}</td>
+                        <td className="px-3 py-2 font-mono text-xs">{batch.bin_code || "—"}</td>
+                        <td className="px-3 py-2 font-mono text-xs">{batch.serial_no || "—"}</td>
+                        <td className="px-3 py-2">{fmtDate(batch.date_received)}</td>
+                        <td className="px-3 py-2">{fmtDate(batch.expiry_date)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          <span className="font-semibold text-emerald-700 dark:text-emerald-400">{batch.available_qty}</span>
+                          {batch.held_by_other_lines > 0 && (
+                            <span
+                              className="block text-[11px] text-amber-700 dark:text-amber-400"
+                              title="Reserved by other lines of this order"
+                            >
+                              {batch.held_by_other_lines} on other lines
+                            </span>
+                          )}
                         </td>
-                        <td className="p-2.5 font-mono text-slate-700 dark:text-slate-300">
-                          {batch.batch_no || "-"}
-                        </td>
-                        <td className="p-2.5 font-mono text-slate-700 dark:text-slate-300">
-                          {batch.bin_code || batch.serial_no || "-"}
-                        </td>
-                        <td className="p-2.5 text-slate-500">                        
-                          {batch.date_received ? format(batch.date_received, "dd/MM/yyyy") : "-"}
-                        </td>
-                        <td className="p-2.5 text-slate-500">
-                          {batch.expiry_date ? format(batch.expiry_date, "dd/MM/yyyy") : "-"}
-                        </td>
-                        <td className="p-2.5 text-right font-semibold text-slate-800 dark:text-slate-200">
-                          {batch.available_qty}
-                        </td>
-                        <td className="p-2 text-right">
+                        <td className="p-2">
                           <NumericTextInput
-                            value={currentAllocated}
-                            allowDecimals={false}
+                            value={current}
+                            allowDecimals={!batch.serial_no}
                             min="0"
-                            max={String(maxAllowedForThisRow)}
-                            disabled={
-                              isReadonly ||
-                              (qtyToAllocate === 0 && !isAllocated)
-                            }
-                            className={`border rounded px-2 py-1 w-full text-right font-semibold text-xs focus:outline-hidden focus:ring-1 ${
+                            max={String(maxForRow)}
+                            disabled={blocked && !isAllocated}
+                            onChange={(val) => setRow(batch, Number(val))}
+                            className={`${inputCls} ${
                               isAllocated
-                                ? "border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100"
-                                : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                                ? "border-emerald-400 bg-white text-emerald-800 dark:border-emerald-700 dark:text-emerald-300"
+                                : "border-slate-300 bg-white dark:border-slate-700"
                             }`}
-                            onChange={(val) =>
-                              handleQtyInputChange(batch, Number(val))
-                            }
                           />
                         </td>
                       </tr>
@@ -599,38 +582,40 @@ export default function SO_StockAllocationModal({
           </div>
         </div>
 
-        {/* Modal Footer */}
-        <div className="bg-slate-50 dark:bg-slate-800/40 px-6 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-between items-center">
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            {qtyToAllocate > 0 ? (
-              <span className="text-amber-600 dark:text-amber-400 font-medium">
-                Remaining quantity of {qtyToAllocate} {uomName} must be
-                allocated before saving.
-              </span>
+        {/* Footer */}
+        <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-800 dark:bg-slate-800/40">
+          <p className={`flex items-center gap-1.5 text-xs ${remaining > EPS && shownTotal > 0 ? "text-amber-700 dark:text-amber-400" : "text-slate-500"}`}>
+            {isReadonly ? (
+              `${shownTotal} of ${target} ${uomName} reserved.`
+            ) : remaining <= EPS ? (
+              <>
+                <Icon icon="tabler:circle-check-filled" className="text-emerald-600" />
+                The line quantity is fully allocated.
+              </>
+            ) : shownTotal > 0 ? (
+              `${remaining} ${uomName} not reserved: it goes out first-in-first-out when dispatched.`
             ) : (
-              <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
-                <Icon icon="tabler:circle-check-filled" /> Target allocation
-                quantity fully satisfied.
-              </span>
+              "Nothing reserved: the stock goes out first-in-first-out when dispatched."
             )}
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
+          </p>
+          <div className="flex gap-2">
+            <button
               type="button"
               onClick={onClose}
-              variant="outline"
-              className="px-4 py-2 text-xs border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 dark:border-slate-700 dark:text-slate-200"
             >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={handleCommitSave}
-              disabled={qtyToAllocate !== 0 || isReadonly}
-              className="px-5 py-2 text-xs bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white font-medium shadow-xs disabled:opacity-40"
-            >
-              Save Allocation
-            </Button>
+              {isReadonly ? "Close" : "Cancel"}
+            </button>
+            {!isReadonly && (
+              <button
+                type="button"
+                onClick={save}
+                disabled={!canSave}
+                className="rounded-md bg-emerald-800 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
+              >
+                Save Allocation
+              </button>
+            )}
           </div>
         </div>
       </div>
