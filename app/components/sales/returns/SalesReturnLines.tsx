@@ -1,10 +1,19 @@
 // app/components/sales/returns/SalesReturnLines.tsx
+//
+// Credit Note lines table.
+//
+// Performance notes:
+//  - Each row is memoised and updated by key (functional updates), so typing in one row
+//    doesn't re-render the others.
+//  - Picking items takes one request for all of them (warehouse + VAT) instead of two in a
+//    row per item, applied to the current lines.
+//  - VAT rates are cached.
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
-
+import { toast } from "sonner";
 import {
   SalesReturn,
   SalesReturnAllocation,
@@ -24,137 +33,66 @@ import WarehouseLookupModal, {
 } from "@/app/components/shared/modals/WarehouseLookupModal";
 
 import SalesReturn_StockAllocationModal from "@/app/components/shared/modals/SalesReturn_StockAllocationModal";
-
-type ReturnAllocationRecord = SalesReturnAllocation;
-
-
 import EnergySiteLookupModal, {
   EnergySiteLookupRecord,
 } from "@/app/components/shared/modals/EnergySiteLookupModal";
-import NumericTextInput from "@/components/ui/NumericTextInput";
-import { toast } from "sonner";
 
-type VatPostingOption = {
-  id: string;
-  code: string;
-  description?: string;
-  vat_percent: number;
-  vat_product_group_id?: string;
-};
+import SalesReturnLineRow, {
+  cnLineKey,
+  type CnLineRowActions,
+  type VatPostingOption,
+} from "./SalesReturnLineRow";
+import { cachedJson } from "@/app/components/purchases/purchase-orders/utils/poCache";
+
+type ReturnAllocationRecord = SalesReturnAllocation;
 
 type Props = {
   lines: SalesReturnLineUI[];
   setLines: React.Dispatch<React.SetStateAction<SalesReturnLineUI[]>>;
   isReadonly?: boolean;
+  /** Only the header fields the lines use (memoise it in the form). */
   salesReturn: Partial<SalesReturn>;
   refreshLines?: () => Promise<void>;
 };
 
-export default function SalesReturnLines({
-  lines,
-  setLines,
-  isReadonly = false,
-  salesReturn,
-  refreshLines,
-}: Props) {
-  const [itemModalOpen, setItemModalOpen] = useState(false);
-  const [glModalOpen, setGlModalOpen] = useState(false);
+const newLineKey = () => `tmp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-  const [itemIndex, setItemIndex] = useState<number | null>(null);
-  const [glIndex, setGlIndex] = useState<number | null>(null);
+/** Amounts of a line from its quantity, price, discount and VAT (allocations kept). */
+export function calculateCnLine(line: Partial<SalesReturnLineUI>): SalesReturnLineUI {
+  const qty = Number(line.quantity || 0);
+  const price = Number(line.unit_price || 0);
+  const original = qty * price;
 
-  const [warehouseIndex, setWarehouseIndex] = useState<number | null>(null);
-  const [vatOptions, setVatOptions] = useState<VatPostingOption[]>([]);
+  let discountAmount = 0;
+  if (line.discount_type === "PERCENT") {
+    discountAmount = original * (Number(line.discount_value || 0) / 100);
+  } else {
+    discountAmount = Number(line.discount_value || 0);
+  }
 
-  const [isAllocationModalOpen, setIsAllocationModalOpen] = useState(false);
+  discountAmount = Math.min(Math.max(discountAmount, 0), Math.max(original, 0));
 
-  // Energy site link: the line (by stable key) whose site is being picked
-  const [siteLineKey, setSiteLineKey] = useState<string | null>(null);
-  const [activeAllocationLineId, setActiveAllocationLineId] = useState<
-    string | null
-  >(null);
+  const net = Math.max(original - discountAmount, 0);
+  const vat = net * (Number(line.vat_percent || 0) / 100);
+  const gross = net + vat;
 
-  const linesWithKeys = useMemo(() => {
-    return lines.map((line, idx) => ({
-      ...line,
-      _stableKey: line.id || line._key || `temp-return-line-${idx}`,
-    }));
-  }, [lines]);
+  return {
+    ...(line as SalesReturnLineUI),
 
-  const activeAllocationLine = useMemo(() => {
-    if (!activeAllocationLineId) return null;
-    return (
-      linesWithKeys.find((l) => l._stableKey === activeAllocationLineId) || null
-    );
-  }, [activeAllocationLineId, linesWithKeys]);
+    original_amount: original,
+    discount_amount: discountAmount,
+    net_amount: net,
+    vat_amount: vat,
+    gross_amount: gross,
 
-  const handleQuantityChange = (index: number, newQty: number) => {
-    const line = lines[index];
-    const maxAllowed = line.max_invoice_qty;
-
-    // Enforce limit if linked to a Sales Invoice
-    if (maxAllowed !== undefined && newQty > maxAllowed) {
-      toast.error(
-        `Quantity cannot exceed sales invoice quantity of ${maxAllowed}`,
-      );
-      updateLine(index, "quantity", maxAllowed);
-      return;
-    }
-
-    updateLine(index, "quantity", newQty);
+    line_amount: net,
+    line_total: gross,
   };
+}
 
-  /** Links (or with null, unlinks) an energy site on the line with this stable key. */
-  const setLineSite = (
-    lineKey: string | null,
-    site: EnergySiteLookupRecord | null,
-  ) => {
-    if (!lineKey) return;
-    setLines((prev) =>
-      prev.map((line, idx) => {
-        // Same key as linesWithKeys
-        const key = line.id || line._key || `temp-return-line-${idx}`;
-        if (key !== lineKey) return line;
-        return {
-          ...line,
-          energy_site_id: site?.id ?? null,
-          energy_site_no: site?.site_no ?? null,
-          energy_client_site_no: site?.client_site_no || null,
-        };
-      }),
-    );
-  };
-
-  const handleSaveAllocations = (allocationsData: ReturnAllocationRecord[]) => {
-    if (!activeAllocationLineId) return;
-
-    setLines((prev) =>
-      prev.map((line, index) => {
-        const lineKey = line.id || line._key || `temp-return-line-${index}`;
-        if (lineKey !== activeAllocationLineId) return line;
-
-        const totalAllocated = allocationsData.reduce(
-          (sum, a) => sum + Number(a.quantity || 0),
-          0,
-        );
-        const lineQty = Number(line.quantity || 0);
-
-        return {
-          ...line,
-          allocations: allocationsData,
-          initialAllocations: allocationsData,
-          is_allocated: lineQty > 0 && totalAllocated === lineQty,
-        };
-      }),
-    );
-
-    setIsAllocationModalOpen(false);
-    setActiveAllocationLineId(null);
-  };
-
-  const createEmptyLine = (
-    lineType: "ITEM" | "GL_ACCOUNT" | "COMMENT",
-  ): SalesReturnLineUI => ({
+function createEmptyLine(lineType: "ITEM" | "GL_ACCOUNT" | "COMMENT"): SalesReturnLineUI {
+  return {
+    _key: newLineKey(),
     line_type: lineType,
 
     item_id: undefined,
@@ -189,181 +127,236 @@ export default function SalesReturnLines({
     uom_name: undefined,
 
     returned_quantity: 0,
-    // quantity_credited: 0,
-  });
+  } as SalesReturnLineUI;
+}
 
-  const calculateLine = (
-    line: Partial<SalesReturnLineUI>,
-  ): SalesReturnLineUI => {
-    const qty = Number(line.quantity || 0);
-    const price = Number(line.unit_price || 0);
-    const original = qty * price;
+function SalesReturnLines({
+  lines,
+  setLines,
+  isReadonly = false,
+  salesReturn,
+}: Props) {
+  const [itemModalOpen, setItemModalOpen] = useState(false);
+  const [glModalOpen, setGlModalOpen] = useState(false);
 
-    let discountAmount = 0;
-    if (line.discount_type === "PERCENT") {
-      discountAmount = original * (Number(line.discount_value || 0) / 100);
-    } else {
-      discountAmount = Number(line.discount_value || 0);
-    }
+  const [itemIndex, setItemIndex] = useState<number | null>(null);
+  const [glIndex, setGlIndex] = useState<number | null>(null);
 
-    discountAmount = Math.min(
-      Math.max(discountAmount, 0),
-      Math.max(original, 0),
-    );
+  const [warehouseIndex, setWarehouseIndex] = useState<number | null>(null);
+  const [vatOptions, setVatOptions] = useState<VatPostingOption[]>([]);
 
-    const net = Math.max(original - discountAmount, 0);
-    const vat = net * (Number(line.vat_percent || 0) / 100);
-    const gross = net + vat;
+  const [isAllocationModalOpen, setIsAllocationModalOpen] = useState(false);
 
-    return {
-      ...(line as SalesReturnLineUI),
+  // Energy site link: the line (by stable key) whose site is being picked
+  const [siteLineKey, setSiteLineKey] = useState<string | null>(null);
+  const [activeAllocationLineId, setActiveAllocationLineId] = useState<string | null>(null);
 
-      original_amount: original,
-      discount_amount: discountAmount,
-      net_amount: net,
-      vat_amount: vat,
-      gross_amount: gross,
+  const vatBusinessGroupId = salesReturn.vat_business_posting_group_id || "";
 
-      line_amount: net,
-      line_total: gross,
+  // Latest values for the stable callbacks below
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
+  const contextRef = useRef({ vatBusinessGroupId, customerId: salesReturn.customer_id || "", isReadonly });
+  contextRef.current = { vatBusinessGroupId, customerId: salesReturn.customer_id || "", isReadonly };
+  const vatOptionsRef = useRef(vatOptions);
+  vatOptionsRef.current = vatOptions;
+
+  const activeAllocationLine = useMemo(() => {
+    if (!activeAllocationLineId) return null;
+    return lines.find((l, i) => cnLineKey(l, i) === activeAllocationLineId) || null;
+  }, [activeAllocationLineId, lines]);
+
+  // ---------------------------------------------------------------- VAT options (cached)
+  useEffect(() => {
+    let alive = true;
+    const url = `/api/lookups/vat-rates${vatBusinessGroupId ? `?vat_business_group_id=${encodeURIComponent(vatBusinessGroupId)}` : ""}`;
+    cachedJson<{ data?: VatPostingOption[] }>(url)
+      .then((json) => {
+        if (alive) setVatOptions(json.data || []);
+      })
+      .catch((error) => {
+        console.error("Failed to load VAT options:", error);
+        if (alive) setVatOptions([]);
+      });
+    return () => {
+      alive = false;
     };
-  };
+  }, [vatBusinessGroupId]);
 
+  // ---------------------------------------------------------------- row actions (stable)
+  const updateLine = useCallback(
+    <K extends keyof SalesReturnLineUI>(key: string, field: K, value: SalesReturnLineUI[K]) => {
+      if (contextRef.current.isReadonly) return;
+      setLines((prev) =>
+        prev.map((line, idx) => {
+          if (cnLineKey(line, idx) !== key) return line;
+          let nextValue = value;
+          if (field === "quantity") {
+            // A line from a sales invoice can't credit more than is left on it
+            const maxAllowed = line.max_invoice_qty;
+            if (maxAllowed !== undefined && maxAllowed !== null && Number(value) > Number(maxAllowed)) {
+              toast.error(`Quantity cannot exceed the ${maxAllowed} left to credit on the sales invoice`);
+              nextValue = maxAllowed as SalesReturnLineUI[K];
+            }
+          }
+          const target: SalesReturnLineUI = { ...line, [field]: nextValue };
+          if (field === "quantity" && (target.line_type || "ITEM") === "ITEM" && Number(nextValue) !== Number(line.quantity)) {
+            // Return allocations must match the quantity again (the modal offers them anew)
+            target.allocations = [];
+            target.initialAllocations = [];
+          }
+          return calculateCnLine(target);
+        }),
+      );
+    },
+    [setLines],
+  );
+
+  const changeVat = useCallback(
+    (key: string, selectedVatOptionId: string) => {
+      const selectedOption = vatOptionsRef.current.find((option) => option.id === selectedVatOptionId);
+      const vatPercent = selectedOption ? Number(selectedOption.vat_percent || 0) : 0;
+      const vatProductGroupId = selectedOption?.vat_product_group_id || selectedOption?.id || "";
+      setLines((prev) =>
+        prev.map((line, idx) =>
+          cnLineKey(line, idx) !== key
+            ? line
+            : calculateCnLine({ ...line, vat_percent: vatPercent, vat_product_posting_group_id: vatProductGroupId }),
+        ),
+      );
+    },
+    [setLines],
+  );
+
+  const removeLine = useCallback(
+    (key: string) => {
+      if (contextRef.current.isReadonly) return;
+      setLines((prev) => prev.filter((line, idx) => cnLineKey(line, idx) !== key));
+    },
+    [setLines],
+  );
+
+  const rowActions = useMemo<CnLineRowActions>(
+    () => ({
+      update: updateLine,
+      changeVat,
+      pickItem: (index) => {
+        setItemIndex(index);
+        setItemModalOpen(true);
+      },
+      pickGl: (index) => {
+        setGlIndex(index);
+        setGlModalOpen(true);
+      },
+      pickWarehouse: (index) => setWarehouseIndex(index),
+      allocate: (key) => {
+        setActiveAllocationLineId(key);
+        setIsAllocationModalOpen(true);
+      },
+      pickSite: (key) => setSiteLineKey(key),
+      remove: removeLine,
+    }),
+    [updateLine, changeVat, removeLine],
+  );
+
+  // ---------------------------------------------------------------- add / replace lines
   const addGLLine = () => {
     if (isReadonly) return;
     setGlModalOpen(true);
   };
 
-  const buildItemLine = async (
-    item: ItemLookupRecord,
-  ): Promise<SalesReturnLineUI> => {
-    let defaultWarehouse: {
-      id?: string;
-      code?: string;
-      name?: string;
-    } | null = null;
-
+  /** Lines for the picked items: one request for warehouse + VAT of all of them. */
+  const buildItemLines = async (items: ItemLookupRecord[]): Promise<SalesReturnLineUI[]> => {
+    const { vatBusinessGroupId: business, customerId } = contextRef.current;
+    type Defaults = { warehouse: { id: string; code: string; name: string } | null; vat_percent: number };
+    let defaults: Record<string, Defaults> = {};
     try {
-      const warehouseResponse = await fetch(
-        `/api/lookups/default-warehouse?item_id=${item.id}`,
-      );
-
-      if (warehouseResponse.ok) {
-        const warehouseData = await warehouseResponse.json();
-        defaultWarehouse = warehouseData.data || null;
-      }
+      const res = await fetch("/api/sales/sales-orders/item-defaults", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customer_id: customerId,
+          vat_business_group_id: business,
+          items: items.map((item) => ({ item_id: item.id, vat_product_group_id: item.vat_product_group_id || null })),
+        }),
+      });
+      if (res.ok) defaults = ((await res.json()) as { data?: Record<string, Defaults> }).data ?? {};
     } catch (error) {
-      console.error("Failed to fetch default warehouse:", error);
+      console.error("Failed to load the item defaults:", error);
     }
 
-    const vatBusinessGroupId = salesReturn.vat_business_posting_group_id || "";
-    const vatProductGroupId = item.vat_product_group_id || "";
-    let calculatedVatPercent = 0;
-
-    if (vatBusinessGroupId && vatProductGroupId) {
-      try {
-        const vatParams = new URLSearchParams({
-          vat_business_group_id: vatBusinessGroupId,
-          vat_product_group_id: vatProductGroupId,
-        });
-
-        const vatResponse = await fetch(
-          `/api/lookups/vat-posting-setup?${vatParams.toString()}`,
-        );
-
-        if (vatResponse.ok) {
-          const vatData = await vatResponse.json();
-          calculatedVatPercent = Number(
-            vatData.data?.vat_rate ?? vatData.data?.vat_percent ?? 0,
-          );
-        }
-      } catch (error) {
-        console.error("Error resolving VAT posting setup rate:", error);
-      }
-    }
-
-    return calculateLine({
-      ...createEmptyLine("ITEM"),
-
-      line_type: "ITEM",
-
-      item_id: item.id,
-      item_code: item.item_code,
-      item_name: item.name,
-
-      description: item.description || item.name,
-      unit_price: Number(item.standard_sales_price || 0),
-
-      uom_id: item.base_uom_id,
-      uom_name: item.base_uom_name,
-
-      vat_percent: calculatedVatPercent,
-      vat_business_posting_group_id: vatBusinessGroupId,
-      vat_product_posting_group_id: vatProductGroupId,
-
-      warehouse_id: defaultWarehouse?.id,
-      warehouse_code: defaultWarehouse?.code,
-      warehouse_name: defaultWarehouse?.name,
-
-      returned_quantity: 0,
-      // quantity_credited: 0,
+    return items.map((item) => {
+      const d = defaults[item.id];
+      return calculateCnLine({
+        ...createEmptyLine("ITEM"),
+        line_type: "ITEM",
+        item_id: item.id,
+        item_code: item.item_code,
+        item_name: item.name,
+        description: item.description || item.name,
+        // Credit notes use the item's sales price (as before)
+        unit_price: Number(item.standard_sales_price || 0),
+        uom_id: item.base_uom_id,
+        uom_name: item.base_uom_name,
+        vat_percent: Number(d?.vat_percent || 0),
+        vat_business_posting_group_id: business,
+        vat_product_posting_group_id: item.vat_product_group_id || "",
+        warehouse_id: d?.warehouse?.id,
+        warehouse_code: d?.warehouse?.code,
+        warehouse_name: d?.warehouse?.name,
+        returned_quantity: 0,
+      });
     });
   };
 
   const handleMultipleItemSelect = async (items: ItemLookupRecord[]) => {
-    if (!items.length) {
-      setItemModalOpen(false);
-      return;
-    }
-
+    const target = itemIndex;
+    setItemModalOpen(false);
+    setItemIndex(null);
+    if (!items.length) return;
     try {
-      if (itemIndex !== null) {
-        // Single row item selection/replacement
-        const updatedLine = await buildItemLine(items[0]);
-        setLines((previousLines) => {
-          const updated = [...previousLines];
-          updated[itemIndex] = updatedLine;
-          return updated;
-        });
-        setItemIndex(null);
-      } else {
-        // Bulk item insertion
-        const newLines = await Promise.all(
-          items.map((item) => buildItemLine(item)),
+      const built = await buildItemLines(target !== null ? [items[0]] : items);
+      if (target !== null) {
+        // Replace the row's item (keeping the row's place and key)
+        const targetKey = cnLineKey(linesRef.current[target], target);
+        setLines((prev) =>
+          prev.map((line, idx) =>
+            cnLineKey(line, idx) !== targetKey ? line : { ...built[0], id: line.id, _key: line._key, _stableKey: line._stableKey },
+          ),
         );
-        setLines((previousLines) => [...previousLines, ...newLines]);
+      } else {
+        setLines((previousLines) => [...previousLines, ...built]);
       }
-      setItemModalOpen(false);
     } catch (error) {
       console.error("Failed to add selected items:", error);
     }
   };
 
   const handleMultipleGLSelect = (accounts: GLAccountLookupRecord[]) => {
-    if (!accounts.length) {
-      setGlModalOpen(false);
-      return;
-    }
+    const target = glIndex;
+    setGlModalOpen(false);
+    setGlIndex(null);
+    if (!accounts.length) return;
 
-    if (glIndex !== null) {
+    if (target !== null) {
       // Single row GL selection/replacement
       const account = accounts[0];
-      setLines((previousLines) => {
-        const updated = [...previousLines];
-        updated[glIndex] = calculateLine({
-          ...updated[glIndex],
-          gl_account_id: account.id,
-          account_code: account.code,
-          account_name: account.name,
-          description: account.name,
-        });
-        return updated;
-      });
-      setGlIndex(null);
+      setLines((previousLines) =>
+        previousLines.map((line, idx) =>
+          idx !== target
+            ? line
+            : calculateCnLine({
+                ...line,
+                gl_account_id: account.id,
+                account_code: account.code,
+                account_name: account.name,
+                description: account.name,
+              }),
+        ),
+      );
     } else {
-      // Bulk GL insertion
       const newLines = accounts.map((account) =>
-        calculateLine({
+        calculateCnLine({
           ...createEmptyLine("GL_ACCOUNT"),
           line_type: "GL_ACCOUNT",
           gl_account_id: account.id,
@@ -374,78 +367,46 @@ export default function SalesReturnLines({
       );
       setLines((previousLines) => [...previousLines, ...newLines]);
     }
-    setGlModalOpen(false);
   };
 
-  useEffect(() => {
-    async function loadVatOptions() {
-      try {
-        const busGroupParam = salesReturn?.vat_business_posting_group_id
-          ? `?vat_business_group_id=${salesReturn.vat_business_posting_group_id}`
-          : "";
-
-        const response = await fetch(`/api/lookups/vat-rates${busGroupParam}`);
-
-        if (response.ok) {
-          const json = await response.json();
-          setVatOptions(json.data || []);
-        } else {
-          setVatOptions([]);
-        }
-      } catch (error) {
-        console.error("Failed to load VAT options:", error);
-        setVatOptions([]);
-      }
-    }
-
-    loadVatOptions();
-  }, [salesReturn?.vat_business_posting_group_id]);
-
-  const handleVatChange = (index: number, selectedVatOptionId: string) => {
-    const selectedOption = vatOptions.find(
-      (option) => option.id === selectedVatOptionId,
+  /** Links (or with null, unlinks) an energy site on the line with this stable key. */
+  const setLineSite = (lineKey: string | null, site: EnergySiteLookupRecord | null) => {
+    if (!lineKey) return;
+    setLines((prev) =>
+      prev.map((line, idx) =>
+        cnLineKey(line, idx) !== lineKey
+          ? line
+          : {
+              ...line,
+              energy_site_id: site?.id ?? null,
+              energy_site_no: site?.site_no ?? null,
+              energy_client_site_no: site?.client_site_no || null,
+            },
+      ),
     );
-    const updated = [...lines];
-
-    const vatPercent = selectedOption
-      ? Number(selectedOption.vat_percent || 0)
-      : 0;
-
-    const vatProductGroupId =
-      selectedOption?.vat_product_group_id || selectedOption?.id || "";
-
-    updated[index] = calculateLine({
-      ...updated[index],
-      vat_percent: vatPercent,
-      vat_product_posting_group_id: vatProductGroupId,
-    });
-
-    setLines(updated);
   };
 
-  const removeLine = (index: number) => {
-    if (isReadonly) return;
-    setLines(lines.filter((_, lineIndex) => lineIndex !== index));
-  };
+  const handleSaveAllocations = (allocationsData: ReturnAllocationRecord[]) => {
+    if (!activeAllocationLineId) return;
 
-  const updateLine = <K extends keyof SalesReturnLineUI>(
-    index: number,
-    field: K,
-    value: SalesReturnLineUI[K],
-  ) => {
-    const updated = [...lines];
+    setLines((prev) =>
+      prev.map((line, index) => {
+        if (cnLineKey(line, index) !== activeAllocationLineId) return line;
 
-    const targetLine = {
-      ...updated[index],
-      [field]: value,
-    };
+        const totalAllocated = allocationsData.reduce((sum, a) => sum + Number(a.quantity || 0), 0);
+        const lineQty = Number(line.quantity || 0);
 
-    updated[index] = calculateLine(targetLine);
-    setLines(updated);
-  };
+        return {
+          ...line,
+          allocations: allocationsData,
+          initialAllocations: allocationsData,
+          is_allocated: lineQty > 0 && Math.abs(totalAllocated - lineQty) < 0.000001,
+        };
+      }),
+    );
 
-  const handleDiscountTypeChange = (index: number, value: string) => {
-    updateLine(index, "discount_type", value as "PERCENT" | "FIXED");
+    setIsAllocationModalOpen(false);
+    setActiveAllocationLineId(null);
   };
 
   return (
@@ -460,7 +421,7 @@ export default function SalesReturnLines({
               Credit Note Lines
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {linesWithKeys.length} line{linesWithKeys.length === 1 ? "" : "s"}
+              {lines.length} line{lines.length === 1 ? "" : "s"}
             </p>
           </div>
         </div>
@@ -534,7 +495,7 @@ export default function SalesReturnLines({
           </thead>
 
           <tbody className="divide-y divide-slate-100 bg-white dark:divide-slate-800 dark:bg-[#11161D]">
-            {linesWithKeys.length === 0 && (
+            {lines.length === 0 && (
               <tr>
                 <td colSpan={15} className="p-10 text-center text-slate-500">
                   <Icon icon="tabler:receipt-off" className="mx-auto mb-2 h-8 w-8 text-emerald-300" />
@@ -543,308 +504,18 @@ export default function SalesReturnLines({
               </tr>
             )}
 
-            {linesWithKeys.map((line, index) => {
-              const displayQty = Number(line.quantity || 0);
-              const receivedQty = Number(line.returned_quantity || 0);
-              // const creditedQty = Number(line.quantity_credited || 0);
-              const isLineFulfilled = receivedQty > 0; //  || creditedQty > 0
-              const isLineDisabled = isReadonly || isLineFulfilled;
-              const displayUnitPrice = Number(line.unit_price || 0);
-              const displayDiscountValue = Number(line.discount_value || 0);
-              const displayOriginalAmount = Number(
-                line.original_amount || displayQty * displayUnitPrice,
-              );
-              const displayDiscountAmount = Number(line.discount_amount || 0);
-              const displayNetAmount = Number(line.net_amount || 0);
-              const displayVATAmount = Number(line.vat_amount || 0);
-              const displayVatPercent = Number(line.vat_percent || 0);
-
-              const currentAllocations = line.allocations || [];
-              const totalAllocated = currentAllocations.reduce(
-                (sum, a) => sum + Number(a.quantity || 0),
-                0,
-              );
-              const isFullyAllocated =
-                displayQty > 0 && totalAllocated === displayQty;
-              const isPartiallyAllocated =
-                totalAllocated > 0 && totalAllocated < displayQty;
-              const isStockReceived = receivedQty > 0;
-
-              const isAllocationDisabled = !line.item_id || !line.warehouse_id;
-
+            {lines.map((line, index) => {
+              const key = cnLineKey(line, index);
               return (
-                <tr
-                  key={line._stableKey}
-                  className={`transition-colors ${
-                    isLineFulfilled
-                      ? "bg-amber-50/40 dark:bg-amber-950/10"
-                      : index % 2 === 1
-                        ? "bg-slate-50/60 hover:bg-emerald-50/60 dark:bg-slate-900/40 dark:hover:bg-emerald-950/20"
-                        : "bg-white hover:bg-emerald-50/60 dark:bg-transparent dark:hover:bg-emerald-950/20"
-                  }`}
-                >
-                  <td className="p-2">
-                    <div className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${line.line_type === "ITEM" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300"}`}>
-                      {line.line_type === "ITEM" ? "Item" : "G/L"}
-                    </div>
-                  </td>
-
-                  <td className="p-2">
-                    {line.line_type === "ITEM" && (
-                      <div className="space-y-1">
-                        <button
-                          type="button"
-                          disabled={isLineDisabled}
-                          title={line.item_name}
-                          onClick={() => {
-                            setItemIndex(index);
-                            setItemModalOpen(true);
-                          }}
-                          className="w-full truncate rounded-md border border-emerald-200 bg-emerald-50/60 px-2 py-1.5 text-left font-mono text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"
-                        >
-                          {line.item_code || "Select Item"}
-                        </button>
-                      </div>
-                    )}
-
-                    {line.line_type === "GL_ACCOUNT" && (
-                      <div className="space-y-1">
-                        <button
-                          type="button"
-                          title={line.account_name}
-                          disabled={isLineDisabled}
-                          onClick={() => {
-                            setGlIndex(index);
-                            setGlModalOpen(true);
-                          }}
-                          className="w-full truncate rounded-md border border-emerald-200 bg-emerald-50/60 px-2 py-1.5 text-left font-mono text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"
-                        >
-                          {line.account_code || "Select GL"}
-                        </button>
-                      </div>
-                    )}
-                  </td>
-
-                  <td className="p-2">
-                    <input
-                      type="text"
-                      value={line.description || ""}
-                      disabled={isLineDisabled}
-                      onChange={(event) =>
-                        updateLine(index, "description", event.target.value)
-                      }
-                      className="rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 w-full text-[11px] disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
-                    />
-                  </td>
-
-                  <td className="p-2">
-                    <NumericTextInput
-                      value={displayQty}
-                      allowDecimals={false}
-                      disabled={isLineDisabled || line.line_type === "COMMENT"}
-                      onChange={(value) => handleQuantityChange(index, value)}
-                      className="rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 w-full text-right text-[11px] disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
-                    />
-                    {/* <NumericTextInput
-                      value={displayQty}
-                      allowDecimals={false}
-                      disabled={isLineDisabled || line.line_type === "COMMENT"}
-                      onChange={(value) => updateLine(index, "quantity", value)}
-                      className="rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 w-full text-[11px] text-right disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
-                    /> */}
-                  </td>
-
-                  <td className="p-2">
-                    <div className="p-1 text-gray-500 text-[11px]">
-                      {line.uom_name || "-"}
-                    </div>
-                  </td>
-
-                  <td className="p-2">
-                    {line.line_type === "ITEM" && (
-                      <div className="space-y-1">
-                        <button
-                          type="button"
-                          disabled={isLineDisabled}
-                          onClick={() => setWarehouseIndex(index)}
-                          className="flex w-full rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 text-[11px] items-center justify-between gap-3 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
-                        >
-                          {!line.warehouse_id && (
-                            <span className="text-red-500 text-[11px]">
-                              Warehouse required
-                            </span>
-                          )}
-
-                          {line.warehouse_id && (
-                            <span className="truncate text-left text-[11px]">
-                              {line.warehouse_code || ""}
-                              {line.warehouse_name &&
-                                ` - ${line.warehouse_name}`}
-                            </span>
-                          )}
-                        </button>
-                      </div>
-                    )}
-                  </td>
-
-                  <td className="p-2">
-                    <NumericTextInput
-                      value={displayUnitPrice}
-                      allowDecimals={true}
-                      decimalScale={2}
-                      disabled={isLineDisabled}
-                      onChange={(value) =>
-                        updateLine(index, "unit_price", value)
-                      }
-                      className="rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 w-full text-right text-[11px] disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
-                    />
-                  </td>
-
-                  <td className="p-2">
-                    <select
-                      value={line.discount_type || "PERCENT"}
-                      disabled={isLineDisabled}
-                      onChange={(event) =>
-                        handleDiscountTypeChange(index, event.target.value)
-                      }
-                      className="rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 text-[11px] w-full disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
-                    >
-                      <option value="PERCENT">%</option>
-                      <option value="FIXED">Fixed</option>
-                    </select>
-                  </td>
-
-                  <td className="p-2">
-                    <NumericTextInput
-                      value={displayDiscountValue}
-                      allowDecimals={true}
-                      decimalScale={2}
-                      disabled={isLineDisabled}
-                      onChange={(value) =>
-                        updateLine(index, "discount_value", value)
-                      }
-                      className="rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 px-2 py-1.5 w-full text-[11px] text-right disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
-                    />
-                  </td>
-
-                  <td className="p-2">
-                    <select
-                      value={
-                        vatOptions.find(
-                          (option) =>
-                            option.vat_product_group_id ===
-                              line.vat_product_posting_group_id ||
-                            option.id === line.vat_product_posting_group_id ||
-                            option.vat_percent === displayVatPercent,
-                        )?.id || ""
-                      }
-                      disabled={isLineDisabled || line.line_type === "COMMENT"}
-                      onChange={(e) => handleVatChange(index, e.target.value)}
-                      className="w-full rounded-md border border-slate-200 bg-white outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900 p-1.5 text-[11px] dark:text-slate-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 dark:disabled:bg-slate-800/60"
-                    >
-                      <option value="">0% (Exempt/Zero)</option>
-                      {vatOptions.map((option) => (
-                        <option key={option.id} value={option.id}>
-                          {option.code} ({option.vat_percent}%)
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-
-                  <td className="p-2 text-right font-medium text-[11px]">
-                    {displayOriginalAmount.toFixed(2)}
-                  </td>
-
-                  <td className="p-2 text-right font-medium text-[11px]">
-                    {displayDiscountAmount.toFixed(2)}
-                  </td>
-
-                  <td className="p-2 text-right font-medium text-[11px]">
-                    {displayNetAmount.toFixed(2)}
-                  </td>
-
-                  <td className="p-2 text-right font-mono font-semibold text-[11px] text-emerald-800 dark:text-emerald-300">
-                    {displayVATAmount.toFixed(2)}
-                  </td>
-
-                  <td className="p-2 text-center">
-                    <div className="flex items-center justify-center gap-2">
-                      {line.line_type === "ITEM" ? (
-                        <button
-                          type="button"
-                          disabled={isAllocationDisabled}
-                          onClick={() => {
-                            setActiveAllocationLineId(line._stableKey);
-                            setIsAllocationModalOpen(true);
-                          }}
-                          className={`flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white transition-all hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800 ${
-                            isStockReceived
-                              ? "text-amber-500"
-                              : isFullyAllocated || line.is_allocated
-                                ? "text-emerald-500"
-                                : isPartiallyAllocated
-                                  ? "text-amber-500"
-                                  : "text-indigo-500"
-                          }`}
-                          title={
-                            isStockReceived
-                              ? `Stock Received (${receivedQty}/${displayQty})`
-                              : isFullyAllocated || line.is_allocated
-                                ? "Allocated Stock (Complete)"
-                                : isPartiallyAllocated
-                                  ? `Partially Allocated (${totalAllocated}/${displayQty})`
-                                  : "Not Allocated"
-                          }
-                        >
-                          <Icon icon="tabler:box-seam" className="w-4 h-4" />
-                        </button>
-                      ) : (
-                        <div className="w-4 h-4" />
-                      )}
-
-                      {/* Energy site link: green once a site is linked */}
-                      <button
-                        type="button"
-                        disabled={isReadonly && !line.energy_site_id}
-                        onClick={() => {
-                          if (isReadonly) return;
-                          setSiteLineKey(line._stableKey || null);
-                        }}
-                        className={`flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white transition-all hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800 ${
-                          line.energy_site_id ? "text-emerald-500" : "text-slate-400"
-                        } ${isReadonly ? "cursor-default" : ""}`}
-                        title={
-                          line.energy_site_id
-                            ? `Energy Site: ${line.energy_site_no || "Linked"}${
-                                line.energy_client_site_no ? ` (Client Site No. ${line.energy_client_site_no})` : ""
-                              }${isReadonly ? "" : " · click to change"}`
-                            : "Link an energy site"
-                        }
-                      >
-                        <Icon icon="tabler:building-factory-2" className="h-4 w-4" />
-                      </button>
-
-                      {!isLineFulfilled ? (
-                        <button
-                          type="button"
-                          disabled={isReadonly}
-                          onClick={() => removeLine(index)}
-                          className="flex h-7 w-7 items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400"
-                          title="Remove line"
-                        >
-                          <Icon icon="tabler:trash" className="h-4 w-4" />
-                        </button>
-                      ) : (
-                        <span
-                          className="text-[10px] text-slate-400 italic cursor-help"
-                          title={`Line locked because return item(s) have already been received or credited.`}
-                        >
-                          -
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                </tr>
+                <SalesReturnLineRow
+                  key={key}
+                  line={line}
+                  index={index}
+                  rowKey={key}
+                  isReadonly={isReadonly}
+                  vatOptions={vatOptions}
+                  actions={rowActions}
+                />
               );
             })}
           </tbody>
@@ -878,7 +549,7 @@ export default function SalesReturnLines({
         onClose={() => setSiteLineKey(null)}
         selectedId={
           siteLineKey
-            ? linesWithKeys.find((l) => l._stableKey === siteLineKey)?.energy_site_id ?? null
+            ? lines.find((l, i) => cnLineKey(l, i) === siteLineKey)?.energy_site_id ?? null
             : null
         }
         onSelect={(site: EnergySiteLookupRecord) => setLineSite(siteLineKey, site)}
@@ -891,23 +562,29 @@ export default function SalesReturnLines({
         onClose={() => setWarehouseIndex(null)}
         onSelect={(warehouse: WarehouseLookupRecord) => {
           if (warehouseIndex === null) return;
-
-          const updated = [...lines];
-          updated[warehouseIndex] = calculateLine({
-            ...updated[warehouseIndex],
-            warehouse_id: warehouse.id,
-            warehouse_code: warehouse.code,
-            warehouse_name: warehouse.name,
-          });
-
-          setLines(updated);
+          const target = warehouseIndex;
+          setLines((prev) =>
+            prev.map((line, idx) =>
+              idx !== target || line.warehouse_id === warehouse.id
+                ? line
+                : calculateCnLine({
+                    ...line,
+                    warehouse_id: warehouse.id,
+                    warehouse_code: warehouse.code,
+                    warehouse_name: warehouse.name,
+                    // Return allocations point to stock of the old warehouse: pick again
+                    allocations: [],
+                    initialAllocations: [],
+                  }),
+            ),
+          );
           setWarehouseIndex(null);
         }}
       />
 
       {isAllocationModalOpen && activeAllocationLine && (
         <SalesReturn_StockAllocationModal
-          key={`return-allocation-${activeAllocationLine._stableKey}`}
+          key={`return-allocation-${activeAllocationLineId}`}
           open={isAllocationModalOpen}
           isReadonly={isReadonly}
           onClose={() => {
@@ -934,62 +611,13 @@ export default function SalesReturnLines({
             []
           }
           onSave={handleSaveAllocations}
+          salesInvoiceId={salesReturn.sales_invoice_id}
+          salesInvoiceLineId={activeAllocationLine.sales_invoice_line_id}
+          creditNoteId={salesReturn.id}
         />
       )}
     </div>
   );
 }
 
-// const handleSaveAllocations = (
-//   allocationsData: PO_StockAllocationRecord[],
-// ) => {
-//   if (!activeAllocationLineId) return;
-
-//   setLines((prev) =>
-//     prev.map((line, index) => {
-//       const lineKey = line.id || line._key || `temp-return-line-${index}`;
-//       if (lineKey !== activeAllocationLineId) return line;
-
-//       const totalAllocated = allocationsData.reduce(
-//         (sum, a) => sum + Number(a.quantity || 0),
-//         0,
-//       );
-//       const lineQty = Number(line.quantity || 0);
-
-//       return {
-//         ...line,
-//         allocations: allocationsData,
-//         initialAllocations: allocationsData,
-//         is_allocated: lineQty > 0 && totalAllocated === lineQty,
-//       };
-//     }),
-//   );
-
-//   setIsAllocationModalOpen(false);
-//   setActiveAllocationLineId(null);
-// };
-
-/* {isAllocationModalOpen && activeAllocationLine && (
-        <PO_StockAllocationModal
-          key={`allocation-row-${activeAllocationLine._stableKey}`}
-          open={isAllocationModalOpen}
-          isReadonly={isReadonly}
-          onClose={() => {
-            setIsAllocationModalOpen(false);
-            setActiveAllocationLineId(null);
-          }}
-          targetQuantity={Number(activeAllocationLine.quantity || 0)}
-          itemId={activeAllocationLine.item_id || ""}
-          itemCode={activeAllocationLine.item_code || ""}
-          itemName={activeAllocationLine.item_name || ""}
-          warehouseId={activeAllocationLine.warehouse_id || ""}
-          warehouseName={activeAllocationLine.warehouse_name || ""}
-          uomName={activeAllocationLine.uom_name || ""}
-          initialAllocations={
-            activeAllocationLine.allocations ||
-            activeAllocationLine.initialAllocations ||
-            []
-          }
-          onSave={handleSaveAllocations}
-        />
-      )} */
+export default memo(SalesReturnLines);

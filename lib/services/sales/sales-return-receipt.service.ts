@@ -137,7 +137,12 @@ export class SalesReturnReceiptService {
       // This looks up the exact FIFO cost at which the item was originally shipped out.
       let resolvedUnitCost = 0;
 
-      if (line.credit_note_line_id) {
+      // A line built from a return allocation carries the cost of the batch it returns
+      // (copied from the shipment row): use that, so a return is valued at its own cost
+      const lineSource = (line as { source_allocation_id?: string }).source_allocation_id;
+      if (lineSource && Number(line.unit_cost || 0) > 0) {
+        resolvedUnitCost = Number(line.unit_cost);
+      } else if (line.credit_note_line_id) {
         // Find the original shipment allocation cost using the credit note line / sales order connection
         const originalAllocationRes = await client.query(
           `

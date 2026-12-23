@@ -40,9 +40,13 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
       );
     }
 
+    // The credit note being edited: its own lines don't count as already credited
+    const excludeCreditNoteId = new URL(req.url).searchParams.get("credit_note_id");
+
     const data = await SalesReturnService.getSalesInvoiceForReturn(
       companyId,
       id,
+      excludeCreditNoteId,
     );
 
     if (!data) {

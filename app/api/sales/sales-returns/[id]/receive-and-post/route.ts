@@ -1,6 +1,7 @@
 // app/api/sales/sales-returns/[id]/receive-and-post/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { SalesReturnService } from "@/lib/services/sales/sales-return.service";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { SalesReturnPostingService } from "@/lib/services/sales/sales-return-posting.service";
@@ -63,8 +64,10 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
         line_no,
         item_id,
         warehouse_id,
+        warehouse_location_id,
         quantity,
         returned_quantity,
+        cancelled_quantity,
         unit_price,
         discount_amount,
         line_type
@@ -81,7 +84,7 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
     const dbLines = returnLinesResult.rows;
     const unfulfilledLines = dbLines.filter((l) => {
       const qty = Number(l.quantity || 0);
-      const ret = Number(l.returned_quantity || 0);
+      const ret = Number(l.returned_quantity || 0) + Number(l.cancelled_quantity || 0);
       return qty - ret > 0;
     });
 
@@ -100,25 +103,9 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
           exchange_rate: body.order.exchange_rate,
           userId,
         },
-        lines: unfulfilledLines.map((line, idx) => {
-          const remainingQty =
-            Number(line.quantity || 0) - Number(line.returned_quantity || 0);
-          const rawPrice = Number(line.unit_price || 0);
-          const totalLineQty = Number(line.quantity || 1);
-          const totalDiscount = Number(line.discount_amount || 0);
-
-          const discountPerUnit = totalDiscount / totalLineQty;
-          const netUnitPrice = rawPrice - discountPerUnit;
-
-          return {
-            line_no: idx + 1,
-            credit_note_line_id: line.id,
-            item_id: line.item_id,
-            warehouse_id: line.warehouse_id,
-            quantity: remainingQty,
-            unit_cost: netUnitPrice,
-          };
-        }),
+        // Receipt lines split by the return allocations, so the stock comes back into the
+        // returned batches (this used to send no location, batch or serial)
+        lines: await SalesReturnService.buildReceiptLines(client, companyId, unfulfilledLines),
       };
 
       // Create stock receipt record / inventory movement inside the transaction
@@ -174,4 +161,4 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
   } finally {
     client.release();
   }
-}
+}

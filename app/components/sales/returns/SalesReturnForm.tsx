@@ -2,7 +2,7 @@
 
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { memo, useState, useMemo, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@iconify/react";
@@ -18,8 +18,12 @@ import {
   SalesReturnMasterData,
 } from "@/types/sales-return";
 
-import SalesReturnLines from "./SalesReturnLines";
+import SalesReturnLines, { calculateCnLine } from "./SalesReturnLines";
 import { ReturnFormTabs } from "./ReturnFormTabs";
+import { useStableCallback } from "@/app/components/purchases/purchase-orders/utils/useStableCallback";
+
+// Tabs re-render only when their own props change (not on every line edit)
+const MemoReturnFormTabs = memo(ReturnFormTabs);
 
 import { GeneralConfirmModal } from "../../shared/modals/GeneralConfirmModal";
 import Breadcrumbs from "../../layout/shared/breadcrumb/BreadcrumbComp";
@@ -392,8 +396,9 @@ export const SalesReturnForm: React.FC<Props> = ({
     try {
       show("Fetching invoice lines...");
       // const res = await fetch(`/api/sales/sales-orders/${invoice.id}`);
+      // This note's own lines don't count as already credited
       const res = await fetch(
-        `/api/sales/sales-returns/sales-invoices/${invoice.id}`,
+        `/api/sales/sales-returns/sales-invoices/${invoice.id}${returnOrder.id ? `?credit_note_id=${returnOrder.id}` : ""}`,
       );
 
       const payload = await res.json();
@@ -455,9 +460,9 @@ export const SalesReturnForm: React.FC<Props> = ({
                 // quantity: originalQty,
                 quantity: remainingQty,
                 /**
-                 * Original invoice quantity
+                 * Most that can still be credited (the server checks it too)
                  */
-                max_invoice_qty: originalQty,
+                max_invoice_qty: remainingQty,
 
                 returned_quantity: Number(l.returned_quantity || 0),
 
@@ -495,7 +500,22 @@ export const SalesReturnForm: React.FC<Props> = ({
             },
           );
 
-          setLines(mappedLines);
+          // Amounts for the quantity being credited (the invoice's amounts are for its full
+          // quantity, so a partly credited invoice was credited too much)
+          setLines(
+            mappedLines.map((line) => {
+              const fullQty = Number(line.max_invoice_qty ?? line.quantity ?? 0);
+              const invoiceQty = Number(
+                (fetchedRawLines.find((r: SalesReturnLineUI) => r.id === line.sales_invoice_line_id)?.quantity as number) ??
+                  fullQty,
+              );
+              const fixedDiscount =
+                line.discount_type === "PERCENT" || !invoiceQty
+                  ? line.discount_value
+                  : (Number(line.discount_value || 0) * Number(line.quantity || 0)) / invoiceQty;
+              return calculateCnLine({ ...line, discount_value: fixedDiscount });
+            }),
+          );
           toast.success(
             `Imported ${mappedLines.length} line items with batch tracking from Invoice ${invoice.sales_invoice_no}`,
           );
@@ -611,7 +631,13 @@ export const SalesReturnForm: React.FC<Props> = ({
         id: targetId,
       }));
 
-      await fetchLatestLines(targetId);
+      if (id && Array.isArray(result?.data?.lines)) {
+        // The save response carries the saved lines (ids, names, allocations)
+        setLines(result.data.lines);
+      } else if (id) {
+        await fetchLatestLines(targetId);
+      }
+      // A new note: the edit page loads it
 
       return targetId;
     } catch (error) {
@@ -657,7 +683,6 @@ export const SalesReturnForm: React.FC<Props> = ({
 
     if (id) {
       setIsEditMode(false);
-      router.refresh();
     } else {
       router.replace(`/${slug}/sales/returns/${targetId}/edit`);
     }
@@ -986,6 +1011,25 @@ export const SalesReturnForm: React.FC<Props> = ({
       hide();
     }
   };
+
+  // Only the header fields the lines use: header typing doesn't re-render the lines table
+  const lineContext = useMemo<Partial<SalesReturn>>(
+    () => ({
+      id: returnOrder.id,
+      customer_id: returnOrder.customer_id,
+      sales_invoice_id: returnOrder.sales_invoice_id,
+      vat_business_posting_group_id: returnOrder.vat_business_posting_group_id,
+    }),
+    [returnOrder.id, returnOrder.customer_id, returnOrder.sales_invoice_id, returnOrder.vat_business_posting_group_id],
+  );
+
+  // Stable handlers for the memoised children (always run the latest version)
+  const stableRefreshLines = useStableCallback(refreshLines);
+  const stableUpdateField = useStableCallback(updateReturnField) as typeof updateReturnField;
+  const stableGeneralCustomerSelect = useStableCallback(handleGeneralCustomerSelection);
+  const stableInvoicingCustomerSelect = useStableCallback(handleInvoicingCustomerSelection);
+  const stableShippingAgentSelect = useStableCallback(handleShippingAgentSelection);
+  const stableSalesPersonSelect = useStableCallback(handleSalesPersonSelection);
 
   const inputNotesStyle =
     "w-full min-h-[64px] rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60";
@@ -1333,7 +1377,7 @@ export const SalesReturnForm: React.FC<Props> = ({
         </div>
 
         <div className="p-4">
-          <ReturnFormTabs
+          <MemoReturnFormTabs
             activeTab={activeTab}
             returnOrder={returnOrder}
             primaryAddress={primaryAddress}
@@ -1345,13 +1389,13 @@ export const SalesReturnForm: React.FC<Props> = ({
             currencyConfig={currencyConfig}
             setCurrencyConfig={setCurrencyConfig}
             masterData={masterData}
-            updateField={updateReturnField}
-            onGeneralCustomerSelect={handleGeneralCustomerSelection}
-            onInvoicingCustomerSelect={handleInvoicingCustomerSelection}
+            updateField={stableUpdateField}
+            onGeneralCustomerSelect={stableGeneralCustomerSelect}
+            onInvoicingCustomerSelect={stableInvoicingCustomerSelect}
             setLocationModalOpen={setLocationModalOpen}
             setSIModalOpen={setSIModalOpen}
-            onShippingAgentSelect={handleShippingAgentSelection}
-            setSalesPersonModalOpen={handleSalesPersonSelection}
+            onShippingAgentSelect={stableShippingAgentSelect}
+            setSalesPersonModalOpen={stableSalesPersonSelect}
             labelStyle={labelStyle}
             inputStyle={inputStyle}
             inputDateStyle={inputDateStyle}
@@ -1367,8 +1411,8 @@ export const SalesReturnForm: React.FC<Props> = ({
             lines={lines}
             setLines={setLines}
             isReadonly={isFormDisabled}
-            salesReturn={returnOrder}
-            refreshLines={refreshLines}
+            salesReturn={lineContext}
+            refreshLines={stableRefreshLines}
           />
         </div>
 

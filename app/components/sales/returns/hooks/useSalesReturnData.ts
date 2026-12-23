@@ -3,6 +3,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { cachedJson } from "@/app/components/purchases/purchase-orders/utils/poCache";
 
 import {
   SalesReturn,
@@ -120,22 +121,15 @@ export function useSalesReturnData({
   ]);
 
   useEffect(() => {
-    async function loadMasterData() {
-      try {
-        const response = await fetch("/api/sales/sales-orders/master-data");
-
-        if (!response.ok) {
-          throw new Error("Failed to load master data");
-        }
-
-        const data = await response.json();
-
-        setMasterData(data);
-      } catch (error) {
-        console.error("Failed to load sales return master data:", error);
-      }
-    }
-
-    loadMasterData();
+    let alive = true;
+    // Cached for 5 minutes in this tab (shared with the sales order screens)
+    cachedJson<SalesReturnMasterData>("/api/sales/sales-orders/master-data")
+      .then((data) => {
+        if (alive) setMasterData(data);
+      })
+      .catch((error) => console.error("Failed to load sales return master data:", error));
+    return () => {
+      alive = false;
+    };
   }, [setMasterData]);
 }
