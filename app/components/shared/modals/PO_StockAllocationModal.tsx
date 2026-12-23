@@ -15,6 +15,7 @@ import { Icon } from "@iconify/react";
 
 import { DatePicker } from "@/components/ui/date-picker";
 import NumericTextInput from "@/components/ui/NumericTextInput";
+import AllocationKpiTile from "@/app/components/shared/modals/AllocationKpiTile";
 import { validateStockAllocations, type ItemTrackingType } from "@/app/components/purchases/purchase-orders/utils/purchaseOrder.stock-validation";
 import type { PO_StockAllocationRecord } from "@/types/purchase-order";
 
@@ -338,7 +339,6 @@ export default function PO_StockAllocationModal({
 
   if (!open) return null;
 
-  const tile = "rounded-lg border px-3 py-2";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
@@ -350,50 +350,54 @@ export default function PO_StockAllocationModal({
               <Icon icon="tabler:building-warehouse" className="text-xl" />
             </span>
             <div>
-              <h3 className="font-semibold">Stock Allocation</h3>
-              <p className="text-xs text-emerald-100/80">
+              {/* Explicit text-white: the global heading colour would override the parent's */}
+              <h3 className="text-base font-semibold text-white">Stock Allocation</h3>
+              <p className="text-xs text-emerald-100">
                 {itemCode}
                 {itemName ? ` · ${itemName}` : ""}
               </p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="text-xl text-white/80 hover:text-white" aria-label="Close">
-            ×
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-8 w-8 items-center justify-center rounded-md text-white/80 transition hover:bg-white/10 hover:text-white"
+            aria-label="Close"
+          >
+            <Icon icon="tabler:x" className="text-lg" />
           </button>
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-sm">
-          {/* Summary */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <div className={`${tile} border-slate-200 dark:border-slate-800`}>
-              <p className="text-xs text-slate-500">Item</p>
-              <p className="truncate font-semibold text-slate-900 dark:text-slate-100" title={`${itemCode} - ${itemName}`}>
-                {itemCode} {itemName && <span className="font-normal text-slate-500">- {itemName}</span>}
-              </p>
-            </div>
-            <div className={`${tile} border-slate-200 dark:border-slate-800`}>
-              <p className="text-xs text-slate-500">Warehouse</p>
-              <p className="truncate font-semibold text-slate-900 dark:text-slate-100">{warehouseName || "—"}</p>
-              {trackingType !== "NONE" && <p className="text-[11px] font-medium text-emerald-700">{trackingType.replace("_", " + ").toLowerCase()} tracked</p>}
-            </div>
-            <div className={`${tile} border-slate-200 dark:border-slate-800`}>
-              <p className="text-xs text-slate-500">Line Quantity</p>
-              <p className="text-lg font-bold tabular-nums">
-                {targetQuantity} <span className="text-xs font-normal text-slate-400">{uomName}</span>
-              </p>
-            </div>
-            <div className={`${tile} ${remaining !== 0 ? "border-amber-200 bg-amber-50/60 dark:border-amber-900 dark:bg-amber-950/20" : "border-emerald-200 bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/20"}`}>
-              <p className={`text-xs font-medium ${remaining !== 0 ? "text-amber-700" : "text-emerald-700"}`}>Left to Allocate</p>
-              <p className={`text-lg font-bold tabular-nums ${remaining < 0 ? "text-rose-600" : remaining !== 0 ? "text-amber-700" : "text-emerald-700"}`}>
-                {remaining} <span className="text-xs font-normal text-slate-400">{uomName}</span>
-              </p>
-            </div>
-            <div className={`${tile} border-slate-200 dark:border-slate-800`}>
-              <p className="text-xs font-medium text-emerald-700">Allocated</p>
-              <p className="text-lg font-bold tabular-nums text-emerald-700">
-                {totalAllocated} <span className="text-xs font-normal text-slate-400">{uomName}</span>
-              </p>
-            </div>
+          {/* Summary: same colour scheme as the dashboard KPI cards */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <AllocationKpiTile
+              tone="emerald"
+              icon="tabler:package"
+              label="Item"
+              compactValue
+              title={`${itemCode} - ${itemName}`}
+              value={itemCode || "—"}
+              hint={itemName || undefined}
+            />
+            <AllocationKpiTile
+              tone="sky"
+              icon="tabler:building-warehouse"
+              label="Warehouse"
+              compactValue
+              value={warehouseName || "—"}
+              hint={trackingType !== "NONE" ? `${trackingType.replace("_", " + ").toLowerCase()} tracked` : undefined}
+            />
+            <AllocationKpiTile tone="violet" icon="tabler:list-numbers" label="Line Quantity" value={targetQuantity} unit={uomName} />
+            <AllocationKpiTile
+              tone="rose"
+              icon="tabler:hourglass-high"
+              label="Left to Allocate"
+              value={remaining}
+              unit={uomName}
+              status={remaining < 0 ? "bad" : remaining !== 0 ? "warn" : "good"}
+            />
+            <AllocationKpiTile tone="emerald" icon="tabler:circle-check" label="Allocated" value={totalAllocated} unit={uomName} />
           </div>
 
           {/* Toolbar */}

@@ -6,8 +6,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
 import { toast } from "sonner";
 import { useLoader } from "@/app/context/LoaderContext";
-import { Button } from "@/components/ui/button";
 import NumericTextInput from "@/components/ui/NumericTextInput";
+import AllocationKpiTile from "@/app/components/shared/modals/AllocationKpiTile";
 
 export interface StockDeAllocationRecord {
   id: string;
@@ -68,6 +68,9 @@ interface Props {
   warehouseName?: string;
 
   initialAllocations?: StockDeAllocationRecord[];
+
+  /** View only (posted / read-only notes): shows the returned stock, no editing. */
+  isReadonly?: boolean;
 
   onSave: (deAllocations: StockDeAllocationRecord[]) => void;
 }
@@ -173,6 +176,8 @@ export default function StockDeAllocationModal({
   warehouseName = "",
 
   initialAllocations,
+
+  isReadonly = false,
 
   onSave,
 }: Props) {
@@ -454,215 +459,221 @@ export default function StockDeAllocationModal({
 
   if (!open) return null;
 
+  const inputCls =
+    "h-9 w-full rounded-md border px-2 text-right text-sm font-semibold outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-100 disabled:text-slate-400 dark:bg-slate-900 dark:disabled:bg-slate-800";
+  const remainingStatus = qtyRemainingToReturn < 0 ? "bad" : qtyRemainingToReturn !== 0 ? "warn" : "good";
+  // View mode lists only the batches stock was returned from
+  const visibleRows = allocations
+    .map((row, idx) => ({ row, idx }))
+    .filter(({ row }) => !isReadonly || toNumber(row.return_quantity) > 0);
+
   return (
-    <div className="fixed inset-0 z-[100] bg-black/50 dark:bg-black/70 flex items-center justify-center p-4 backdrop-blur-xs">
-      <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-xl shadow-xl w-full max-w-7xl max-h-[90vh] overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col">
-        {/* HEADER */}
-        <div className="shrink-0 bg-slate-50 dark:bg-slate-800/50 p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center">
-          <div>
-            <h2 className="text-base font-bold text-slate-800 dark:text-slate-200">
-              Stock De-Allocation
-              {itemCode ? ` - ${itemCode}` : ""}
-            </h2>
-
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Select the quantity to return from the existing stock allocations.
-            </p>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/40 p-4">
+      <div className="flex max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-xl bg-white text-slate-800 shadow-2xl dark:bg-slate-900 dark:text-slate-100">
+        {/* Header */}
+        <div className="flex items-center justify-between bg-emerald-900 px-5 py-4 text-white">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10">
+              <Icon icon="tabler:truck-return" className="text-xl" />
+            </span>
+            <div>
+              {/* Explicit text-white: the global heading colour would override the parent's */}
+              <h3 className="flex items-center gap-2 text-base font-semibold text-white">
+                Stock De-Allocation
+                {isReadonly && (
+                  <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium text-emerald-50">View only</span>
+                )}
+              </h3>
+              <p className="text-xs text-emerald-100">
+                {itemCode}
+                {itemName ? ` · ${itemName}` : ""}
+                {!itemCode && !itemName ? "Select the quantity to return from the received stock." : ""}
+              </p>
+            </div>
           </div>
-
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl font-bold transition-colors"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-white/80 transition hover:bg-white/10 hover:text-white"
             aria-label="Close"
           >
-            &times;
+            <Icon icon="tabler:x" className="text-lg" />
           </button>
         </div>
 
-        {/* SUMMARY */}
-        <div className="shrink-0 p-5 grid grid-cols-1 lg:grid-cols-5 gap-4 bg-slate-50/50 dark:bg-slate-800/20 border-b border-slate-200 dark:border-slate-800 text-xs">
-          <div>
-            <div className="text-slate-500 dark:text-slate-400 font-medium">
-              Item
-            </div>
-            <div className="font-semibold text-slate-900 dark:text-slate-100">
-              {itemCode || "-"} {itemName ? `- ${itemName}` : ""}
-            </div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-sm">
+          {/* Summary: same colour scheme as the dashboard KPI cards */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <AllocationKpiTile
+              tone="emerald"
+              icon="tabler:package"
+              label="Item"
+              compactValue
+              title={`${itemCode} - ${itemName}`}
+              value={itemCode || "—"}
+              hint={itemName || undefined}
+            />
+            <AllocationKpiTile tone="sky" icon="tabler:building-warehouse" label="Warehouse" compactValue value={warehouseName || "—"} />
+            <AllocationKpiTile tone="violet" icon="tabler:list-numbers" label="Required Return Qty." value={cleanRequiredQty} />
+            <AllocationKpiTile
+              tone="rose"
+              icon="tabler:hourglass-high"
+              label="Qty. Remaining"
+              value={Math.max(0, qtyRemainingToReturn)}
+              status={remainingStatus}
+              hint={qtyRemainingToReturn < 0 ? `${Math.abs(qtyRemainingToReturn)} over` : undefined}
+            />
+            <AllocationKpiTile tone="emerald" icon="tabler:truck-return" label="Returning Total" value={currentTotalReturn} />
           </div>
 
-          <div>
-            <div className="text-slate-500 dark:text-slate-400 font-medium">
-              Warehouse
-            </div>
-            <div className="font-semibold text-slate-900 dark:text-slate-100">
-              {warehouseName || "-"}
-            </div>
-          </div>
+          <p className="text-xs text-slate-500">
+            {isReadonly
+              ? "Stock returned to the supplier on this line, by received batch."
+              : "Enter the quantity to return against each received batch. Only stock not yet returned can be selected."}
+          </p>
 
-          <div className="grid grid-cols-3 col-span-3 gap-2 text-center">
-            <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded p-2">
-              <div className="text-xs text-slate-500 dark:text-slate-400">
-                Required Return Qty.
-              </div>
-              <div className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                {cleanRequiredQty}
-              </div>
-            </div>
-            <div
-              className={`border rounded p-2 bg-white dark:bg-slate-900 ${qtyRemainingToReturn !== 0 ? "border-red-300 dark:border-red-900" : "border-green-300 dark:border-green-900"}`}
-            >
-              <div className="text-xs font-medium">Qty. Remaining</div>
-              <div className="text-lg font-bold">
-                {Math.max(0, qtyRemainingToReturn)}
-              </div>
-            </div>
-            <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded p-2">
-              <div className="text-xs text-green-600 dark:text-green-400 font-medium">
-                Returning Total
-              </div>
-              <div className="text-lg font-bold text-green-600 dark:text-green-400">
-                {currentTotalReturn}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="p-4 overflow-y-auto flex-1 text-xs">
-          {loading ? (
-            <div className="py-8 text-center text-slate-500">
-              Loading allocations...
-            </div>
-          ) : allocations.length === 0 ? (
-            <div className="py-8 text-center text-slate-500">
-              No available stock allocations found for this item.
-            </div>
-          ) : (
-            <table className="w-full text-left text-xs border-collapse table-fixed">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                  <th className="p-3">Storage Location</th>
-                  <th className="p-3">Batch / Lot</th>
-                  <th className="p-3">Bin</th>
-                  <th className="p-3">Use By</th>
-                  <th className="p-3 text-right">Original</th>
-                  <th className="p-3 text-right">Already Returned</th>
-                  <th className="p-3 text-right">Available</th>
-                  <th className="p-3 text-right">Return</th>
-                  <th className="p-3 text-center">Action</th>
+          {/* Received stock */}
+          <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+            <table className="w-full min-w-[1000px] text-sm">
+              <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                <tr>
+                  <th className="w-56 px-3 py-2.5">Storage Location</th>
+                  <th className="px-3 py-2.5">Batch / Lot</th>
+                  <th className="px-3 py-2.5">Bin</th>
+                  <th className="w-32 px-3 py-2.5">Use By</th>
+                  <th className="w-24 px-3 py-2.5 text-right">Original</th>
+                  <th className="w-32 px-3 py-2.5 text-right">Already Returned</th>
+                  <th className="w-24 px-3 py-2.5 text-right">Available</th>
+                  <th className="w-32 px-3 py-2.5 text-right">Return</th>
+                  {!isReadonly && <th className="w-16 px-3 py-2.5 text-center">Action</th>}
                 </tr>
               </thead>
-              <tbody>
-                {allocations.map((row, idx) => (
-                  <tr
-                    key={row.id}
-                    className="border-b border-slate-100 dark:border-slate-800"
-                  >
-                    <td className="p-3">
-                      <div className="font-medium text-slate-900 dark:text-slate-100">
-                        {row.location_name || "-"}
-                      </div>
-                    </td>
-
-                    <td className="p-3 font-mono">{row.batch_no || "-"}</td>
-                    <td className="p-3 font-mono">{row.bin_code || "-"}</td>
-                    <td className="p-3">{row.expiry_date || "-"}</td>
-
-                    <td className="p-3 text-right font-semibold">
-                      {row.allocated_quantity}
-                    </td>
-
-                    <td className="p-3 text-right text-amber-600">
-                      {row.returned_quantity}
-                    </td>
-
-                    <td className="p-3 text-right text-emerald-600 font-semibold">
-                      {row.available_quantity}
-                    </td>
-                    <td className="p-2">
-                      <NumericTextInput
-                        value={row.return_quantity}
-                        allowDecimals={false}
-                        min="0"
-                        // max={row.allocated_quantity}
-                        max={row.available_quantity}
-                        disabled={loading}
-                        onChange={(value) => handleQuantityChange(idx, value)}
-                        className={`border rounded p-1.5 w-full text-right bg-white dark:bg-slate-900 font-semibold focus:outline-hidden focus:ring-1 ${
-                          row.return_quantity > 0
-                            ? "border-red-300 dark:border-red-800 focus:ring-red-600"
-                            : "border-slate-200 dark:border-slate-700 focus:ring-green-600"
-                        } disabled:bg-slate-100 dark:disabled:bg-slate-800 disabled:text-slate-400`}
-                      />
-                    </td>
-
-                    <td className="p-3 text-center">
-                      {row.return_quantity > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => handleResetRow(idx)}
-                          disabled={loading}
-                          className="text-red-500 hover:text-red-700 dark:hover:text-red-400 font-bold transition-colors disabled:opacity-40"
-                          title="Reset return quantity"
-                        >
-                          &#x2715;
-                        </button>
-                      ) : (
-                        <span className="text-slate-300 dark:text-slate-700">
-                          —
-                        </span>
-                      )}
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {loading ? (
+                  <tr>
+                    <td colSpan={9} className="px-3 py-8 text-center text-slate-400">
+                      <Icon icon="tabler:loader-2" className="mr-2 inline animate-spin" />
+                      Loading allocations...
                     </td>
                   </tr>
-                ))}
+                ) : visibleRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-3 py-8 text-center text-slate-400">
+                      {isReadonly
+                        ? "No de-allocated stock on this line."
+                        : "No available stock allocations found for this item."}
+                    </td>
+                  </tr>
+                ) : (
+                  visibleRows.map(({ row, idx }) => (
+                    <tr
+                      key={row.id}
+                      className={
+                        row.return_quantity > 0
+                          ? "bg-emerald-50/40 dark:bg-emerald-950/10"
+                          : "hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                      }
+                    >
+                      <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">{row.location_name || "—"}</td>
+                      <td className="px-3 py-2 font-mono text-xs">{row.batch_no || "—"}</td>
+                      <td className="px-3 py-2 font-mono text-xs">{row.bin_code || "—"}</td>
+                      <td className="px-3 py-2">{row.expiry_date || "—"}</td>
+                      <td className="px-3 py-2 text-right font-semibold tabular-nums">{row.allocated_quantity}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-amber-700 dark:text-amber-400">{row.returned_quantity}</td>
+                      <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                        {row.available_quantity}
+                      </td>
+                      {isReadonly ? (
+                        <td className="px-3 py-2 text-right font-bold tabular-nums text-emerald-800 dark:text-emerald-300">
+                          {row.return_quantity}
+                        </td>
+                      ) : (
+                      <td className="p-2">
+                        <NumericTextInput
+                          value={row.return_quantity}
+                          allowDecimals={false}
+                          min="0"
+                          max={row.available_quantity}
+                          disabled={loading}
+                          onChange={(value) => handleQuantityChange(idx, value)}
+                          className={`${inputCls} ${
+                            row.return_quantity > 0
+                              ? "border-emerald-400 bg-white text-emerald-800 dark:border-emerald-700 dark:text-emerald-300"
+                              : "border-slate-300 bg-white dark:border-slate-700"
+                          }`}
+                        />
+                      </td>
+                      )}
+                      {!isReadonly && (
+                      <td className="px-3 py-2 text-center">
+                        {row.return_quantity > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => handleResetRow(idx)}
+                            disabled={loading}
+                            className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                            title="Reset return quantity"
+                          >
+                            <Icon icon="tabler:arrow-back-up" className="text-base" />
+                          </button>
+                        ) : (
+                          <span className="text-slate-300 dark:text-slate-700">—</span>
+                        )}
+                      </td>
+                      )}
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
-          )}
-        </div>
+          </div>
 
-        {/* VALIDATION */}
-        {allocations.length > 0 && (
-          <div className="shrink-0 px-5 pb-4">
-            {isValidAllocation ? (
-              <div className="flex items-center gap-2 rounded border border-green-200 dark:border-green-900 bg-green-50 dark:bg-green-950/20 px-3 py-2 text-xs text-green-700 dark:text-green-400">
-                <Icon icon="lucide:circle-check" className="w-4 h-4" />
-
-                <span>Return quantity is fully allocated. Ready to save.</span>
+          {/* Validation */}
+          {!isReadonly &&
+            allocations.length > 0 &&
+            (isValidAllocation ? (
+              <div className="flex items-center gap-2 rounded-md bg-emerald-50 p-3 text-sm text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-400">
+                <Icon icon="tabler:circle-check" className="text-base" />
+                Return quantity is fully allocated. Ready to save.
               </div>
             ) : (
-              <div className="flex items-center gap-2 rounded border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/20 px-3 py-2 text-xs text-red-600 dark:text-red-400">
-                <Icon icon="lucide:triangle-alert" className="w-4 h-4" />
-
-                <span>
-                  {currentTotalReturn < cleanRequiredQty
-                    ? `Select ${qtyRemainingToReturn} more item(s) to complete the return.`
-                    : `Remove ${Math.abs(
-                        qtyRemainingToReturn,
-                      )} item(s) from the return quantity.`}
-                </span>
+              <div className="flex items-center gap-2 rounded-md bg-rose-50 p-3 text-sm text-rose-700 dark:bg-rose-950/20 dark:text-rose-400">
+                <Icon icon="tabler:alert-triangle" className="text-base" />
+                {currentTotalReturn < cleanRequiredQty
+                  ? `Select ${qtyRemainingToReturn} more item(s) to complete the return.`
+                  : `Remove ${Math.abs(qtyRemainingToReturn)} item(s) from the return quantity.`}
               </div>
+            ))}
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-800 dark:bg-slate-800/40">
+          <p className="text-xs text-slate-500">
+            {isReadonly
+              ? `${currentTotalReturn} returned from ${visibleRows.length} batch${visibleRows.length === 1 ? "" : "es"}.`
+              : isValidAllocation
+                ? "The return quantity is fully allocated."
+                : `Return ${Math.max(0, qtyRemainingToReturn)} more to save.`}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 dark:border-slate-700 dark:text-slate-200"
+            >
+              {isReadonly ? "Close" : "Cancel"}
+            </button>
+            {!isReadonly && (
+            <button
+              type="button"
+              onClick={handleCommitSave}
+              disabled={loading || !isValidAllocation}
+              className="rounded-md bg-emerald-800 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"
+            >
+              Return Stock
+            </button>
             )}
           </div>
-        )}
-
-        {/* FOOTER */}
-        <div className="shrink-0 p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 bg-slate-50 dark:bg-slate-800/50">
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-
-          <Button
-            type="button"
-            onClick={handleCommitSave}
-            disabled={loading || !isValidAllocation}
-            className={`px-5 py-2 rounded text-xs font-medium text-white ${
-              isValidAllocation
-                ? "bg-red-700 hover:bg-red-800 dark:bg-red-600 dark:hover:bg-red-700"
-                : "bg-slate-400 dark:bg-slate-700"
-            } disabled:opacity-40 disabled:cursor-not-allowed`}
-          >
-            Return Stock
-          </Button>
         </div>
       </div>
     </div>

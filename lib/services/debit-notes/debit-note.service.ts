@@ -35,6 +35,39 @@ async function ensureDnLineSiteColumn(db: Pick<PoolClient, "query"> = pool): Pro
   dnLineSiteColumnReady = true;
 }
 
+const normText = (value: unknown): string | null => {
+  if (value === null || value === undefined || value === "") return null;
+  return String(value);
+};
+const sameText = (a: unknown, b: unknown) => normText(a) === normText(b);
+/** Equal to 6 decimals (numeric columns vs. values worked out in the browser). */
+const nearly = (a: unknown, b: unknown) => Math.abs(Number(a ?? 0) - Number(b ?? 0)) < 0.000001;
+
+/** Return allocations as one comparable text: source allocation + quantity, order-independent. */
+const allocationSignature = (rows: { source: string; qty: number }[]) =>
+  rows
+    .filter((r) => r.qty > 0)
+    .map((r) => `${r.source}|${r.qty.toFixed(6)}`)
+    .sort()
+    .join("~");
+
+const ADDRESS_FIELDS = [
+  "address_type",
+  "name",
+  "phone",
+  "email",
+  "address_1",
+  "address_2",
+  "city",
+  "state",
+  "postcode",
+  "country",
+  "contact_person",
+  "contact_name",
+] as const;
+const addressSignature = (a: Record<string, unknown>) =>
+  ADDRESS_FIELDS.map((f) => normText(a[f]) ?? "").join("|");
+
 export class DebitNoteService {
   static async list(companyId: string): Promise<DebitNote[]> {
     const result = await pool.query(
@@ -115,8 +148,9 @@ export class DebitNoteService {
           queryValues.push(`%${filter.value}%`);
           whereClauses.push(`dn.debit_note_no ILIKE $${queryValues.length}`);
         } else if (colKey === "supplierCreditNoteNo") {
+          // "Suppl. CN No." shows supp_order_no (there is no supplier_cn_no column)
           queryValues.push(`%${filter.value}%`);
-          whereClauses.push(`dn.supplier_cn_no ILIKE $${queryValues.length}`);
+          whereClauses.push(`dn.supp_order_no ILIKE $${queryValues.length}`);
         } else if (colKey === "supplierName") {
           queryValues.push(`%${filter.value}%`);
           whereClauses.push(`dn.supplier_name ILIKE $${queryValues.length}`);
@@ -128,8 +162,9 @@ export class DebitNoteService {
         const idx = queryValues.length;
         if (colKey === "supplierCreditNoteDate" || colKey === "invoice_date")
           whereClauses.push(`dn.invoice_date >= $${idx}::date`);
+        // "Amount" shows subtotal (debit_notes has no net_amount column)
         if (colKey === "Amount" || colKey === "net_amount")
-          whereClauses.push(`dn.net_amount >= $${idx}::numeric`);
+          whereClauses.push(`dn.subtotal >= $${idx}::numeric`);
       }
 
       if (filter.to !== undefined && filter.to !== "") {
@@ -138,42 +173,41 @@ export class DebitNoteService {
         if (colKey === "supplierCreditNoteDate" || colKey === "invoice_date")
           whereClauses.push(`dn.invoice_date <= $${idx}::date`);
         if (colKey === "Amount" || colKey === "net_amount")
-          whereClauses.push(`dn.net_amount <= $${idx}::numeric`);
+          whereClauses.push(`dn.subtotal <= $${idx}::numeric`);
       }
     });
 
     const whereSql =
       whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
 
-    // Base Join SQL
+    // Joins. The stage comes from dn.stage_id (set by the stage buttons); addresses are
+    // looked up per row (one row each), so no DISTINCT is needed.
     const joinSql = `
       FROM debit_notes dn
       LEFT JOIN currencies c ON c.id = dn.currency_id
       LEFT JOIN shipment_method sm ON sm.id = dn.shipment_method_id
-      LEFT JOIN common_order_stages cos 
-          ON cos.company_id = dn.company_id 
-          AND cos.stage_type = 'debit_note' 
-          AND cos.name ILIKE dn.status::text
-      LEFT JOIN debit_note_addresses dna 
-          ON dna.debit_note_id = dn.id 
-          AND dna.address_type = 'primary'
-      LEFT JOIN debit_note_addresses ship_a 
-          ON ship_a.debit_note_id = dn.id 
-          AND ship_a.address_type = 'shipping'
+      LEFT JOIN common_order_stages cos ON cos.id = dn.stage_id
+      LEFT JOIN LATERAL (
+        SELECT a.address_1, a.address_2, a.city, a.county, a.postcode, a.country, a.phone, a.email
+          FROM debit_note_addresses a
+         WHERE a.debit_note_id = dn.id AND a.address_type = 'primary'
+         LIMIT 1
+      ) dna ON true
+      LEFT JOIN LATERAL (
+        SELECT a.address_1, a.address_2, a.city, a.county, a.postcode
+          FROM debit_note_addresses a
+         WHERE a.debit_note_id = dn.id AND a.address_type = 'shipping'
+         LIMIT 1
+      ) ship_a ON true
     `;
 
-    // Count Query
-    const countQuery = `SELECT COUNT(DISTINCT dn.id) as total ${joinSql} ${whereSql}`;
-    const countResult = await pool.query(countQuery, queryValues);
-    const totalRecords = parseInt(countResult.rows[0]?.total || "0", 10);
-
-    // Paginated Data Query
+    // One query: the page of rows and the total (window count) together
     const dataQueryValues = [...queryValues, pageSize, offset];
     const limitIdx = dataQueryValues.length - 1;
     const offsetIdx = dataQueryValues.length;
 
     const dataQuery = `
-      SELECT DISTINCT ON (dn.id, ${orderByColumn})
+      SELECT
         dn.*,
         dn.debit_note_no AS "debitNoteCode",
         dn.supp_order_no AS "supplierCreditNoteNo",
@@ -184,7 +218,7 @@ export class DebitNoteService {
         c.code AS currency_code,
         cos.name AS current_stage,
         sm.name AS shipment_method,
-        
+
         -- Primary / Supplier Address
         dna.address_1 AS "supplierAddress",
         dna.address_2 AS "supplierAddress2",
@@ -200,15 +234,24 @@ export class DebitNoteService {
         ship_a.address_2 AS "shipToSupplierLocAaddress2",
         ship_a.city AS "shipToSupplierLocCity",
         ship_a.county AS "shipToSupplierLocCounty",
-        ship_a.postcode AS "shipToSupplierLocPostCode"
+        ship_a.postcode AS "shipToSupplierLocPostCode",
 
+        COUNT(*) OVER() AS total_records
       ${joinSql}
       ${whereSql}
-      ORDER BY ${orderByColumn} ${orderDirection}, dn.id ASC
+      ORDER BY ${orderByColumn} ${orderDirection} NULLS LAST, dn.id ${orderDirection}
       LIMIT $${limitIdx} OFFSET $${offsetIdx}
     `;
 
     const dataResult = await pool.query(dataQuery, dataQueryValues);
+
+    let totalRecords = Number(dataResult.rows[0]?.total_records ?? 0);
+    // A page past the end returns no rows (and so no window count): count separately then
+    if (!dataResult.rows.length && offset > 0) {
+      const countResult = await pool.query(`SELECT COUNT(*)::int AS total ${joinSql} ${whereSql}`, queryValues);
+      totalRecords = Number(countResult.rows[0]?.total ?? 0);
+    }
+    for (const row of dataResult.rows) delete row.total_records;
 
     return {
       data: dataResult.rows,
@@ -216,29 +259,21 @@ export class DebitNoteService {
     };
   }
 
-  static async get(companyId: string, id: string) {
-    await ensureDnLineSiteColumn();
-    const orderResult = await pool.query(
-      `
-      SELECT dn.*,
-        pt.name AS payment_terms,
-        pm.name AS payment_method,
-        sm.name AS shipment_method
-      FROM debit_notes dn
-      LEFT JOIN payment_terms pt ON pt.id = dn.payment_terms_id
-      LEFT JOIN payment_method pm ON pm.id = dn.payment_method_id
-      LEFT JOIN shipment_method sm ON sm.id = dn.shipment_method_id
-      WHERE dn.id = $1 AND dn.company_id = $2
-      `,
-      [id, companyId],
-    );
-
-    if (!orderResult.rows.length) return null;
+  /**
+   * Lines of a debit note with their return allocations, as the form uses them.
+   * One function for the note screen, the lines route and the save response.
+   */
+  static async loadLines(
+    db: Pick<PoolClient, "query">,
+    companyId: string,
+    id: string,
+  ) {
+    await ensureDnLineSiteColumn(db);
 
     // 1. Fetch Debit Note Lines
     //  dnl.quantity AS remaining_quantity,
 
-    const linesResult = await pool.query(
+    const linesPromise = db.query(
       `
       SELECT 
         dnl.*,
@@ -288,7 +323,7 @@ export class DebitNoteService {
     );
 
     // 2. Query Allocations accurately tied to this Debit Note's lines or linked source lines DISTINCT
-    const allocationsResult = await pool.query(
+    const allocationsPromise = db.query(
       `
       SELECT
         ia.id,
@@ -347,7 +382,16 @@ export class DebitNoteService {
             AND dnl.company_id = $2
             AND dnl.is_deleted = false
         )
-        AND ia.status = 'ACTIVE'
+        -- Draft notes: the live (ACTIVE) return rows. Dispatched / posted notes: their return
+        -- rows whatever status the dispatch left them in, so the posted note can show them.
+        AND (
+          ia.status = 'ACTIVE'
+          OR EXISTS (
+            SELECT 1 FROM debit_notes d
+             WHERE d.id = $1 AND d.company_id = $2
+               AND (d.is_posted = true OR d.is_dispatched = true)
+          )
+        )
         AND ia.source_allocation_id IS NOT NULL
 
       ORDER BY ia.created_at, ia.id
@@ -359,6 +403,8 @@ export class DebitNoteService {
           OR ia.purchase_invoice_line_id IN (SELECT purchase_invoice_line_id FROM debit_note_lines WHERE debit_note_id = $1 AND is_deleted = false AND purchase_invoice_line_id IS NOT NULL)
           OR ia.purchase_order_line_id IN (SELECT purchase_order_line_id FROM debit_note_lines WHERE debit_note_id = $1 AND is_deleted = false AND purchase_order_line_id IS NOT NULL)
         ) */
+
+    const [linesResult, allocationsResult] = await Promise.all([linesPromise, allocationsPromise]);
 
     // 3. Map Allocations to individual lines accurately
     const linesWithAllocations = linesResult.rows.map((line) => {
@@ -403,6 +449,8 @@ export class DebitNoteService {
 
       return {
         ...line,
+        quantity: Number(line.quantity) || 0,
+        unit_cost: Number(line.unit_cost) || 0,
         allocations: lineAllocations,
         initialAllocations: lineAllocations,
 
@@ -417,10 +465,38 @@ export class DebitNoteService {
       };
     });
 
-    const addressResult = await pool.query(
-      `SELECT * FROM debit_note_addresses WHERE debit_note_id = $1`,
-      [id],
+    return linesWithAllocations;
+  }
+
+  static async get(companyId: string, id: string) {
+    // Header, lines (with allocations) and addresses are independent: load them in parallel
+    const orderPromise = pool.query(
+      `
+      SELECT dn.*,
+        pt.name AS payment_terms,
+        pm.name AS payment_method,
+        sm.name AS shipment_method
+      FROM debit_notes dn
+      LEFT JOIN payment_terms pt ON pt.id = dn.payment_terms_id
+      LEFT JOIN payment_method pm ON pm.id = dn.payment_method_id
+      LEFT JOIN shipment_method sm ON sm.id = dn.shipment_method_id
+      WHERE dn.id = $1 AND dn.company_id = $2
+      `,
+      [id, companyId],
     );
+    const addressPromise = pool.query(
+      `SELECT * FROM debit_note_addresses WHERE debit_note_id = $1 AND company_id = $2`,
+      [id, companyId],
+    );
+    const linesPromise = this.loadLines(pool, companyId, id);
+
+    const [orderResult, addressResult, linesWithAllocations] = await Promise.all([
+      orderPromise,
+      addressPromise,
+      linesPromise,
+    ]);
+
+    if (!orderResult.rows.length) return null;
 
     return {
       note: orderResult.rows[0],
@@ -807,10 +883,10 @@ export class DebitNoteService {
       ],
     );
 
-    // Delete existing unreferenced lines
-    const existingLinesResult = await client.query(
+    // Current lines (full rows: unchanged lines are not rewritten)
+    const existingLinesResult = await client.query<DebitNoteLineUI & { id: string }>(
       `
-        SELECT id
+        SELECT *
         FROM debit_note_lines
         WHERE debit_note_id = $1
           AND company_id = $2
@@ -819,33 +895,44 @@ export class DebitNoteService {
       [id, companyId],
     );
 
-    const existingLineIds = existingLinesResult.rows.map((x) => x.id);
-    const incomingLineIds = payload.lines.map((x) => x.id).filter(Boolean);
+    const existingLines = new Map(existingLinesResult.rows.map((row) => [String(row.id), row]));
+    const incomingLineIds = new Set(payload.lines.map((x) => x.id).filter(Boolean).map(String));
 
-    for (const existingId of existingLineIds) {
-      if (!incomingLineIds.includes(existingId)) {
-        await client.query(
-          `
-          UPDATE debit_note_lines
-          SET
-            is_deleted = true,
-            updated_at = NOW()
-          WHERE id = $1
-            AND company_id = $2
-          `,
-          [existingId, companyId],
-        );
+    // Remove deleted lines (and their draft allocations) in one statement each
+    const removedIds = [...existingLines.keys()].filter((existingId) => !incomingLineIds.has(existingId));
+    if (removedIds.length) {
+      await client.query(
+        `UPDATE debit_note_lines SET is_deleted = true, updated_at = NOW()
+          WHERE id = ANY($1::uuid[]) AND company_id = $2`,
+        [removedIds, companyId],
+      );
+      await client.query(
+        `DELETE FROM inventory_allocations
+          WHERE debit_note_line_id = ANY($1::uuid[]) AND company_id = $2 AND outbound_entry_id IS NULL`,
+        [removedIds, companyId],
+      );
+    }
 
-        // Delete draft allocation records
-        await client.query(
-          `
-          DELETE FROM inventory_allocations
-          WHERE debit_note_line_id = $1
-            AND company_id = $2
-            AND outbound_entry_id IS NULL
-          `,
-          [existingId, companyId],
-        );
+    // Draft (not yet dispatched) allocations of the kept lines, in one query
+    const keptIds = [...existingLines.keys()].filter((existingId) => incomingLineIds.has(existingId));
+    const draftsByLine = new Map<string, { id: string; source: string; qty: number }[]>();
+    if (keptIds.length) {
+      const drafts = await client.query<{
+        id: string;
+        debit_note_line_id: string;
+        source_allocation_id: string | null;
+        allocated_quantity: string;
+      }>(
+        `SELECT id::text AS id, debit_note_line_id::text AS debit_note_line_id,
+                source_allocation_id::text AS source_allocation_id, allocated_quantity
+           FROM inventory_allocations
+          WHERE debit_note_line_id = ANY($1::uuid[]) AND company_id = $2 AND outbound_entry_id IS NULL`,
+        [keptIds, companyId],
+      );
+      for (const row of drafts.rows) {
+        const list = draftsByLine.get(row.debit_note_line_id) ?? [];
+        list.push({ id: row.id, source: row.source_allocation_id || row.id, qty: Number(row.allocated_quantity || 0) });
+        draftsByLine.set(row.debit_note_line_id, list);
       }
     }
 
@@ -854,8 +941,35 @@ export class DebitNoteService {
 
     for (const line of payload.lines) {
       let savedLine: DebitNoteLineUI;
+      const existing = line.id ? existingLines.get(String(line.id)) : undefined;
 
-      if (line.id) {
+      // Every stored value already equal: no UPDATE needed
+      const lineUnchanged =
+        !!existing &&
+        sameText(existing.purchase_order_line_id, line.purchase_order_line_id) &&
+        sameText(existing.purchase_invoice_line_id, line.purchase_invoice_line_id) &&
+        sameText(existing.line_type, line.line_type) &&
+        sameText(existing.item_id, line.item_id) &&
+        sameText(existing.gl_account_id, line.gl_account_id) &&
+        sameText(existing.description, line.description) &&
+        sameText(existing.warehouse_id, line.warehouse_id) &&
+        sameText(existing.warehouse_location_id, line.warehouse_location_id) &&
+        sameText(existing.uom_id, line.uom_id) &&
+        nearly(existing.quantity, line.quantity) &&
+        nearly(existing.unit_cost, line.unit_cost) &&
+        sameText(existing.discount_type, line.discount_type || "PERCENT") &&
+        nearly(existing.discount_value, line.discount_value) &&
+        nearly(existing.discount_amount, line.discount_amount) &&
+        nearly(existing.vat_percent, line.vat_percent) &&
+        nearly(existing.vat_amount, line.vat_amount) &&
+        nearly(existing.net_amount, line.net_amount) &&
+        nearly(existing.gross_amount, line.gross_amount) &&
+        Number(existing.line_no) === lineNo &&
+        sameText(existing.energy_site_id, line.energy_site_id);
+
+      if (existing && lineUnchanged) {
+        savedLine = existing;
+      } else if (line.id) {
         const updateLineRes = await client.query(
           `
           UPDATE debit_note_lines
@@ -923,49 +1037,59 @@ export class DebitNoteService {
           throw new Error(`Line ${lineNo / 10000}: Item is required.`);
         if (!savedLine.warehouse_id)
           throw new Error(`Line ${lineNo / 10000}: Warehouse is required.`);
-
-        let effectiveAllocations = line.allocations;
-
-        // Fallback: If no allocations passed in payload for an existing line, load existing draft allocations from DB
-        if (
-          (!effectiveAllocations || effectiveAllocations.length === 0) &&
-          line.id
-        ) {
-          const existingAllocRes = await client.query(
-            `
-            SELECT 
-              COALESCE(source_allocation_id, id) AS id,
-              allocated_quantity AS return_quantity
-            FROM inventory_allocations
-            WHERE debit_note_line_id = $1 
-              AND company_id = $2 
-              AND outbound_entry_id IS NULL
-            `,
-            [line.id, companyId],
-          );
-
-          effectiveAllocations = existingAllocRes.rows;
-        }
-
-        await StockDeAllocationValidationService.validate(client, companyId, {
-          debit_note_line_id: savedLine.id,
-          required_quantity: Number(savedLine.quantity || 0),
-          allocations: effectiveAllocations ?? [],
-        });
-
         if (!savedLine.id) {
           throw new Error("Debit note line ID is missing");
         }
 
-        await this.saveLineAllocations(
-          client,
-          companyId,
-          id,
-          savedLine.id,
-          savedLine.item_id,
-          savedLine.warehouse_id,
-          line.allocations || [],
-        );
+        const drafts = line.id ? (draftsByLine.get(String(line.id)) ?? []) : [];
+        const sentAllocations = line.allocations ?? [];
+        const allocationsSent = sentAllocations.length > 0;
+
+        if (allocationsSent) {
+          // Draft ids sent back resolve to their source allocation
+          const sourceOfDraft = new Map(drafts.map((d) => [d.id, d.source]));
+          const sentSignature = allocationSignature(
+            sentAllocations.map((a) => {
+              const key = String((a as { source_allocation_id?: string }).source_allocation_id || a.id || "");
+              return { source: sourceOfDraft.get(key) ?? key, qty: Number(a.return_quantity ?? 0) };
+            }),
+          );
+
+          // Same line, same allocations: nothing to check or rewrite
+          if (lineUnchanged && sentSignature === allocationSignature(drafts)) {
+            updatedLines.push(savedLine);
+            lineNo += 10000;
+            continue;
+          }
+
+          await StockDeAllocationValidationService.validate(client, companyId, {
+            debit_note_line_id: savedLine.id,
+            required_quantity: Number(savedLine.quantity || 0),
+            allocations: sentAllocations,
+          });
+
+          await this.saveLineAllocations(
+            client,
+            companyId,
+            id,
+            savedLine.id,
+            savedLine.item_id,
+            savedLine.warehouse_id,
+            sentAllocations,
+          );
+        } else {
+          // No allocations sent: the stored draft allocations stay as they are. They are
+          // still checked against the (possibly changed) line — before, they were checked
+          // and then deleted.
+          if (!(lineUnchanged && drafts.length)) {
+            await StockDeAllocationValidationService.validate(client, companyId, {
+              debit_note_line_id: savedLine.id,
+              required_quantity: Number(savedLine.quantity || 0),
+              // The validator reads the requested quantity from allocated_quantity
+              allocations: drafts.map((d) => ({ id: d.source, allocated_quantity: d.qty, return_quantity: d.qty })) as never,
+            });
+          }
+        }
       }
 
       updatedLines.push(savedLine);
@@ -973,22 +1097,31 @@ export class DebitNoteService {
       lineNo += 10000;
     }
 
-    // Re-insert addresses
-    await client.query(
-      `DELETE FROM debit_note_addresses WHERE debit_note_id = $1`,
-      [id],
+    // Addresses: rewrite only when one of them changed
+    const incomingAddresses = [payload.primary_address, payload.billing_address, payload.shipping_address].filter(
+      (a): a is NonNullable<typeof a> => Boolean(a),
     );
+    const storedAddresses = await client.query(
+      `SELECT * FROM debit_note_addresses WHERE debit_note_id = $1 AND company_id = $2`,
+      [id, companyId],
+    );
+    const sameAddresses =
+      storedAddresses.rows.length === incomingAddresses.length &&
+      storedAddresses.rows.map(addressSignature).sort().join("\n") ===
+        incomingAddresses
+          .map((a) => addressSignature(a as unknown as Record<string, unknown>))
+          .sort()
+          .join("\n");
 
-    if (payload.primary_address) {
-      await this.insertAddress(client, id, payload.primary_address, companyId);
-    }
+    if (!sameAddresses) {
+      await client.query(
+        `DELETE FROM debit_note_addresses WHERE debit_note_id = $1`,
+        [id],
+      );
 
-    if (payload.billing_address) {
-      await this.insertAddress(client, id, payload.billing_address, companyId);
-    }
-
-    if (payload.shipping_address) {
-      await this.insertAddress(client, id, payload.shipping_address, companyId);
+      for (const address of incomingAddresses) {
+        await this.insertAddress(client, id, address, companyId);
+      }
     }
 
     return updatedLines;
@@ -1330,121 +1463,109 @@ export class DebitNoteService {
       );
     }
 
-    // 3. Insert fresh allocation records
-    for (const allocation of allocations) {
-      const returnQty = Number(allocation.return_quantity || 0);
+    // 3. Requested return per source allocation. Ids sent back may be this note's draft
+    //    rows (already deleted above): they resolve to their source allocation.
+    const wanted = allocations
+      .map((allocation) => ({ allocation, qty: Number(allocation.return_quantity || 0) }))
+      .filter((x) => x.qty > 0);
+    if (!wanted.length) return;
 
-      if (returnQty <= 0) {
-        continue;
-      }
-
+    for (const { allocation } of wanted) {
       if (!allocation.id) {
         throw new Error(
           "Each return allocation must reference a source inventory allocation",
         );
       }
+    }
 
-      // 4. Validate source allocation
-      let targetAllocationId = allocation.id;
+    const sentIds = [...new Set(wanted.map((x) => String(x.allocation.id)))];
+    const sentSources = wanted.map((x) =>
+      (x.allocation as { source_allocation_id?: string }).source_allocation_id,
+    );
 
-      // Check if passed ID is a draft debit note allocation row
-      const draftCheck = await client.query(
-        `
-        SELECT source_allocation_id 
-        FROM inventory_allocations 
-        WHERE id = $1 AND company_id = $2 AND debit_note_line_id IS NOT NULL
-        `,
-        [allocation.id, companyId],
-      );
+    // A sent id that is itself a return row of some debit note → its source
+    const draftRows = await client.query<{ id: string; source_allocation_id: string }>(
+      `SELECT id::text AS id, source_allocation_id::text AS source_allocation_id
+         FROM inventory_allocations
+        WHERE id = ANY($1::uuid[]) AND company_id = $2
+          AND debit_note_line_id IS NOT NULL AND source_allocation_id IS NOT NULL`,
+      [sentIds, companyId],
+    );
+    const sourceOfDraft = new Map(draftRows.rows.map((r) => [r.id, r.source_allocation_id]));
 
-      if (draftCheck.rows.length && draftCheck.rows[0].source_allocation_id) {
-        targetAllocationId = draftCheck.rows[0].source_allocation_id;
-      }
+    const qtyBySource = new Map<string, number>();
+    const firstSentIdOfSource = new Map<string, string>();
+    wanted.forEach(({ allocation, qty }, idx) => {
+      const sentId = String(allocation.id);
+      const source = sourceOfDraft.get(sentId) ?? sentSources[idx] ?? sentId;
+      qtyBySource.set(source, (qtyBySource.get(source) ?? 0) + qty);
+      if (!firstSentIdOfSource.has(source)) firstSentIdOfSource.set(source, sentId);
+    });
+    const sourceIds = [...qtyBySource.keys()];
 
-      // Now query root received stock allocation using targetAllocationId
-      const sourceQry = `
+    // 4. Source allocations (received stock of this item and warehouse), locked, in one query
+    const sourceResult = await client.query(
+      `
         SELECT
-          ia.id,
-
-          ia.company_id,
-          ia.item_id,
-          ia.warehouse_id,
-
-          ia.warehouse_location_id,
-
+          ia.id::text AS id,
           ia.inbound_entry_id,
-
           ia.purchase_order_line_id,
           ia.purchase_invoice_line_id,
-
+          ia.item_id,
+          ia.warehouse_id,
+          ia.warehouse_location_id,
           ia.batch_no,
           ia.bin_code,
           ia.expiry_date,
-
+          ia.date_received,
+          ia.prod_date,
           ia.allocated_quantity,
-          ia.unit_cost,
-
-          ia.status          
-
+          ia.unit_cost
         FROM inventory_allocations ia
-
-        WHERE ia.id = $1
-            AND ia.company_id = $2
-            AND ia.item_id = $3
-            AND ia.warehouse_id = $4
-
-            AND ia.debit_note_line_id IS NULL
-            AND ia.source_allocation_id IS NULL
-
-           --  AND ia.inbound_entry_id IS NOT NULL
-
-            AND ia.status = 'ACTIVE'
-
+        WHERE ia.id = ANY($1::uuid[])
+          AND ia.company_id = $2
+          AND ia.item_id = $3
+          AND ia.warehouse_id = $4
+          AND ia.debit_note_line_id IS NULL
+          AND ia.source_allocation_id IS NULL
+          AND ia.status = 'ACTIVE'
         FOR UPDATE
-        `;
+      `,
+      [sourceIds, companyId, itemId, warehouseId],
+    );
+    const sources = new Map(sourceResult.rows.map((r) => [String(r.id), r]));
 
-      const sourceResult = await client.query(sourceQry, [
-        targetAllocationId,
-        companyId,
-        itemId,
-        warehouseId,
-      ]);
-
-      if (!sourceResult.rows.length) {
+    for (const sourceId of sourceIds) {
+      if (!sources.has(sourceId)) {
         throw new Error(
-          `Source inventory allocation ${allocation.id} not found or is not a valid received stock allocation`,
+          `Source inventory allocation ${firstSentIdOfSource.get(sourceId) ?? sourceId} not found or is not a valid received stock allocation`,
         );
       }
+    }
 
-      const source = sourceResult.rows[0];
-
-      const returnedResult = await client.query(
-        `
-          SELECT
-            COALESCE(
-              SUM(allocated_quantity),
-              0
-            ) AS returned_quantity
-
+    // Already returned from each source by other debit note lines (this line's drafts were
+    // deleted above), in one query
+    const returnedResult = await client.query<{ source_allocation_id: string; returned_quantity: string }>(
+      `
+        SELECT source_allocation_id::text AS source_allocation_id,
+               COALESCE(SUM(allocated_quantity), 0) AS returned_quantity
           FROM inventory_allocations
+         WHERE source_allocation_id = ANY($1::uuid[])
+           AND company_id = $2
+           AND status = 'ACTIVE'
+           AND debit_note_line_id IS NOT NULL
+         GROUP BY source_allocation_id
+      `,
+      [sourceIds, companyId],
+    );
+    const returnedBySource = new Map(
+      returnedResult.rows.map((r) => [r.source_allocation_id, Number(r.returned_quantity || 0)]),
+    );
 
-          WHERE source_allocation_id = $1
-            AND company_id = $2
-            AND status = 'ACTIVE'
-
-            AND debit_note_line_id IS NOT NULL
-          `,
-        [source.id, companyId],
-      );
-
-      const alreadyReturned = Number(
-        returnedResult.rows[0]?.returned_quantity || 0,
-      );
-
-      const originalQty = Number(source.allocated_quantity || 0);
-
-      const availableQty = originalQty - alreadyReturned;
-
+    for (const sourceId of sourceIds) {
+      const source = sources.get(sourceId);
+      const returnQty = qtyBySource.get(sourceId) ?? 0;
+      const availableQty = Number(source.allocated_quantity || 0) - (returnedBySource.get(sourceId) ?? 0);
       if (returnQty > availableQty + 0.000001) {
         throw new Error(
           `Cannot return ${returnQty} units from batch ${
@@ -1452,71 +1573,67 @@ export class DebitNoteService {
           }. Only ${Math.max(0, availableQty)} units remain available.`,
         );
       }
+    }
 
-      // 5. Create draft DN allocation
+    // 5. Draft return allocations, one INSERT for all sources. Received / production dates
+    //    are copied from the source (they used to be stored empty).
+    const values: unknown[] = [];
+    const rowsSql = sourceIds.map((sourceId) => {
+      const source = sources.get(sourceId);
+      const returnQty = qtyBySource.get(sourceId) ?? 0;
+      const row = [
+        companyId,
+        source.inbound_entry_id,
+        debitNoteLineId,
+        source.id,
+        source.purchase_order_line_id,
+        source.purchase_invoice_line_id,
+        source.item_id,
+        source.warehouse_id,
+        source.warehouse_location_id,
+        source.batch_no,
+        source.bin_code,
+        source.expiry_date || null,
+        source.date_received || null,
+        source.prod_date || null,
+        returnQty,
+        source.unit_cost,
+        returnQty * Number(source.unit_cost || 0),
+      ];
+      const start = values.length;
+      values.push(...row);
+      const p = (n: number) => `$${start + n}`;
+      return `(${p(1)}, NULL, ${p(2)}, ${p(3)}, ${p(4)}, ${p(5)}, ${p(6)}, ${p(7)}, ${p(8)}, ${p(9)}, ${p(10)}, ${p(11)}, ${p(12)}, ${p(13)}, ${p(14)}, ${p(15)}, ${p(16)}, ${p(17)}, 'FIFO', 'ACTIVE')`;
+    });
 
-      await client.query(
-        `
+    await client.query(
+      `
         INSERT INTO inventory_allocations (
           company_id,
-
           outbound_entry_id,
           inbound_entry_id,
-
           debit_note_line_id,
           source_allocation_id,
-
           purchase_order_line_id,
           purchase_invoice_line_id,
-
           item_id,
           warehouse_id,
           warehouse_location_id,
-
           batch_no,
           bin_code,
-
           expiry_date,
           date_received,
           prod_date,
-
           allocated_quantity,
           unit_cost,
           total_cost,
-
           allocation_method,
           status
         )
-        VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 'FIFO', 'ACTIVE')
-        `,
-        [
-          companyId,
-
-          source.inbound_entry_id,
-          debitNoteLineId,
-          source.id,
-
-          source.purchase_order_line_id,
-          source.purchase_invoice_line_id,
-
-          source.item_id,
-          source.warehouse_id,
-          source.warehouse_location_id,
-
-          source.batch_no,
-          source.bin_code,
-
-          source.expiry_date === "" ? null : source.expiry_date || null,
-          source.date_received === "" ? null : source.date_received || null,
-          source.prod_date === "" ? null : source.prod_date || null,
-
-          returnQty,
-          source.unit_cost,
-
-          returnQty * Number(source.unit_cost || 0),
-        ],
-      );
-    }
+        VALUES ${rowsSql.join(",\n")}
+      `,
+      values,
+    );
   }
 
   /**

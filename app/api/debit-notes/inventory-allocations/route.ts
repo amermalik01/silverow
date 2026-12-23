@@ -80,7 +80,8 @@ export async function GET(req: NextRequest) {
           ON wl.id = ia.warehouse_location_id
         WHERE ia.company_id = $1
           AND ia.debit_note_line_id = $2
-          AND ia.status = 'ACTIVE'
+          -- Posted / dispatched notes show their return rows whatever their status
+          AND (ia.status = 'ACTIVE' OR rdn_current.is_posted = true OR rdn_current.is_dispatched = true)
           AND ia.source_allocation_id IS NOT NULL
         ORDER BY source.created_at, source.id
         `;

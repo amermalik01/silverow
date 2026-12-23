@@ -2,7 +2,7 @@
 
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { memo, useState, useMemo, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@iconify/react";
@@ -26,6 +26,11 @@ type FetchLinesAPIResponse = {
 
 import DebitNoteLines from "./DebitNoteLines";
 import { OrderFormTabs } from "./OrderFormTabs";
+import { cachedJson } from "../purchase-orders/utils/poCache";
+import { useStableCallback } from "../purchase-orders/utils/useStableCallback";
+
+// Tabs re-render only when their own props change (not on every line edit)
+const MemoOrderFormTabs = memo(OrderFormTabs);
 
 import SupplierLookupModal, {
   SupplierLookupItem,
@@ -266,19 +271,16 @@ export const DebitNoteForm: React.FC<Props> = ({
   }, [id]);
 
   useEffect(() => {
-    async function loadMasterData() {
-      try {
-        const res = await fetch("/api/debit-notes/master-data");
-        if (!res.ok) throw new Error();
-
-        const data = await res.json();
-        setMasterData(data);
-      } catch (err) {
-        console.error(err);
-      }
-    }
-
-    loadMasterData();
+    let alive = true;
+    // Cached for 5 minutes in this tab: reopening notes doesn't reload it
+    cachedJson<DebitNoteMasterData>("/api/debit-notes/master-data")
+      .then((data) => {
+        if (alive) setMasterData(data);
+      })
+      .catch((err) => console.error(err));
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const refreshLines = async () => {
@@ -935,49 +937,30 @@ export const DebitNoteForm: React.FC<Props> = ({
 
       const targetId = id || result?.data?.id;
 
-      if (targetId) {
-        // Re-fetch persisted lines to update local state with database UUIDs
-        const linesRes = await fetch(`/api/debit-notes/${targetId}/lines`);
-        const linesData = await linesRes.json();
-        // if (linesData.lines) {
-        //   setLines(linesData.lines);
-        // }
-
-        if (linesData.lines) {
-          const formattedLines: DebitNoteLineUI[] = linesData.lines.map(
-            (line: DebitNoteLineUI) => ({
-              ...line,
-              _stableKey:
-                line._stableKey || line.id || `line-${crypto.randomUUID()}`,
-              allocations:
-                line.allocations ??
-                line.stock_allocations ??
-                line.po_line_allocations ??
-                [],
-              initialAllocations:
-                line.initialAllocations ??
-                line.allocations ??
-                line.stock_allocations ??
-                line.po_line_allocations ??
-                [],
-            }),
-          );
-
-          setLines(formattedLines);
-        }
-      }
-
       if (id) {
-        // Toggle back to View Mode after saving existing PO
-        setIsEditMode(false);
-        router.refresh();
-      } else {
-        router.replace(
-          `/${slug}/purchases/debit-notes/${result?.data.id}/edit`,
+        // The save response carries the saved lines (ids, names, allocations): no second
+        // request needed
+        const savedLines: DebitNoteLineUI[] = result?.data?.lines ?? [];
+        setLines(
+          savedLines.map((line) => ({
+            ...line,
+            _stableKey: line._stableKey || line.id || `line-${crypto.randomUUID()}`,
+            allocations: line.allocations ?? [],
+            initialAllocations: line.initialAllocations ?? line.allocations ?? [],
+          })),
         );
+
+        // Toggle back to View Mode after saving
+        setIsEditMode(false);
+      } else if (targetId) {
+        // The edit page loads the new note itself
+        router.replace(`/${slug}/purchases/debit-notes/${targetId}/edit`);
       }
     } catch (err) {
-      if (err instanceof Error) setValidationErrors([err.message]);
+      if (err instanceof Error) {
+        setValidationErrors([err.message]);
+        toast.error(err.message);
+      }
     } finally {
       setSaving(false);
       hide();
@@ -1296,6 +1279,24 @@ export const DebitNoteForm: React.FC<Props> = ({
 
   const inputNotesStyle =
     "w-full min-h-[64px] rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60";
+
+  // Only the header fields the lines use: header typing doesn't re-render the lines table
+  const lineContext = useMemo<Partial<DebitNote>>(
+    () => ({
+      supplier_id: note.supplier_id,
+      vat_business_posting_group_id: note.vat_business_posting_group_id,
+      purchase_posting_group_id: note.purchase_posting_group_id,
+    }),
+    [note.supplier_id, note.vat_business_posting_group_id, note.purchase_posting_group_id],
+  );
+
+  // Stable handlers for the memoised children (always run the latest version)
+  const stableRefreshLines = useStableCallback(refreshLines);
+  const stableUpdateField = useStableCallback(updateField) as typeof updateField;
+  const stableGeneralSupplierSelect = useStableCallback(handleGeneralSupplierSelection);
+  const stableInvoicingSupplierSelect = useStableCallback(handleInvoicingSupplierSelection);
+  const stableShippingAgentSelect = useStableCallback(handleShippingAgentSelection);
+  const stablePurchaserSelect = useStableCallback(handlePurchaserSelection);
 
   const inputStyle =
     "w-full col-span-8 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60";
@@ -1634,7 +1635,7 @@ export const DebitNoteForm: React.FC<Props> = ({
         </div>
 
         <div className="p-4">
-          <OrderFormTabs
+          <MemoOrderFormTabs
             activeTab={activeTab}
             note={note}
             primaryAddress={primaryAddress}
@@ -1646,13 +1647,13 @@ export const DebitNoteForm: React.FC<Props> = ({
             currencyConfig={currencyConfig}
             setCurrencyConfig={setCurrencyConfig}
             masterData={masterData}
-            updateField={updateField}
-            onGeneralSupplierSelect={handleGeneralSupplierSelection}
-            onInvoicingSupplierSelect={handleInvoicingSupplierSelection}
+            updateField={stableUpdateField}
+            onGeneralSupplierSelect={stableGeneralSupplierSelect}
+            onInvoicingSupplierSelect={stableInvoicingSupplierSelect}
             setLocationModalOpen={setLocationModalOpen}
             setPiModalOpen={setPiModalOpen}
-            onShippingAgentSelect={handleShippingAgentSelection}
-            setPurchaserModalOpen={handlePurchaserSelection}
+            onShippingAgentSelect={stableShippingAgentSelect}
+            setPurchaserModalOpen={stablePurchaserSelect}
             labelStyle={labelStyle}
             inputStyle={inputStyle}
             inputDateStyle={inputDateStyle}
@@ -1668,8 +1669,8 @@ export const DebitNoteForm: React.FC<Props> = ({
             lines={lines}
             setLines={setLines}
             isReadonly={isFormDisabled}
-            debitNote={note}
-            refreshLines={refreshLines}
+            debitNote={lineContext}
+            refreshLines={stableRefreshLines}
           />
         </div>
 

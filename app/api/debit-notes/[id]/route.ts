@@ -109,15 +109,14 @@ export async function PUT(req: NextRequest, { params }: RouteContext) {
 
     await client.query("BEGIN");
 
-    const dbLines = await DebitNoteService.update(
-      client,
-      companyId,
-      id,
-      normalizedPayload,
-    );
+    await DebitNoteService.update(client, companyId, id, normalizedPayload);
+
+    // The saved lines, complete (names, remaining quantity, allocations), so the form
+    // doesn't need a second request after saving
+    const lines = await DebitNoteService.loadLines(client, companyId, id);
 
     await client.query("COMMIT");
-    return NextResponse.json({ success: true, data: { lines: dbLines } });
+    return NextResponse.json({ success: true, data: { lines } });
   } catch (err) {
     await client.query("ROLLBACK");
     console.error("Debit note update transactional engine crash:", err);

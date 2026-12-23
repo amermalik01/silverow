@@ -66,7 +66,7 @@ export class DebitNotePostingService {
 
       // 2. Fetch active Debit Note lines
       const linesResult = await client.query(
-        `SELECT id, item_id, gl_account_id, warehouse_id, quantity, unit_cost, discount_amount, description, tax_percent, tax_amount, net_amount, gross_amount, line_type
+        `SELECT id, item_id, gl_account_id, warehouse_id, quantity, unit_cost, discount_amount, description, vat_percent, vat_amount, net_amount, gross_amount, line_type
          FROM debit_note_lines 
          WHERE debit_note_id = $1 AND company_id = $2 AND is_deleted = false`,
         [debitNoteId, companyId],
@@ -123,7 +123,8 @@ export class DebitNotePostingService {
         //   line.net_amount ||
         //     Number(line.quantity || 0) * Number(line.unit_cost || 0),
         // );
-        const vatAmt = Number(line.tax_amount || 0);
+        // Line VAT lives in vat_amount (the legacy tax_amount column was never filled by the save)
+        const vatAmt = Number(line.vat_amount || 0);
 
         calculatedNetSum += netAmt;
         calculatedVatSum += vatAmt;
