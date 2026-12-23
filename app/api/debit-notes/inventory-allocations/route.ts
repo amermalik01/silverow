@@ -49,6 +49,7 @@ export async function GET(req: NextRequest) {
           ia.warehouse_id,
           ia.batch_no,
           ia.bin_code,
+          ia.serial_no,
           TO_CHAR(ia.expiry_date, 'YYYY-MM-DD') AS expiry_date,
           ia.allocated_quantity AS return_quantity,
           ia.unit_cost,

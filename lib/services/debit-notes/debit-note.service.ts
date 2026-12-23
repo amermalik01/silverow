@@ -9,6 +9,7 @@ import {
   DebitNoteLine,
   DebitNoteLineUI,
   DebitNotePayload,
+  StockDispatchLine,
 } from "@/types/debit-note";
 import { DebitNotePayloadSchema } from "@/lib/validations/debit-note.schema";
 import { StockDeAllocationRecord } from "@/app/components/shared/modals/StockDeAllocationModal";
@@ -351,6 +352,7 @@ export class DebitNoteService {
 
         ia.batch_no,
         ia.bin_code,
+        ia.serial_no,
 
         TO_CHAR(ia.expiry_date, 'YYYY-MM-DD') AS expiry_date,
         ia.unit_cost,
@@ -425,6 +427,7 @@ export class DebitNoteService {
 
           batch_no: alloc.batch_no || "",
           bin_code: alloc.bin_code || "",
+          serial_no: alloc.serial_no || "",
 
           location_id: alloc.location_id || "",
           location_name: alloc.location_name || "",
@@ -1395,6 +1398,113 @@ export class DebitNoteService {
     );
   }
 
+  /**
+   * Dispatch lines for the open quantity of debit note lines, split by the return
+   * allocations chosen in the de-allocation modal: each carries the location, batch, bin,
+   * serial and use-by date of its batch, so the stock outbound takes exactly that stock.
+   * Quantity without an allocation (none chosen) goes out as one line without lot details,
+   * as before.
+   */
+  static async buildDispatchLines(
+    client: PoolClient,
+    companyId: string,
+    lines: {
+      id: string;
+      item_id: string;
+      warehouse_id: string | null;
+      quantity: number | string;
+      returned_quantity: number | string | null;
+      unit_cost: number | string | null;
+      discount_amount: number | string | null;
+    }[],
+    fallbackWarehouseId?: string | null,
+  ): Promise<StockDispatchLine[]> {
+    if (!lines.length) return [];
+
+    const allocationResult = await client.query<{
+      debit_note_line_id: string;
+      warehouse_location_id: string | null;
+      batch_no: string | null;
+      bin_code: string | null;
+      serial_no: string | null;
+      expiry_date: string | null;
+      date_received: string | null;
+      prod_date: string | null;
+      allocated_quantity: string;
+    }>(
+      `
+      SELECT debit_note_line_id::text AS debit_note_line_id,
+             warehouse_location_id::text AS warehouse_location_id,
+             batch_no, bin_code, serial_no,
+             TO_CHAR(expiry_date, 'YYYY-MM-DD') AS expiry_date,
+             TO_CHAR(date_received, 'YYYY-MM-DD') AS date_received,
+             TO_CHAR(prod_date, 'YYYY-MM-DD') AS prod_date,
+             allocated_quantity
+        FROM inventory_allocations
+       WHERE company_id = $1
+         AND debit_note_line_id = ANY($2::uuid[])
+         AND source_allocation_id IS NOT NULL
+         AND status = 'ACTIVE'
+       ORDER BY created_at, id
+      `,
+      [companyId, lines.map((l) => l.id)],
+    );
+
+    const byLine = new Map<string, typeof allocationResult.rows>();
+    for (const row of allocationResult.rows) {
+      const list = byLine.get(row.debit_note_line_id) ?? [];
+      list.push(row);
+      byLine.set(row.debit_note_line_id, list);
+    }
+
+    const out: StockDispatchLine[] = [];
+    for (const line of lines) {
+      const lineQty = Number(line.quantity || 0);
+      let alreadyReturned = Number(line.returned_quantity || 0);
+      let open = lineQty - alreadyReturned;
+      if (open <= 0.000001) continue;
+
+      // Unit cost net of the line discount (as before)
+      const discountPerUnit = Number(line.discount_amount || 0) / (lineQty || 1);
+      const unitCost = Number(line.unit_cost || 0) - discountPerUnit;
+      const base = {
+        debit_note_line_id: String(line.id),
+        item_id: line.item_id,
+        warehouse_id: String(line.warehouse_id || fallbackWarehouseId || ""),
+        unit_cost: unitCost,
+      };
+
+      for (const a of byLine.get(String(line.id)) ?? []) {
+        let qty = Number(a.allocated_quantity || 0);
+        // Batches already sent out by an earlier (partial) dispatch come first
+        const skip = Math.min(alreadyReturned, qty);
+        alreadyReturned -= skip;
+        qty -= skip;
+        const take = Math.min(qty, open);
+        if (take <= 0.000001) continue;
+        open -= take;
+        out.push({
+          ...base,
+          line_no: out.length + 1,
+          location_id: a.warehouse_location_id || undefined,
+          batch_no: a.batch_no || undefined,
+          bin_code: a.bin_code || undefined,
+          serial_no: a.serial_no || undefined,
+          expiry_date: a.expiry_date || undefined,
+          date_received: a.date_received || undefined,
+          prod_date: a.prod_date || undefined,
+          quantity: Number(take.toFixed(6)),
+        });
+        if (open <= 0.000001) break;
+      }
+
+      if (open > 0.000001) {
+        out.push({ ...base, line_no: out.length + 1, quantity: Number(open.toFixed(6)) });
+      }
+    }
+    return out;
+  }
+
   static async saveLineAllocations(
     client: PoolClient,
     companyId: string,
@@ -1516,6 +1626,7 @@ export class DebitNoteService {
           ia.warehouse_location_id,
           ia.batch_no,
           ia.bin_code,
+          ia.serial_no,
           ia.expiry_date,
           ia.date_received,
           ia.prod_date,
@@ -1593,6 +1704,7 @@ export class DebitNoteService {
         source.warehouse_location_id,
         source.batch_no,
         source.bin_code,
+        source.serial_no || null,
         source.expiry_date || null,
         source.date_received || null,
         source.prod_date || null,
@@ -1603,7 +1715,7 @@ export class DebitNoteService {
       const start = values.length;
       values.push(...row);
       const p = (n: number) => `$${start + n}`;
-      return `(${p(1)}, NULL, ${p(2)}, ${p(3)}, ${p(4)}, ${p(5)}, ${p(6)}, ${p(7)}, ${p(8)}, ${p(9)}, ${p(10)}, ${p(11)}, ${p(12)}, ${p(13)}, ${p(14)}, ${p(15)}, ${p(16)}, ${p(17)}, 'FIFO', 'ACTIVE')`;
+      return `(${p(1)}, NULL, ${p(2)}, ${p(3)}, ${p(4)}, ${p(5)}, ${p(6)}, ${p(7)}, ${p(8)}, ${p(9)}, ${p(10)}, ${p(11)}, ${p(12)}, ${p(13)}, ${p(14)}, ${p(15)}, ${p(16)}, ${p(17)}, ${p(18)}, 'FIFO', 'ACTIVE')`;
     });
 
     await client.query(
@@ -1621,6 +1733,7 @@ export class DebitNoteService {
           warehouse_location_id,
           batch_no,
           bin_code,
+          serial_no,
           expiry_date,
           date_received,
           prod_date,

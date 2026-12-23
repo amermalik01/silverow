@@ -98,25 +98,9 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
           exchange_rate: body.exchange_rate,
           userId,
         },
-        lines: unfulfilledLines.map((line, idx) => {
-          const remainingQty =
-            Number(line.quantity || 0) - Number(line.returned_quantity || 0);
-          const rawCost = Number(line.unit_cost || 0);
-          const totalLineQty = Number(line.quantity || 1);
-          const totalDiscount = Number(line.discount_amount || 0);
-
-          const discountPerUnit = totalDiscount / totalLineQty;
-          const netUnitCost = rawCost - discountPerUnit;
-
-          return {
-            line_no: idx + 1,
-            debit_note_line_id: line.id,
-            item_id: line.item_id,
-            warehouse_id: line.warehouse_id || body.warehouse_id,
-            quantity: remainingQty,
-            unit_cost: netUnitCost,
-          };
-        }),
+        // One dispatch line per batch chosen in the de-allocation modal (location, batch,
+        // bin, serial, use-by), so the stock outbound takes exactly that stock
+        lines: await DebitNoteService.buildDispatchLines(client, companyId, unfulfilledLines, body.warehouse_id),
       };
 
 

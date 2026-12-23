@@ -140,6 +140,7 @@ const normalizeAllocation = (
 
     batch_no: allocation.batch_no || "",
     bin_code: allocation.bin_code || "",
+    serial_no: allocation.serial_no || "",
 
     expiry_date: allocation.expiry_date
       ? String(allocation.expiry_date).split("T")[0]
@@ -540,6 +541,7 @@ export default function StockDeAllocationModal({
                   <th className="w-56 px-3 py-2.5">Storage Location</th>
                   <th className="px-3 py-2.5">Batch / Lot</th>
                   <th className="px-3 py-2.5">Bin</th>
+                  <th className="px-3 py-2.5">Serial No.</th>
                   <th className="w-32 px-3 py-2.5">Use By</th>
                   <th className="w-24 px-3 py-2.5 text-right">Original</th>
                   <th className="w-32 px-3 py-2.5 text-right">Already Returned</th>
@@ -551,14 +553,14 @@ export default function StockDeAllocationModal({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {loading ? (
                   <tr>
-                    <td colSpan={9} className="px-3 py-8 text-center text-slate-400">
+                    <td colSpan={10} className="px-3 py-8 text-center text-slate-400">
                       <Icon icon="tabler:loader-2" className="mr-2 inline animate-spin" />
                       Loading allocations...
                     </td>
                   </tr>
                 ) : visibleRows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-3 py-8 text-center text-slate-400">
+                    <td colSpan={10} className="px-3 py-8 text-center text-slate-400">
                       {isReadonly
                         ? "No de-allocated stock on this line."
                         : "No available stock allocations found for this item."}
@@ -577,6 +579,7 @@ export default function StockDeAllocationModal({
                       <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">{row.location_name || "—"}</td>
                       <td className="px-3 py-2 font-mono text-xs">{row.batch_no || "—"}</td>
                       <td className="px-3 py-2 font-mono text-xs">{row.bin_code || "—"}</td>
+                      <td className="px-3 py-2 font-mono text-xs">{row.serial_no || "—"}</td>
                       <td className="px-3 py-2">{row.expiry_date || "—"}</td>
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">{row.allocated_quantity}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-amber-700 dark:text-amber-400">{row.returned_quantity}</td>
