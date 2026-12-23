@@ -57,10 +57,28 @@ type Props = {
   onChanged?: () => void;
   /** Upload area and file list side by side (parties do this by default). */
   sideBySide?: boolean;
+  /**
+   * Fits a fixed-height tab panel (order documents do this by default): one-line header with a
+   * folder filter, a short upload box and the file list side by side. Only the file list scrolls.
+   */
+  compact?: boolean;
 };
 
 /** Modules whose records are parties (share the "parties" folder set). */
 const PARTY_MODULES = ["crm", "srm", "customer", "supplier", "finance"];
+
+/** Order documents: upload area and file listing side by side, like the parties. */
+const ORDER_MODULES = [
+  "purchase_order",
+  "purchase_invoice",
+  "purchase_receipt",
+  "debit_note",
+  "sales_order",
+  "sales_quote",
+  "sales_invoice",
+  "sales_return",
+  "credit_note",
+];
 
 export type AttachmentFolderOption = {
   id: string;
@@ -137,6 +155,7 @@ export default function AttachmentsTab({
   manageFolders = false,
   allowDelete = false,
   sideBySide: sideBySideProp,
+  compact: compactProp,
   title = "Attachments",
   emptyText,
   uploadHint = "Drag & drop files here or click to browse • PDF, Excel, Word, Images (max 10 MB)",
@@ -166,8 +185,11 @@ export default function AttachmentsTab({
 
   /* Folders: per module, configurable at runtime (Manage folders) */
   const isPartyModule = PARTY_MODULES.includes(module.toLowerCase());
-  /* Parties (and modules that ask for it) get the upload area and the listing side by side */
-  const sideBySide = (sideBySideProp ?? isPartyModule) && !readonly;
+  /* Parties, order documents (and modules that ask for it) get the upload area and the listing side by side */
+  const isOrderModule = ORDER_MODULES.includes(module.toLowerCase());
+  const sideBySide = (sideBySideProp ?? (isPartyModule || isOrderModule)) && !readonly;
+  /* Order documents: fits the form's fixed-height tab panel, only the file list scrolls */
+  const compact = compactProp ?? isOrderModule;
   const [folders, setFolders] = useState<AttachmentFolderOption[]>([]);
   const [manageOpen, setManageOpen] = useState(false);
   const [maxFolders, setMaxFolders] = useState(8);
@@ -431,8 +453,247 @@ export default function AttachmentsTab({
   const cardClass =
     "rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#11161D] shadow-2xs transition-colors";
 
+  /* ---------------------------------------------------------------- compact (order documents) */
+  const compactView = (
+    <div className="flex h-[178px] min-h-0 flex-col gap-2">
+      {/* One-line header (178px = the order forms' 210px tab panel less its padding) */}
+      <div className="flex shrink-0 items-center justify-between gap-2">
+        <div className="flex shrink-0 items-center gap-2">
+          <Icon icon="tabler:paperclip" className="shrink-0 text-xl text-emerald-800" />
+          <h3 className="text-sm font-semibold text-black dark:text-slate-100">{title}</h3>
+          <span className="rounded-full border border-emerald-200/70 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-400">
+            {files.length} {files.length === 1 ? "file" : "files"}
+          </span>
+        </div>
+        {/* Folder chips: click to show a folder's files, drop a file on one to move it there */}
+        {showFolders && displayFolders.length > 0 && (
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-1 py-0.5 [scrollbar-width:thin]">
+            {displayFolders.map((folderName) => {
+              const count = folderCounts[folderName.toLowerCase()] || 0;
+              const active = activeFolderFilter === folderName;
+              const canDrop = !!draggingId && folderNames.includes(folderName);
+              const isDropTarget = canDrop && dropFolder === folderName;
+              return (
+                <button
+                  key={folderName}
+                  type="button"
+                  onDragOver={(event) => {
+                    if (!canDrop) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    if (dropFolder !== folderName) setDropFolder(folderName);
+                  }}
+                  onDragLeave={() => {
+                    if (dropFolder === folderName) setDropFolder(null);
+                  }}
+                  onDrop={(event) => {
+                    if (!canDrop) return;
+                    event.preventDefault();
+                    const fileId = event.dataTransfer.getData("application/x-attachment-id") || draggingId;
+                    endDrag();
+                    if (fileId) void moveFile(fileId, folderName);
+                  }}
+                  onClick={() => {
+                    setSelectedFolder(folderName);
+                    setActiveFolderFilter((prev) => (prev === folderName ? null : folderName));
+                  }}
+                  title={`${folderName} (${count} ${count === 1 ? "file" : "files"})${canMoveFiles ? " – drop a file here to move it" : ""}`}
+                  className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-semibold transition ${
+                    isDropTarget
+                      ? "scale-105 border-emerald-500 bg-emerald-100 text-emerald-800 ring-2 ring-emerald-500"
+                      : canDrop
+                        ? "border-dashed border-emerald-400 bg-white text-emerald-800 dark:bg-slate-950"
+                        : active
+                          ? "border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+                  }`}
+                >
+                  <Icon icon={isDropTarget ? "tabler:folder-down" : active ? "tabler:folder-open" : "tabler:folder"} className="text-sm text-emerald-700" />
+                  <span className="max-w-[110px] truncate">{folderName}</span>
+                  <span className="tabular-nums text-[10px] font-medium text-slate-400">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="flex shrink-0 items-center gap-2">
+          {!readonly && showFolders && (
+            <button
+              type="button"
+              onClick={() => setManageOpen(true)}
+              title={`Add, rename, re-order or delete folders (max ${maxFolders})`}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-300 px-2 text-xs font-semibold text-slate-700 hover:border-emerald-600 hover:text-emerald-700 dark:border-slate-700 dark:text-slate-300"
+            >
+              <Icon icon="tabler:folder-cog" className="text-sm" />
+              Folders
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className={`grid min-h-0 flex-1 gap-3 ${readonly ? "grid-cols-1" : "grid-cols-1 md:grid-cols-[minmax(240px,2fr)_3fr]"}`}>
+        {/* Upload */}
+        {!readonly && (
+          <div className="flex min-h-0 flex-col justify-between rounded-xl border border-dashed border-emerald-400/80 bg-emerald-50/20 p-2.5 dark:border-emerald-800/80 dark:bg-[#11161D]">
+            <UploadDropzone
+              endpoint="attachmentUploader"
+              input={{ module, recordId, folder: selectedFolder }}
+              config={{ mode: "auto" }}
+              onUploadBegin={() => {
+                setUploading(true);
+                setUploadComplete(false);
+                onRequestEdit?.();
+              }}
+              onClientUploadComplete={() => {
+                setUploading(false);
+                setUploadComplete(true);
+                loadFiles();
+                onChanged?.();
+                window.setTimeout(() => setUploadComplete(false), 2500);
+              }}
+              onUploadError={(error: Error) => {
+                setUploading(false);
+                setUploadComplete(false);
+                console.error(`Upload error: ${error.message}`);
+              }}
+              appearance={{
+                container: "w-full min-h-0 flex-1 border-0 bg-transparent p-0 m-0 gap-1 flex flex-col items-center justify-center",
+                uploadIcon: "h-6 w-6 text-emerald-700",
+                label: "text-xs font-bold text-black dark:text-slate-100 cursor-pointer mt-0",
+                allowedContent: "text-[10px] text-slate-500 dark:text-slate-400 h-auto",
+                button: [
+                  "h-7 px-3 rounded-md text-xs font-semibold text-white mt-1",
+                  uploading ? "bg-slate-400 cursor-not-allowed" : "bg-emerald-700 hover:bg-emerald-800",
+                ].join(" "),
+              }}
+              content={{
+                uploadIcon: <Icon icon="tabler:cloud-upload" className="text-2xl text-emerald-700" />,
+                label: uploading ? "Uploading..." : uploadComplete ? "Upload complete" : "Drop files here or browse",
+                allowedContent: "PDF, Excel, Word, Images · max 10 MB",
+                button: uploading ? "Uploading..." : "Upload Files",
+              }}
+            />
+            {showFolders && (
+              <label className="mt-1.5 flex shrink-0 items-center gap-2 border-t border-emerald-200/60 pt-1.5 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:text-slate-300">
+                <span className="whitespace-nowrap">
+                  Save to <span className="text-red-500">*</span>
+                </span>
+                <select
+                  value={selectedFolder}
+                  disabled={uploading}
+                  onChange={(e) => setSelectedFolder(e.target.value)}
+                  className="h-7 min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-black outline-none focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                >
+                  {folderNames.map((folder) => (
+                    <option key={folder} value={folder}>
+                      {folder}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+
+        {/* Files: the only part that scrolls */}
+        <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white dark:border-slate-800/90 dark:bg-[#11161D]">
+          <div className="flex shrink-0 items-center justify-between border-b border-slate-200/80 px-3 py-1.5 text-xs font-semibold text-black dark:border-slate-800 dark:text-slate-200">
+            <span className="flex items-center gap-1.5">
+              <Icon icon="tabler:files" className="text-base text-emerald-800" />
+              {activeFolderFilter ? `${activeFolderFilter} (${visibleFiles.length})` : `All Files (${visibleFiles.length})`}
+            </span>
+            <span className="flex min-w-0 items-center gap-2">
+              {moveMessage ? (
+                <span className={`truncate font-semibold ${moveMessage.tone === "ok" ? "text-emerald-700" : "text-red-600"}`}>{moveMessage.text}</span>
+              ) : canMoveFiles && files.length > 0 ? (
+                <span className="hidden truncate font-normal text-slate-500 lg:inline">
+                  <Icon icon="tabler:drag-drop" className="mr-1 inline text-sm text-emerald-700" />
+                  {draggingId ? "Drop on a folder above" : "Drag a file onto a folder to move it"}
+                </span>
+              ) : null}
+              {activeFolderFilter && (
+                <button type="button" onClick={() => setActiveFolderFilter(null)} className="shrink-0 text-emerald-700 hover:underline">
+                  Show all
+                </button>
+              )}
+            </span>
+          </div>
+          <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2">
+            {loading ? (
+              <p className="animate-pulse py-4 text-center text-xs text-slate-400">Loading files...</p>
+            ) : visibleFiles.length === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-400">
+                {activeFolderFilter ? `No files in "${activeFolderFilter}".` : (emptyText ?? "No files attached yet.")}
+              </p>
+            ) : (
+              visibleFiles.map((item) => {
+                const previewable = isPreviewable(item.mime_type);
+                const draggable = canMoveFiles && !!item.id && movingId !== item.id;
+                return (
+                  <div
+                    key={item.id || item.file_key || item.file_name}
+                    draggable={draggable}
+                    onDragStart={(event) => {
+                      if (!item.id) return;
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("application/x-attachment-id", item.id);
+                      setDraggingId(item.id);
+                    }}
+                    onDragEnd={endDrag}
+                    title={draggable ? "Drag onto a folder to move this file" : undefined}
+                    className={`flex items-center gap-2.5 rounded-lg border border-slate-200/80 px-2.5 py-1.5 transition-colors hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700 ${
+                      draggable ? "cursor-grab active:cursor-grabbing" : ""
+                    } ${draggingId === item.id ? "opacity-50 ring-1 ring-emerald-400" : ""} ${movingId === item.id ? "animate-pulse" : ""}`}
+                  >
+                    {draggable && <Icon icon="tabler:grip-vertical" className="-ml-1 shrink-0 text-base text-slate-400" aria-hidden />}
+                    <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border text-[9px] font-bold ${getFileIconColor(item.mime_type)}`}>
+                      {getFileTypeLabel(item.file_name, item.mime_type)}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-black dark:text-slate-100" title={item.file_name}>
+                        {item.file_name}
+                      </p>
+                      <p className="truncate text-[10px] tabular-nums text-slate-500 dark:text-slate-400">
+                        {inferFolderFromFile(item, folderNames, isPartyModule)}
+                        {item.file_size ? ` · ${formatFileSize(item.file_size)}` : ""}
+                        {` · ${item.created_by_name || "Unknown"} · ${formatDate(item.created_at)}`}
+                      </p>
+                    </div>
+                    {item.file_path && (
+                      <a
+                        href={item.file_path}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={previewable ? "View" : "Open"}
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-emerald-200/70 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-400"
+                      >
+                        <Icon icon={previewable ? "tabler:eye" : "tabler:external-link"} className="text-sm" />
+                      </a>
+                    )}
+                    {!readonly && item.id && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteClick(item)}
+                        disabled={deletingId === item.id}
+                        title="Delete"
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-red-200/70 bg-red-50 text-red-600 hover:bg-red-100 disabled:opacity-50 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-400"
+                      >
+                        <Icon icon={deletingId === item.id ? "tabler:loader-2" : "tabler:trash"} className={`text-sm ${deletingId === item.id ? "animate-spin" : ""}`} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <>
+      {compact ? compactView : (
       <div className="space-y-4">
         {/* Section Header */}
         <div className="flex items-center justify-between gap-3">
@@ -855,7 +1116,7 @@ export default function AttachmentsTab({
           );
 
           if (sideBySide) {
-            /* Parties: upload and listing side by side, same height, scrolling */
+            /* Parties and order documents: upload and listing side by side, same height, scrolling */
             return (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:h-[460px]">
                 <div className="min-h-0 lg:h-full">{uploadCard}</div>
@@ -895,6 +1156,7 @@ export default function AttachmentsTab({
           );
         })()}
       </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       {deleteTarget && (

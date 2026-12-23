@@ -49,6 +49,7 @@ type ExistingPurchaseOrderLine = {
   gross_amount: string | number;
   line_no: number;
   is_deleted: boolean;
+  energy_site_id?: string | null;
 };
 
 type ExistingAllocation = {
@@ -77,6 +78,46 @@ const sameNullableText = (left: unknown, right: unknown): boolean =>
 
 const sameNumber = (left: unknown, right: unknown): boolean =>
   Number(left ?? 0) === Number(right ?? 0);
+
+/** Equal to 6 decimals (numeric(18,6) columns vs. values worked out in the browser). */
+const nearly = (left: unknown, right: unknown): boolean =>
+  Math.abs(Number(left ?? 0) - Number(right ?? 0)) < 0.000001;
+
+/** Must stay identical to the trigram index idx_po_search_trgm. */
+const PO_SEARCH_EXPRESSION = `(COALESCE(po.order_no, '') || ' ' || COALESCE(po.supplier_name, '') || ' ' || COALESCE(po.supplier_no, '') || ' ' || COALESCE(po.reference, '') || ' ' || COALESCE(po.previous_code, ''))`;
+
+/** Allocation rows as one comparable text (order-independent). */
+function allocationSignature(
+  rows: {
+    location_id?: unknown;
+    warehouse_location_id?: unknown;
+    batch_no?: unknown;
+    bin_code?: unknown;
+    serial_no?: unknown;
+    quantity?: unknown;
+    allocated_quantity?: unknown;
+    date_received?: unknown;
+    prod_date?: unknown;
+    expiry_date?: unknown;
+  }[],
+): string {
+  const day = (v: unknown) => (v ? String(v).slice(0, 10) : "");
+  return rows
+    .map((r) =>
+      [
+        normalizeNullableText(r.location_id ?? r.warehouse_location_id) ?? "",
+        normalizeNullableText(r.batch_no) ?? "",
+        normalizeNullableText(r.bin_code) ?? "",
+        normalizeNullableText(r.serial_no) ?? "",
+        Number(r.quantity ?? r.allocated_quantity ?? 0).toFixed(6),
+        day(r.date_received),
+        day(r.prod_date),
+        day(r.expiry_date),
+      ].join("|"),
+    )
+    .sort()
+    .join("~");
+}
 
 const getTrackingCode = (allocation: POAllocationInput): string | null => {
   const value =
@@ -116,7 +157,7 @@ export class PurchaseOrderService {
       SELECT po.*, p.name AS supplier_name
       FROM purchase_orders po
       LEFT JOIN parties p ON p.id = po.supplier_id
-      WHERE po.company_id = $1 AND po.status::text !='completed'
+      WHERE po.company_id = $1 AND po.status <> 'completed'
       ORDER BY po.created_at DESC
       `,
       [companyId],
@@ -184,9 +225,11 @@ export class PurchaseOrderService {
     // console.log('orderDirection === ',orderDirection);
 
     const queryValues: (string | number)[] = [companyId];
+    // Same conditions as the partial indexes idx_po_open_listing / idx_po_open_order_date
+    // (scripts/sql/2026-12-23_purchase_order_performance.sql), so Postgres can use them.
     const whereClauses: string[] = [
       "po.company_id = $1",
-      "po.status::text != 'completed'",
+      "po.status <> 'completed'",
       "po.is_invoiced = false",
     ];
 
@@ -204,9 +247,9 @@ export class PurchaseOrderService {
     if (search) {
       queryValues.push(`%${search}%`);
       const searchParam = `$${queryValues.length}`;
-      whereClauses.push(
-        ` ( po.order_no ILIKE ${searchParam} OR po.reference ILIKE ${searchParam} OR po.previous_code ILIKE ${searchParam} OR po.supplier_no ILIKE ${searchParam} OR po.supplier_name ILIKE ${searchParam} OR cos.name ILIKE ${searchParam} OR c.code ILIKE ${searchParam} OR sm.name ILIKE ${searchParam} OR po.purchaser ILIKE ${searchParam} ) `,
-      );
+      // One expression, identical to the trigram index idx_po_search_trgm, so "contains"
+      // search uses the index. Stage, currency and shipment method have column filters.
+      whereClauses.push(`${PO_SEARCH_EXPRESSION} ILIKE ${searchParam}`);
     }
 
     // Dynamic Filters
@@ -228,8 +271,9 @@ export class PurchaseOrderService {
           queryValues.push(`%${filter.value}%`);
           whereClauses.push(`po.order_no ILIKE $${queryValues.length}`);
         } else if (colKey === "supplier_name") {
+          // The supplier's name is stored on the order (no join needed)
           queryValues.push(`%${filter.value}%`);
-          whereClauses.push(`p.name ILIKE $${queryValues.length}`);
+          whereClauses.push(`po.supplier_name ILIKE $${queryValues.length}`);
         }
       }
 
@@ -259,47 +303,39 @@ export class PurchaseOrderService {
     const whereSql =
       whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
 
-    // Base Join SQL string reused for count and query
+    // Joins used by filters / sorting. Addresses are looked up per row (LATERAL, LIMIT 1),
+    // so an order never appears twice and no DISTINCT is needed.
     const joinSql = `
       FROM purchase_orders po
-      
       LEFT JOIN currencies c ON c.id = po.currency_id
       LEFT JOIN shipment_method sm ON sm.id = po.shipment_method_id
-      LEFT JOIN common_order_stages cos ON cos.id = po.stage_id      
-      LEFT JOIN purchase_order_addresses poa 
-          ON poa.purchase_order_id = po.id 
-          AND poa.address_type = 'primary'
-      LEFT JOIN purchase_order_addresses ship_a 
-          ON ship_a.purchase_order_id = po.id 
-          AND ship_a.address_type = 'shipping'
+      LEFT JOIN common_order_stages cos ON cos.id = po.stage_id
+      LEFT JOIN LATERAL (
+        SELECT a.address_1, a.address_2, a.city, a.county, a.postcode, a.country, a.phone, a.email
+          FROM purchase_order_addresses a
+         WHERE a.purchase_order_id = po.id AND a.address_type = 'primary'
+         LIMIT 1
+      ) poa ON true
+      LEFT JOIN LATERAL (
+        SELECT a.address_1, a.address_2, a.city, a.county, a.postcode
+          FROM purchase_order_addresses a
+         WHERE a.purchase_order_id = po.id AND a.address_type = 'shipping'
+         LIMIT 1
+      ) ship_a ON true
     `;
-    /* 
-    p.name AS supplier_name,
 
-    LEFT JOIN parties p ON p.id = po.supplier_id
-    LEFT JOIN common_order_stages cos 
-          ON cos.company_id = po.company_id 
-          AND cos.stage_type = 'purchase_order' 
-          AND cos.name ILIKE po.status::text */
-    // Count Query
-    const countQuery = `SELECT COUNT(DISTINCT po.id) as total ${joinSql} ${whereSql}`;
-    const countResult = await pool.query(countQuery, queryValues);
-    const totalRecords = parseInt(countResult.rows[0]?.total || "0", 10);
-
-    // Paginated Data Query mapping legacy fields
+    // One query: the page of rows and the total (window count) together
     const dataQueryValues = [...queryValues, pageSize, offset];
     const limitIdx = dataQueryValues.length - 1;
     const offsetIdx = dataQueryValues.length;
 
     const dataQuery = `
-      SELECT DISTINCT ON (po.id, ${orderByColumn})
+      SELECT
         po.*,
-        
         c.code AS currency,
         cos.name AS current_stage,
         sm.name AS shipment_method,
-        
-        -- Primary / Supplier Address details
+
         poa.address_1 AS supplier_address,
         poa.address_2 AS supplier_address2,
         poa.city AS city,
@@ -309,22 +345,28 @@ export class PurchaseOrderService {
         poa.phone AS phone,
         poa.email AS email,
 
-        -- Shipping Address details
         ship_a.address_1 AS ship_to_address,
         ship_a.address_2 AS ship_to_address2,
         ship_a.city AS ship_to_city,
         ship_a.county AS ship_to_county,
-        ship_a.postcode AS ship_to_post_code
+        ship_a.postcode AS ship_to_post_code,
 
+        COUNT(*) OVER() AS total_records
       ${joinSql}
       ${whereSql}
-      ORDER BY ${orderByColumn} ${orderDirection}
+      ORDER BY ${orderByColumn} ${orderDirection} NULLS LAST, po.id ${orderDirection}
       LIMIT $${limitIdx} OFFSET $${offsetIdx}
     `;
 
-    // console.log('dataQuery === ',dataQuery); // , po.order_no DESC
-
     const dataResult = await pool.query(dataQuery, dataQueryValues);
+
+    let totalRecords = Number(dataResult.rows[0]?.total_records ?? 0);
+    // A page past the end returns no rows (and so no window count): count separately then
+    if (!dataResult.rows.length && offset > 0) {
+      const countResult = await pool.query(`SELECT COUNT(*)::int AS total ${joinSql} ${whereSql}`, queryValues);
+      totalRecords = Number(countResult.rows[0]?.total ?? 0);
+    }
+    for (const row of dataResult.rows) delete row.total_records;
 
     return {
       data: dataResult.rows,
@@ -355,7 +397,8 @@ export class PurchaseOrderService {
     if (!orderResult.rows.length) return null;
 
     // Fetch PO Lines with standard UI components metadata
-    const linesResult = await pool.query(
+    // Lines, allocations and addresses are independent: load them in parallel
+    const linesPromise = pool.query(
       `
       SELECT 
         pol.*, 
@@ -394,7 +437,7 @@ export class PurchaseOrderService {
     );
 
     // 🌟 FIX: Join with purchase_order_lines to look up by PO ID and select correct columns
-    const allocationsResult = await pool.query(
+    const allocationsPromise = pool.query(
       `
       SELECT
           ia.id,
@@ -418,6 +461,30 @@ export class PurchaseOrderService {
       `,
       [id, companyId],
     );
+
+    const addressPromise = pool.query(
+      `SELECT
+          id,
+          address_type,
+          name,
+          attention,
+          contact_name,
+          contact_person,
+          phone,
+          email,
+          address_1,
+          address_2,
+          city,
+          state,
+          county,
+          postcode,
+          country
+        FROM purchase_order_addresses
+        WHERE purchase_order_id=$1`,
+      [id],
+    );
+
+    const [linesResult, allocationsResult, addressResult] = await Promise.all([linesPromise, allocationsPromise, addressPromise]);
 
     // Map the accurate database properties to your frontend modal structures safely
     const linesWithAllocations = linesResult.rows.map((line) => {
@@ -446,28 +513,6 @@ export class PurchaseOrderService {
             Number(line.quantity),
       };
     });
-
-    const addressResult = await pool.query(
-      `SELECT
-          id,
-          address_type,
-          name,
-          attention,
-          contact_name,
-          contact_person,
-          phone,
-          email,
-          address_1,
-          address_2,
-          city,
-          state,
-          county,
-          postcode,
-          country
-        FROM purchase_order_addresses
-        WHERE purchase_order_id=$1`,
-      [id],
-    );
 
     return {
       order: orderResult.rows[0],
@@ -818,7 +863,8 @@ export class PurchaseOrderService {
           net_amount,
           gross_amount,
           line_no,
-          is_deleted
+          is_deleted,
+          energy_site_id
         FROM purchase_order_lines
         WHERE purchase_order_id = $1
           AND company_id = $2
@@ -833,6 +879,46 @@ export class PurchaseOrderService {
     const existingLineMap = new Map(
       existingLines.map((line) => [line.id, line]),
     );
+
+    // Current draft allocations of every line in one query, to skip unchanged ones on save
+    const existingAllocationSignatures = new Map<string, string>();
+    if (existingLines.length) {
+      const allocationRows = await client.query<{
+        purchase_order_line_id: string;
+        warehouse_location_id: string | null;
+        batch_no: string | null;
+        bin_code: string | null;
+        serial_no: string | null;
+        allocated_quantity: string;
+        date_received: string | null;
+        prod_date: string | null;
+        expiry_date: string | null;
+      }>(
+        `
+        SELECT purchase_order_line_id::text AS purchase_order_line_id, warehouse_location_id, batch_no, bin_code, serial_no,
+               allocated_quantity,
+               TO_CHAR(date_received, 'YYYY-MM-DD') AS date_received,
+               TO_CHAR(prod_date, 'YYYY-MM-DD') AS prod_date,
+               TO_CHAR(expiry_date, 'YYYY-MM-DD') AS expiry_date
+          FROM inventory_allocations
+         WHERE company_id = $1
+           AND purchase_order_line_id = ANY($2::uuid[])
+           AND status = 'ACTIVE'
+           AND source_allocation_id IS NULL
+           AND sales_order_line_id IS NULL
+        `,
+        [companyId, existingLines.map((l) => l.id)],
+      );
+      const byLine = new Map<string, typeof allocationRows.rows>();
+      for (const row of allocationRows.rows) {
+        const list = byLine.get(row.purchase_order_line_id) ?? [];
+        list.push(row);
+        byLine.set(row.purchase_order_line_id, list);
+      }
+      for (const line of existingLines) {
+        existingAllocationSignatures.set(String(line.id), allocationSignature(byLine.get(String(line.id)) ?? []));
+      }
+    }
 
     // 4. Reject duplicate submitted line IDs.
     const incomingLineIds = incomingLines
@@ -1161,6 +1247,9 @@ export class PurchaseOrderService {
       return assignedLineNo;
     };
 
+    // Lines whose stored values already match (no UPDATE needed)
+    const unchangedLineIds = new Set<string>();
+
     for (const line of incomingLines) {
       let purchaseOrderLineId: string;
       let isExistingLine = false;
@@ -1274,7 +1363,32 @@ export class PurchaseOrderService {
               );
             }
           }
-          const updateLineResult = await client.query(
+          const lineUnchanged =
+            !lineTypeChanged &&
+            !itemChanged &&
+            !warehouseChanged &&
+            sameNullableText(existingLine.gl_account_id, line.gl_account_id) &&
+            (existingLine.description ?? "") === (line.description ?? "") &&
+            sameNullableText(existingLine.uom_id, line.uom_id) &&
+            nearly(existingLine.quantity, line.quantity) &&
+            nearly(existingLine.unit_cost, line.unit_cost) &&
+            sameNullableText(existingLine.discount_type, line.discount_type) &&
+            nearly(existingLine.discount_value, line.discount_value) &&
+            nearly(existingLine.discount_amount, line.discount_amount) &&
+            nearly(existingLine.vat_percent, line.vat_percent) &&
+            nearly(existingLine.vat_amount, line.vat_amount) &&
+            nearly(existingLine.net_amount, line.net_amount) &&
+            nearly(existingLine.gross_amount, line.gross_amount) &&
+            Number(existingLine.line_no) === Number(assignedLineNo) &&
+            sameNullableText(existingLine.energy_site_id, line.energy_site_id);
+
+          if (lineUnchanged) {
+            unchangedLineIds.add(existingLine.id);
+          }
+
+          const updateLineResult = lineUnchanged
+            ? { rowCount: 1 }
+            : await client.query(
             `
             UPDATE purchase_order_lines
             SET
@@ -1379,6 +1493,16 @@ export class PurchaseOrderService {
 
         if (!line.item_id) {
           throw new Error(`Line ${assignedLineNo}: item is required`);
+        }
+
+        // Same line, same allocations: nothing to rewrite
+        if (
+          isExistingLine &&
+          unchangedLineIds.has(purchaseOrderLineId) &&
+          existingAllocationSignatures.get(purchaseOrderLineId) ===
+            allocationSignature(allocations as Parameters<typeof allocationSignature>[0])
+        ) {
+          continue;
         }
 
         await this.saveLineAllocations(
@@ -2115,4 +2239,4 @@ export class PurchaseOrderService {
       [purchaseOrderId],
     );
   }
-}
+}

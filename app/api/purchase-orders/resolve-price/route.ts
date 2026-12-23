@@ -1,8 +1,35 @@
 // app/api/purchase-orders/resolve-price/route.ts
+//
+// GET  ?supplier_id=&item_id=&posting_date=&quantity=   → { unit_cost }       (one line)
+// POST { supplier_id, posting_date, lines: [{ key, item_id, quantity }] } → { prices: { key: unit_cost } }
+//      Many lines in one request (re-pricing when the supplier / date changes).
 
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
+import { resolvePurchasePrices } from "@/lib/services/purchase-orders/po-pricing.service";
+
+export async function POST(req: Request) {
+  const companyId = await getCompanyId();
+  if (!companyId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const body = (await req.json().catch(() => ({}))) as {
+      supplier_id?: string;
+      posting_date?: string;
+      lines?: { key?: string; item_id?: string; quantity?: number }[];
+    };
+    const lines = (Array.isArray(body.lines) ? body.lines : []).map((l) => ({
+      key: String(l?.key ?? ""),
+      item_id: String(l?.item_id ?? ""),
+      quantity: Number(l?.quantity) || 1,
+    }));
+    const prices = await resolvePurchasePrices(companyId, { supplierId: body.supplier_id, postingDate: body.posting_date, lines });
+    return NextResponse.json({ prices });
+  } catch (err) {
+    console.error("Resolve purchase prices error:", err);
+    return NextResponse.json({ error: "Failed to resolve purchase prices" }, { status: 500 });
+  }
+}
 
 export async function GET(req: Request) {
   const companyId = await getCompanyId();

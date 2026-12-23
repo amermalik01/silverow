@@ -1,120 +1,118 @@
 // lib/migration/parsePurchaseOrderLines.ts
+//
+// Purchase Order lines import: reads one spreadsheet row into a normalised line.
+// Headers are matched loosely (case, spaces and punctuation are ignored), so the template's
+// "Item Code", "item_code", "ITEM CODE" or "Item No." all work.
 
-import { PurchaseOrderLine } from "@/types/purchase-order";
+import type { MigrationRow } from "./migration.types";
 
-export interface RawExcelLine {
-  // Support formatted display headers
-  "Line Type"?: string;
-  "Item Code"?: string;
-  "G/L Account Code"?: string;
-  "Description"?: string;
-  "Quantity"?: number | string;
-  "Unit Cost"?: number | string;
-  "Warehouse Code"?: string;
-  "Discount Type"?: string;
-  "Discount Value"?: number | string;
-  "VAT Rate (%)"?: number | string;
+export type RawExcelLine = MigrationRow;
 
-  // Support snake_case headers
-  line_type?: string;
+export interface NormalizedPoLine {
+  line_type: "ITEM" | "GL_ACCOUNT";
   item_code?: string;
   account_code?: string;
   description?: string;
-  quantity?: number | string;
-  unit_cost?: number | string;
+  quantity: number;
+  /** Undefined when the cell is empty: the item's cost is used. */
+  unit_cost?: number;
   warehouse_code?: string;
-  discount_type?: string;
-  discount_value?: number | string;
-  vat_rate?: number | string;
-
-  [key: string]: unknown;
+  location_code?: string;
+  discount_type: "PERCENT" | "FIXED";
+  discount_value: number;
+  vat_rate?: number;
 }
 
 export interface ParsedLineResult {
   rowNumber: number;
   raw: RawExcelLine;
-  normalized?: {
-    line_type: "ITEM" | "GL_ACCOUNT";
-    item_code?: string;
-    account_code?: string;
-    description?: string;
-    quantity: number;
-    unit_cost: number;
-    warehouse_code?: string;
-    discount_type: "PERCENT" | "FIXED";
-    discount_value: number;
-    vat_rate?: number;
-  };
+  normalized?: NormalizedPoLine;
   errors: string[];
 }
 
-export function parsePurchaseOrderLineRow(
-  row: RawExcelLine,
-  rowNumber: number
-): ParsedLineResult {
+/** Header aliases, compared after removing everything but letters and digits. */
+const COLUMNS: Record<keyof Omit<NormalizedPoLine, "line_type"> | "line_type", string[]> = {
+  line_type: ["linetype", "type"],
+  item_code: ["itemcode", "itemno", "itemnumber", "item", "sku", "productcode"],
+  account_code: ["glaccountcode", "glaccount", "accountcode", "accountno", "glcode"],
+  description: ["description", "desc", "itemdescription"],
+  quantity: ["quantity", "qty"],
+  unit_cost: ["unitcost", "cost", "unitprice", "directunitcost", "price"],
+  warehouse_code: ["warehousecode", "warehouse", "warehouseno"],
+  location_code: ["locationcode", "location", "storagelocation", "locationno"],
+  discount_type: ["discounttype"],
+  discount_value: ["discountvalue", "discount", "discountpercent", "discountamount"],
+  vat_rate: ["vatrate", "vatrate%", "vat", "vatpercent", "taxrate"],
+};
+
+const key = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Finds the value of a field in a row, whatever the header spelling. */
+function pick(row: RawExcelLine, field: keyof typeof COLUMNS): unknown {
+  const wanted = COLUMNS[field];
+  for (const [header, value] of Object.entries(row)) {
+    if (header === "__row") continue;
+    const k = key(header);
+    if (wanted.includes(k) || wanted.includes(k.replace(/%/g, ""))) return value;
+  }
+  return undefined;
+}
+
+const text = (v: unknown) => (v === null || v === undefined ? "" : String(v).trim());
+
+/** Number from a cell: accepts "1,250.50", "£45", "20%". Empty → undefined. */
+function number(v: unknown): number | undefined {
+  if (v === null || v === undefined || v === "") return undefined;
+  if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
+  const cleaned = String(v).replace(/[,\s£$€%]/g, "");
+  if (cleaned === "") return undefined;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+/** True when every cell of the row is empty. */
+export function isBlankRow(row: RawExcelLine): boolean {
+  return Object.entries(row).every(([k, v]) => k === "__row" || text(v) === "");
+}
+
+export function parsePurchaseOrderLineRow(row: RawExcelLine, rowNumber: number): ParsedLineResult {
   const errors: string[] = [];
 
-  // 1. Line Type
-  const rawLineType = row["Line Type"] ?? row["line_type"] ?? "ITEM";
-  const lineType = String(rawLineType).trim().toUpperCase();
+  const itemCode = text(pick(row, "item_code"));
+  const accountCode = text(pick(row, "account_code"));
 
+  // Line type: given, or ITEM when an item code is present, else G/L when an account is present
+  const rawType = text(pick(row, "line_type")).toUpperCase().replace(/[\s/-]+/g, "_");
+  const lineType =
+    rawType === "" ? (itemCode || !accountCode ? "ITEM" : "GL_ACCOUNT") : rawType === "GL" || rawType === "G_L_ACCOUNT" || rawType === "GLACCOUNT" ? "GL_ACCOUNT" : rawType;
   if (lineType !== "ITEM" && lineType !== "GL_ACCOUNT") {
-    errors.push(`Invalid Line Type '${rawLineType}'. Must be 'ITEM' or 'GL_ACCOUNT'.`);
+    errors.push(`Line Type '${text(pick(row, "line_type"))}' is not valid. Use ITEM or GL_ACCOUNT.`);
   }
 
-  // 2. Extracted values
-  const itemCode = String(row["Item Code"] ?? row["item_code"] ?? "").trim();
-  const accountCode = String(
-    row["G/L Account Code"] ?? row["account_code"] ?? ""
-  ).trim();
-  const description = String(
-    row["Description"] ?? row["description"] ?? ""
-  ).trim();
+  const qty = number(pick(row, "quantity"));
+  const quantity = qty === undefined ? 1 : qty;
+  if (!Number.isFinite(quantity) || quantity <= 0) errors.push("Quantity must be a number greater than 0.");
 
-  // 3. Quantity & Cost
-  const rawQty = row["Quantity"] ?? row["quantity"] ?? 1;
-  const qty = Number(rawQty);
-  if (isNaN(qty) || qty <= 0) {
-    errors.push("Quantity must be a positive number greater than 0.");
-  }
+  const cost = number(pick(row, "unit_cost"));
+  if (cost !== undefined && (!Number.isFinite(cost) || cost < 0)) errors.push("Unit Cost must be 0 or more.");
 
-  const rawUnitCost = row["Unit Cost"] ?? row["unit_cost"] ?? 0;
-  const unitCost = Number(rawUnitCost);
-  if (isNaN(unitCost) || unitCost < 0) {
-    errors.push("Unit Cost cannot be negative.");
-  }
+  const warehouseCode = text(pick(row, "warehouse_code"));
+  const locationCode = text(pick(row, "location_code"));
 
-  // 4. Warehouse & Code specifics
-  const warehouseCode = String(
-    row["Warehouse Code"] ?? row["warehouse_code"] ?? ""
-  ).trim();
+  if (lineType === "ITEM" && !itemCode) errors.push("Item Code is required for ITEM lines.");
+  if (lineType === "GL_ACCOUNT" && !accountCode) errors.push("G/L Account Code is required for GL_ACCOUNT lines.");
 
-  if (lineType === "ITEM") {
-    if (!itemCode) errors.push("Item Code is required for ITEM rows.");
-    if (!warehouseCode) errors.push("Warehouse Code is required for ITEM rows.");
-  } else if (lineType === "GL_ACCOUNT") {
-    if (!accountCode) errors.push("G/L Account Code is required for GL_ACCOUNT rows.");
-  }
+  const rawDiscountType = text(pick(row, "discount_type")).toUpperCase();
+  const discountType: "PERCENT" | "FIXED" = rawDiscountType === "FIXED" || rawDiscountType === "AMOUNT" ? "FIXED" : "PERCENT";
+  const disc = number(pick(row, "discount_value"));
+  const discountValue = disc === undefined ? 0 : disc;
+  if (!Number.isFinite(discountValue) || discountValue < 0) errors.push("Discount Value must be 0 or more.");
+  if (discountType === "PERCENT" && discountValue > 100) errors.push("A percentage discount cannot be more than 100.");
 
-  // 5. Discount & VAT
-  const rawDiscountType = row["Discount Type"] ?? row["discount_type"] ?? "PERCENT";
-  const discountType =
-    String(rawDiscountType).trim().toUpperCase() === "FIXED"
-      ? "FIXED"
-      : "PERCENT";
+  const vat = number(pick(row, "vat_rate"));
+  if (vat !== undefined && (!Number.isFinite(vat) || vat < 0 || vat > 100)) errors.push("VAT Rate must be between 0 and 100.");
 
-  const rawDiscountValue = row["Discount Value"] ?? row["discount_value"] ?? 0;
-  const discountValue = isNaN(Number(rawDiscountValue)) ? 0 : Number(rawDiscountValue);
-
-  const rawVatRate = row["VAT Rate (%)"] ?? row["vat_rate"];
-  const vatRate =
-    rawVatRate !== undefined && rawVatRate !== null && rawVatRate !== ""
-      ? Number(rawVatRate)
-      : undefined;
-
-  if (errors.length > 0) {
-    return { rowNumber, raw: row, errors };
-  }
+  if (errors.length) return { rowNumber, raw: row, errors };
 
   return {
     rowNumber,
@@ -122,287 +120,16 @@ export function parsePurchaseOrderLineRow(
     errors: [],
     normalized: {
       line_type: lineType as "ITEM" | "GL_ACCOUNT",
-      item_code: itemCode,
-      account_code: accountCode,
-      description,
-      quantity: qty,
-      unit_cost: unitCost,
-      warehouse_code: warehouseCode,
-      discount_type: discountType as "PERCENT" | "FIXED",
+      item_code: itemCode || undefined,
+      account_code: accountCode || undefined,
+      description: text(pick(row, "description")) || undefined,
+      quantity,
+      unit_cost: cost,
+      warehouse_code: warehouseCode || undefined,
+      location_code: locationCode || undefined,
+      discount_type: discountType,
       discount_value: discountValue,
-      vat_rate: vatRate,
+      vat_rate: vat,
     },
   };
 }
-
-/* // lib/migration/parsePurchaseOrderLines.ts
-
-import { PurchaseOrderLine } from "@/types/purchase-order";
-
-export interface RawExcelLine {
-  // Support formatted display headers
-  "Line Type"?: string;
-  "Item Code"?: string;
-  "G/L Account Code"?: string;
-  Description?: string;
-  Quantity?: number | string;
-  "Unit Cost"?: number | string;
-  "Warehouse Code"?: string;
-  "Discount Type"?: string;
-  "Discount Value"?: number | string;
-  "VAT Rate (%)"?: number | string;
-
-  // Fallback to snake_case headers
-  line_type?: string;
-  item_code?: string;
-  account_code?: string;
-  description?: string;
-  quantity?: number | string;
-  unit_cost?: number | string;
-  warehouse_code?: string;
-  discount_type?: string;
-  discount_value?: number | string;
-  vat_rate?: number | string;
-
-  // Index signature for dynamic header matching
-  //   [key: string]: any;
-}
-
-export interface ValidationError {
-  rowNumber: number;
-  message: string;
-}
-
-export async function processImportedLines(
-  rawRows: RawExcelLine[],
-  purchasePostingGroupId?: string,
-): Promise<{ lines: PurchaseOrderLine[]; errors: ValidationError[] }> {
-  const errors: ValidationError[] = [];
-  const processedLines: PurchaseOrderLine[] = [];
-
-  for (let i = 0; i < rawRows.length; i++) {
-    const row = rawRows[i];
-    const rowNum = i + 2; // Accounting for Excel header row (Row 1)
-
-    // Extract values with priority on display headers, falling back to snake_case
-    const rawLineType = row["Line Type"] ?? row["line_type"] ?? "ITEM";
-    const lineType = String(rawLineType).trim().toUpperCase();
-
-    const itemCode = String(row["Item Code"] ?? row["item_code"] ?? "").trim();
-    const accountCode = String(
-      row["G/L Account Code"] ?? row["account_code"] ?? "",
-    ).trim();
-    const description = String(
-      row["Description"] ?? row["description"] ?? "",
-    ).trim();
-
-    const rawQty = row["Quantity"] ?? row["quantity"] ?? 1;
-    const qty = Number(rawQty);
-
-    const rawUnitCost = row["Unit Cost"] ?? row["unit_cost"] ?? 0;
-    const unitCost = Number(rawUnitCost);
-
-    const warehouseCode = String(
-      row["Warehouse Code"] ?? row["warehouse_code"] ?? "",
-    ).trim();
-
-    const rawDiscountType =
-      row["Discount Type"] ?? row["discount_type"] ?? "PERCENT";
-    const discountType =
-      String(rawDiscountType).trim().toUpperCase() === "FIXED"
-        ? "FIXED"
-        : "PERCENT";
-
-    const rawDiscountValue =
-      row["Discount Value"] ?? row["discount_value"] ?? 0;
-    const discountValue = Number(rawDiscountValue);
-
-    const rawVatRate = row["VAT Rate (%)"] ?? row["vat_rate"];
-
-    // 1. Line Type Validation
-    if (lineType !== "ITEM" && lineType !== "GL_ACCOUNT") {
-      errors.push({
-        rowNumber: rowNum,
-        message: `Invalid Line Type '${rawLineType}'. Must be 'ITEM' or 'GL_ACCOUNT'.`,
-      });
-      continue;
-    }
-
-    // 2. Quantity & Cost Parsing
-    if (isNaN(qty) || qty <= 0) {
-      errors.push({
-        rowNumber: rowNum,
-        message: `Quantity must be a positive number greater than 0.`,
-      });
-      continue;
-    }
-
-    if (isNaN(unitCost) || unitCost < 0) {
-      errors.push({
-        rowNumber: rowNum,
-        message: `Unit cost cannot be negative.`,
-      });
-      continue;
-    }
-
-    // 3. Discount Setup
-    const safeDiscountValue =
-      isNaN(discountValue) || discountValue < 0 ? 0 : discountValue;
-
-    // 4. Resolve ITEM or G/L Details via lookups
-    let lineData: Partial<PurchaseOrderLine> = {
-      line_type: lineType as "ITEM" | "GL_ACCOUNT",
-      quantity: qty,
-      unit_cost: unitCost,
-      discount_type: discountType as "PERCENT" | "FIXED",
-      discount_value: safeDiscountValue,
-      description: description,
-      is_allocated: false,
-      received_quantity: 0,
-    };
-
-    if (lineType === "ITEM") {
-      if (!itemCode) {
-        errors.push({
-          rowNumber: rowNum,
-          message: `Item Code is required for ITEM rows.`,
-        });
-        continue;
-      }
-
-      if (!warehouseCode) {
-        errors.push({
-          rowNumber: rowNum,
-          message: `Warehouse Code is required for ITEM rows.`,
-        });
-        continue;
-      }
-
-      // Fetch Item and Warehouse metadata from backend lookups
-      try {
-        const [itemRes, whRes] = await Promise.all([
-          fetch(`/api/lookups/items?code=${encodeURIComponent(itemCode)}`),
-          fetch(
-            `/api/lookups/warehouses?code=${encodeURIComponent(warehouseCode)}`,
-          ),
-        ]);
-
-        const itemJson = await itemRes.json();
-        const whJson = await whRes.json();
-
-        const item = itemJson.data?.[0];
-        const warehouse = whJson.data?.[0];
-
-        if (!item) {
-          errors.push({
-            rowNumber: rowNum,
-            message: `Item code '${itemCode}' not found in database.`,
-          });
-          continue;
-        }
-
-        if (!warehouse) {
-          errors.push({
-            rowNumber: rowNum,
-            message: `Warehouse code '${warehouseCode}' not found in database.`,
-          });
-          continue;
-        }
-
-        const resolvedVatPercent =
-          rawVatRate !== undefined && rawVatRate !== null && rawVatRate !== ""
-            ? Number(rawVatRate)
-            : Number(item.vat_rate ?? 0);
-
-        lineData = {
-          ...lineData,
-          item_id: item.id,
-          item_code: item.item_code,
-          item_name: item.name,
-          description: description || item.name,
-          uom_id: item.base_uom_id,
-          uom_name: item.base_uom_name,
-          warehouse_id: warehouse.id,
-          warehouse_code: warehouse.code,
-          warehouse_name: warehouse.name,
-          vat_product_posting_group_id: item.vat_product_group_id,
-          vat_business_posting_group_id: purchasePostingGroupId,
-          vat_percent: resolvedVatPercent,
-        };
-      } catch (err) {
-        errors.push({
-          rowNumber: rowNum,
-          message: `Failed to resolve lookup data for Item '${itemCode}' or Warehouse '${warehouseCode}'.`,
-        });
-        continue;
-      }
-    } else {
-      // G/L Account Validation
-      if (!accountCode) {
-        errors.push({
-          rowNumber: rowNum,
-          message: `G/L Account Code is required for GL_ACCOUNT rows.`,
-        });
-        continue;
-      }
-
-      try {
-        const glRes = await fetch(
-          `/api/lookups/gl-accounts?code=${encodeURIComponent(accountCode)}`,
-        );
-        const glJson = await glRes.json();
-        const account = glJson.data?.[0];
-
-        if (!account) {
-          errors.push({
-            rowNumber: rowNum,
-            message: `G/L Account code '${accountCode}' not found in database.`,
-          });
-          continue;
-        }
-
-        const resolvedVatPercent =
-          rawVatRate !== undefined && rawVatRate !== null && rawVatRate !== ""
-            ? Number(rawVatRate)
-            : 0;
-
-        lineData = {
-          ...lineData,
-          gl_account_id: account.id,
-          account_code: account.code,
-          account_name: account.name,
-          description: description || account.name,
-          vat_percent: resolvedVatPercent,
-        };
-      } catch (err) {
-        errors.push({
-          rowNumber: rowNum,
-          message: `Failed to resolve lookup data for G/L Account '${accountCode}'.`,
-        });
-        continue;
-      }
-    }
-
-    // 5. Amount Calculations
-    const original = qty * unitCost;
-    const discountAmount =
-      discountType === "PERCENT"
-        ? original * (safeDiscountValue / 100)
-        : safeDiscountValue;
-    const net = Math.max(0, original - discountAmount);
-    const vatPercent = Number(lineData.vat_percent || 0);
-    const vatAmount = net * (vatPercent / 100);
-
-    processedLines.push({
-      ...(lineData as PurchaseOrderLine),
-      original_amount: original,
-      discount_amount: discountAmount,
-      net_amount: net,
-      vat_amount: vatAmount,
-      gross_amount: net + vatAmount,
-    });
-  }
-
-  return { lines: processedLines, errors };
-}
- */

@@ -1,7 +1,7 @@
 // app/components/purchases/purchase-orders/PurchaseOrderForm.tsx
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { memo, useState, useMemo, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@iconify/react";
@@ -25,6 +25,11 @@ type FetchLinesAPIResponse = {
 
 import PurchaseOrderLines from "./PurchaseOrderLines";
 import { OrderFormTabs } from "./OrderFormTabs";
+import { cachedJson } from "./utils/poCache";
+import { useStableCallback } from "./utils/useStableCallback";
+
+// Tabs re-render only when their own props change (not on every line edit)
+const MemoOrderFormTabs = memo(OrderFormTabs);
 import { StockReceiveConfirmModal } from "@/app/components/shared/modals/StockReceiveConfirmModal";
 import SupplierLookupModal, { SupplierLookupItem } from "./SupplierLookupModal";
 import SupplierShippingLocationsModal from "./SupplierShippingLocationsModal";
@@ -172,6 +177,10 @@ export const PurchaseOrderForm: React.FC<Props> = ({
     exchange_rate: 1,
   });
 
+  // Bumped when the user changes the posting date or supplier: the lines re-price then
+  // (never on load or save).
+  const [repriceToken, setRepriceToken] = useState(0);
+
   const isCompleted = order.status === "completed" || order.status === "POSTED";
   const isFormDisabled = !isEditMode || isCompleted;
 
@@ -218,19 +227,16 @@ export const PurchaseOrderForm: React.FC<Props> = ({
   }, [id]);
 
   useEffect(() => {
-    async function loadMasterData() {
-      try {
-        const res = await fetch("/api/purchase-orders/master-data");
-        if (!res.ok) throw new Error();
-
-        const data = await res.json();
-        setMasterData(data);
-      } catch (err) {
-        console.error(err);
-      }
-    }
-
-    loadMasterData();
+    let alive = true;
+    // Cached for 5 minutes in this tab: reopening orders doesn't reload it
+    cachedJson<PurchaseOrderMasterData>("/api/purchase-orders/master-data")
+      .then((data) => {
+        if (alive) setMasterData(data);
+      })
+      .catch((err) => console.error(err));
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const getReceiptScope = (): ReceiptScope => {
@@ -291,6 +297,25 @@ export const PurchaseOrderForm: React.FC<Props> = ({
       console.error("Error refreshing purchase order lines:", err);
     }
   };
+
+  // Only the header fields the lines use: header typing doesn't re-render the lines table
+  const lineContext = useMemo<Partial<PurchaseOrder>>(
+    () =>
+      ({
+        supplier_id: order.supplier_id,
+        invoice_date: order.invoice_date,
+        currency_id: order.currency_id,
+        vat_business_posting_group_id: (order as Record<string, unknown>).vat_business_posting_group_id,
+        purchase_posting_group_id: (order as Record<string, unknown>).purchase_posting_group_id,
+      }) as Partial<PurchaseOrder>,
+    [
+      order.supplier_id,
+      order.invoice_date,
+      order.currency_id,
+      (order as Record<string, unknown>).vat_business_posting_group_id,
+      (order as Record<string, unknown>).purchase_posting_group_id,
+    ],
+  );
 
   const selectedCurrency = useMemo(() => {
     return (
@@ -387,6 +412,8 @@ export const PurchaseOrderForm: React.FC<Props> = ({
     // GENERAL TAB
     // Full supplier selection
     // --------------------------------------------
+
+    if (supplier.id !== order.supplier_id) setRepriceToken((t) => t + 1);
 
     setOrder((prev) => ({
       ...prev,
@@ -495,6 +522,9 @@ export const PurchaseOrderForm: React.FC<Props> = ({
     field: K,
     value: PurchaseOrder[K],
   ) => {
+    if (field === "invoice_date" && String(value ?? "") !== String(order.invoice_date ?? "")) {
+      setRepriceToken((t) => t + 1);
+    }
     setOrder((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -925,6 +955,18 @@ export const PurchaseOrderForm: React.FC<Props> = ({
   const inputNotesStyle =
     "w-full min-h-[64px] rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60";
 
+  // Stable handlers for the memoised children (always run the latest version)
+  const stableRefreshLines = useStableCallback(refreshLines);
+  const stableImportItems = useStableCallback(handleImportItems);
+  const stableUpdateField = useStableCallback(updateField) as typeof updateField;
+  const stableGeneralSupplierSelect = useStableCallback(handleGeneralSupplierSelection);
+  const stableInvoicingSupplierSelect = useStableCallback(handleInvoicingSupplierSelection);
+  const stablePurchaseOrderSelect = useStableCallback(handlePurchaseOrderSelection);
+  const stableSalesOrderSelect = useStableCallback(handleSalesOrderSelection);
+  const stableCustomerSelect = useStableCallback(handleCustomerSelection);
+  const stableShippingAgentSelect = useStableCallback(handleShippingAgentSelection);
+  const stablePurchaserSelect = useStableCallback(handlePurchaserSelection);
+
   const inputStyle =
     "w-full col-span-8 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50 disabled:text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:disabled:bg-slate-800/60";
   const inputDateStyle =
@@ -1278,7 +1320,7 @@ export const PurchaseOrderForm: React.FC<Props> = ({
         </div>
 
         <div className="p-4">
-          <OrderFormTabs
+          <MemoOrderFormTabs
             activeTab={activeTab}
             order={order}
             primaryAddress={primaryAddress}
@@ -1290,15 +1332,15 @@ export const PurchaseOrderForm: React.FC<Props> = ({
             currencyConfig={currencyConfig}
             setCurrencyConfig={setCurrencyConfig}
             masterData={masterData}
-            updateField={updateField}
-            onGeneralSupplierSelect={handleGeneralSupplierSelection}
-            onInvoicingSupplierSelect={handleInvoicingSupplierSelection}
+            updateField={stableUpdateField}
+            onGeneralSupplierSelect={stableGeneralSupplierSelect}
+            onInvoicingSupplierSelect={stableInvoicingSupplierSelect}
             setLocationModalOpen={setLocationModalOpen}
-            onPurchaseOrderSelect={handlePurchaseOrderSelection}
-            onSalesOrderSelect={handleSalesOrderSelection}
-            onCustomerSelect={handleCustomerSelection}
-            onShippingAgentSelect={handleShippingAgentSelection}
-            setPurchaserModalOpen={handlePurchaserSelection}
+            onPurchaseOrderSelect={stablePurchaseOrderSelect}
+            onSalesOrderSelect={stableSalesOrderSelect}
+            onCustomerSelect={stableCustomerSelect}
+            onShippingAgentSelect={stableShippingAgentSelect}
+            setPurchaserModalOpen={stablePurchaserSelect}
             labelStyle={labelStyle}
             inputStyle={inputStyle}
             inputDateStyle={inputDateStyle}
@@ -1314,9 +1356,10 @@ export const PurchaseOrderForm: React.FC<Props> = ({
             lines={lines}
             setLines={setLines}
             isReadonly={isFormDisabled}
-            purchaseOrder={order}
-            refreshLines={refreshLines}
-            onImportItems={handleImportItems}
+            purchaseOrder={lineContext}
+            repriceToken={repriceToken}
+            refreshLines={stableRefreshLines}
+            onImportItems={stableImportItems}
             selectedReceiptLineIds={selectedReceiptLineIds}
             onReceiptLineSelectionChange={setSelectedReceiptLineIds}
           />
