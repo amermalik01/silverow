@@ -254,7 +254,7 @@ export default function ShipmentPickingPanel({
               <thead>
                 <tr>
                   <th>Batch</th>
-                  <th>Bin</th>
+                  <th>Serial No.</th>
                   <th>Qty</th>
                   <th>Expiry</th>
                 </tr>
@@ -292,7 +292,7 @@ export default function ShipmentPickingPanel({
               <thead>
                 <tr>
                   <th>Batch</th>
-                  <th>Bin</th>
+                  <th>Serial No.</th>
                   <th>Qty</th>
                   <th>Expiry</th>
                 </tr>

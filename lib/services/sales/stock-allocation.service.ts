@@ -8,6 +8,8 @@ import { GLValidationService } from "@/lib/services/gl/gl-validation.service";
 import { JournalLineInput } from "@/types/journal";
 import { UnifiedInventoryEngineService } from "@/lib/services/inventory/unified-inventory-engine.service";
 import { StockAllocationPayload } from "@/types/sales-order";
+import { nextStockDocumentNo } from "@/lib/services/inventory/stock-document-number";
+import { StockReservationService } from "@/lib/services/inventory/stock-reservation.service";
 
 export class StockAllocationService {
   /**
@@ -41,11 +43,9 @@ export class StockAllocationService {
     payload: StockAllocationPayload,
   ) {
     // 1. Generate Dispatch Sequence Number
-    const dispatchNoRes = await client.query(
-      `SELECT 'DSP-' || LPAD(NEXTVAL('stock_dispatch_no_seq')::text, 6, '0') AS dispatch_no`,
-    );
+    // The company's own shipment series (it used to be one counter for all companies)
     const dispatchNo =
-      payload.dispatch.dispatch_no || dispatchNoRes.rows[0]?.dispatch_no;
+      payload.dispatch.dispatch_no || (await nextStockDocumentNo(client, companyId, "DISPATCH"));
 
     // 2. Insert into unified stock_dispatches table
     const dispatchResult = await client.query(
@@ -113,9 +113,9 @@ export class StockAllocationService {
           `
           SELECT quantity, quantity_shipped 
           FROM sales_order_lines 
-          WHERE id = $1 FOR UPDATE
+          WHERE id = $1 AND company_id = $2 FOR UPDATE
           `,
-          [line.sales_order_line_id],
+          [line.sales_order_line_id, companyId],
         );
 
         if (!soLineResult.rows.length) {
@@ -194,35 +194,40 @@ export class StockAllocationService {
               reference_type: "SALES_SHIPMENT",
               reference_id: dispatch.id,
               reference_line_id: dispatchLine.id,
+              // Exactly the layer allocated in the modal; its own hold doesn't block it
+              inbound_entry_id: line.inbound_entry_id || null,
+              reservation_ids: line.reservation_id ? [line.reservation_id] : null,
             },
           );
+
+        // The hold is now shipped stock
+        if (line.reservation_id) {
+          await StockReservationService.consume(client, companyId, line.reservation_id, qtyShipped);
+        }
 
         actualCostDeducted = Number(outboundRes.totalCost);
         outboundUnitCost = Number(outboundRes.unitCost);
       }
 
-      // 6. Update shipped and reserved quantities atomically.
-
+      // 6. Shipped quantity, and reserved = the line's open holds (the shipped holds were
+      //    consumed above, so nothing shipped shows as available again)
       if (line.sales_order_line_id) {
-        const updateLineResult = await client.query<{
-          quantity_reserved: string | number;
-        }>(
+        const updateLineResult = await client.query(
           `
-          UPDATE sales_order_lines
+          UPDATE sales_order_lines sol
           SET
-            quantity_shipped =
-              COALESCE(quantity_shipped, 0) + $1,
-
-            quantity_reserved =
-              GREATEST(
-                0,
-                COALESCE(quantity_reserved, 0) - $1
-              ),
-
+            quantity_shipped = COALESCE(sol.quantity_shipped, 0) + $1,
+            quantity_reserved = COALESCE((
+              SELECT SUM(r.quantity - r.consumed_quantity)
+                FROM stock_reservations r
+               WHERE r.company_id = sol.company_id
+                 AND r.document_type = 'SALES_ORDER'
+                 AND r.document_line_id = sol.id
+                 AND r.status = 'ACTIVE'
+            ), 0),
             updated_at = NOW()
-          WHERE id = $2
-            AND company_id = $3
-          RETURNING quantity_reserved
+          WHERE sol.id = $2
+            AND sol.company_id = $3
           `,
           [qtyShipped, line.sales_order_line_id, companyId],
         );
@@ -230,27 +235,6 @@ export class StockAllocationService {
         if (!updateLineResult.rowCount) {
           throw new Error(
             `Sales order line ${line.sales_order_line_id} could not be updated.`,
-          );
-        }
-
-        const remainingReserved = Number(
-          updateLineResult.rows[0].quantity_reserved || 0,
-        );
-
-        // Close reservation records only when no reserved quantity remains.
-        if (remainingReserved <= 0.000001) {
-          await client.query(
-            `
-            UPDATE inventory_allocations
-            SET status = 'CLOSED'
-            WHERE company_id = $1
-              AND sales_order_line_id = $2
-              AND source_allocation_id IS NOT NULL
-              AND outbound_entry_id IS NULL
-              AND inbound_entry_id IS NULL
-              AND status = 'ACTIVE'
-            `,
-            [companyId, line.sales_order_line_id],
           );
         }
       }

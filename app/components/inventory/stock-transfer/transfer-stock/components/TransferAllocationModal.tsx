@@ -377,7 +377,7 @@ export default function TransferAllocationModal({
                   <span className="sr-only">Pick</span>
                 </th>
                 <th className="px-3 py-3">Batch No.</th>
-                <th className="px-3 py-3">Serial / Bin</th>
+                <th className="px-3 py-3">Serial No.</th>
                 <th className="px-3 py-3">Received</th>
                 <th className="px-3 py-3">Expiry</th>
                 <th className="px-3 py-3 text-right">{readOnly ? "Quantity" : "On Hand"}</th>

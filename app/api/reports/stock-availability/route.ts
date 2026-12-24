@@ -331,56 +331,26 @@ export async function GET(req: NextRequest) {
       ),
 
       /*
-       * Only outstanding sales-order reservations.
-       *
-       * Do not count posted consumption allocations.
-       * Do not count cancelled allocations.
-       * Do not count non-sales allocations.
-       *
-       * Cap allocation totals by the remaining
-       * reserved quantity maintained on the SO line.
+       * Open holds on stock (stock_reservations): sales orders, debit notes and negative
+       * item journals not yet shipped / posted. Shipped holds are consumed, so they no
+       * longer count.
        */
       reservation_totals AS (
         SELECT
           ia.company_id,
           ia.item_id,
           sol.warehouse_id,
-          sol.id AS sales_order_line_id,
-
-          SUM(ia.allocated_quantity) AS allocation_quantity,
-
-          GREATEST(
-            COALESCE(sol.quantity_reserved, 0),
-            0
-          ) AS remaining_reserved_quantity
-
-        FROM inventory_allocations ia
-
-        INNER JOIN sales_order_lines sol
-          ON sol.id = ia.sales_order_line_id
-         AND sol.company_id = ia.company_id
-
-        INNER JOIN sales_orders so
-          ON so.id = sol.sales_order_id
-         AND so.company_id = sol.company_id
-
+          SUM(ia.quantity - ia.consumed_quantity) AS allocation_quantity,
+          SUM(ia.quantity - ia.consumed_quantity) AS remaining_reserved_quantity
+        FROM stock_reservations ia
+        -- (alias names kept so the item / warehouse filters apply unchanged)
+        CROSS JOIN LATERAL (SELECT ia.warehouse_id) sol
         WHERE ia.company_id = $1
           AND ia.status = 'ACTIVE'
-          AND ia.outbound_entry_id IS NULL
-          AND ia.inbound_entry_id IS NULL
-          AND ia.source_allocation_id IS NOT NULL
-          AND ia.sales_order_line_id IS NOT NULL
-          AND COALESCE(sol.is_deleted, false) = false
-
+          AND ia.quantity > ia.consumed_quantity
           ${allocationItemFilter}
           ${allocationWarehouseFilter}
-
-        GROUP BY
-          ia.company_id,
-          ia.item_id,
-          sol.id,
-          sol.warehouse_id,
-          sol.quantity_reserved
+        GROUP BY ia.company_id, ia.item_id, sol.warehouse_id
       ),
 
       /*

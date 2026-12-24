@@ -1,5 +1,6 @@
 // lib/services/item-journal/item-journal.service.ts
 
+import { StockReservationService } from "@/lib/services/inventory/stock-reservation.service";
 import { PoolClient } from "pg";
 
 import { pool } from "@/lib/db";
@@ -304,6 +305,14 @@ export class ItemJournalService {
         [journalId, companyId],
       );
 
+      // ... and the stock its negative lines held (the lines are written again below)
+      await client.query(
+        `DELETE FROM stock_reservations
+          WHERE company_id = $1 AND document_type = 'ITEM_JOURNAL' AND document_id = $2
+            AND consumed_quantity = 0`,
+        [companyId, journalId],
+      );
+
       /**
        * Delete old journal lines.
        */
@@ -499,9 +508,12 @@ export class ItemJournalService {
 
         journal_line_id: String(row.journal_line_id),
 
+        // Negative entries: the stock layer is the source (matches the modal's stock rows)
         source_allocation_id: row.source_allocation_id
           ? String(row.source_allocation_id)
-          : null,
+          : row.inbound_entry_id
+            ? String(row.inbound_entry_id)
+            : null,
 
         inbound_entry_id: row.inbound_entry_id
           ? String(row.inbound_entry_id)
@@ -792,9 +804,11 @@ export class ItemJournalService {
 
           null,
 
-          isNegative ? allocation.inbound_entry_id || null : null,
+          // A negative entry takes stock from one stock layer (the source row of the
+          // allocation modal is that layer); it is held in stock_reservations below
+          isNegative ? allocation.inbound_entry_id || allocation.source_allocation_id || null : null,
 
-          isNegative ? allocation.source_allocation_id || null : null,
+          null,
 
           journalLineId,
 
@@ -817,6 +831,28 @@ export class ItemJournalService {
           unitCost,
           totalCost,
         ],
+      );
+    }
+  
+    // Stock a negative entry will write off is held until the journal is posted, so no
+    // other document can take it meanwhile
+    if (line.transaction_type === "Negative Entry" && line.item_id && line.warehouse_id) {
+      await StockReservationService.saveLineReservations(
+        client,
+        companyId,
+        {
+          type: "ITEM_JOURNAL",
+          id: journalId,
+          lineId: journalLineId,
+          itemId: String(line.item_id),
+          warehouseId: String(line.warehouse_id),
+          label: `Item journal line (${line.item_no || "item"})`,
+        },
+        allocations.map((a) => ({
+          layer_id: String(a.inbound_entry_id || a.source_allocation_id || ""),
+          quantity: Number(a.quantity || 0),
+        })),
+        { maxQuantity: Number(line.quantity || 0) },
       );
     }
   }

@@ -105,12 +105,14 @@ export class InventoryCostingService {
     const result = await client.query<ItemCostRow>(
       `
       SELECT
-        costing_method,
-        fixed_standard_cost,
-        standard_cost
-      FROM items
-      WHERE company_id = $1
-        AND id = $2
+        -- One costing method for the whole company (Setup › Inventory)
+        COALESCE(c.costing_method::text, i.costing_method::text) AS costing_method,
+        i.fixed_standard_cost,
+        i.standard_cost
+      FROM items i
+      JOIN companies c ON c.id = i.company_id
+      WHERE i.company_id = $1
+        AND i.id = $2
       `,
       [companyId, itemId],
     );

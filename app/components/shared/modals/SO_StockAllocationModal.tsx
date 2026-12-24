@@ -45,6 +45,9 @@ export type SO_StockAllocationRecord = {
   available_qty?: number;
 
   unit_cost?: number;
+
+  /** Stock already shipped on the line (view only) */
+  is_shipped?: boolean;
 };
 
 type RawStockBatch = {
@@ -469,28 +472,33 @@ export default function SO_StockAllocationModal({
                   )}
                   <th className="px-3 py-2.5">Storage Location</th>
                   <th className="px-3 py-2.5">Batch No.</th>
-                  <th className="px-3 py-2.5">Bin</th>
                   <th className="px-3 py-2.5">Serial No.</th>
                   <th className="px-3 py-2.5">Received</th>
                   <th className="px-3 py-2.5">Use By</th>
                   {!isReadonly && <th className="w-28 px-3 py-2.5 text-right">Available</th>}
-                  <th className="w-36 px-3 py-2.5 text-right">{isReadonly ? "Reserved" : "Allocate"}</th>
+                  <th className="w-36 px-3 py-2.5 text-right">{isReadonly ? "Quantity" : "Allocate"}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {isReadonly ? (
                   initialAllocations.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-3 py-8 text-center text-slate-400">
-                        No stock reserved on this line.
+                      <td colSpan={6} className="px-3 py-8 text-center text-slate-400">
+                        No stock allocated or shipped on this line.
                       </td>
                     </tr>
                   ) : (
                     initialAllocations.map((a, idx) => (
                       <tr key={`${a.source_allocation_id}-${idx}`} className="bg-emerald-50/30 dark:bg-emerald-950/10">
-                        <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">{a.location_name || "—"}</td>
+                        <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">
+                          {a.location_name || "—"}
+                          {a.is_shipped && (
+                            <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">
+                              Shipped
+                            </span>
+                          )}
+                        </td>
                         <td className="px-3 py-2 font-mono text-xs">{a.batch_no || "—"}</td>
-                        <td className="px-3 py-2 font-mono text-xs">{a.bin_code || "—"}</td>
                         <td className="px-3 py-2 font-mono text-xs">{a.serial_no || "—"}</td>
                         <td className="px-3 py-2">{fmtDate(a.date_received)}</td>
                         <td className="px-3 py-2">{fmtDate(a.expiry_date)}</td>
@@ -502,14 +510,14 @@ export default function SO_StockAllocationModal({
                   )
                 ) : isLoading ? (
                   <tr>
-                    <td colSpan={9} className="px-3 py-8 text-center text-slate-400">
+                    <td colSpan={8} className="px-3 py-8 text-center text-slate-400">
                       <Icon icon="tabler:loader-2" className="mr-2 inline animate-spin" />
                       Loading available stock...
                     </td>
                   </tr>
                 ) : availableBatches.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-3 py-8 text-center text-slate-400">
+                    <td colSpan={8} className="px-3 py-8 text-center text-slate-400">
                       No available stock for this item in {warehouseName || "this warehouse"}.
                     </td>
                   </tr>
@@ -543,7 +551,6 @@ export default function SO_StockAllocationModal({
                         </td>
                         <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">{batch.location_name || "—"}</td>
                         <td className="px-3 py-2 font-mono text-xs">{batch.batch_no || "—"}</td>
-                        <td className="px-3 py-2 font-mono text-xs">{batch.bin_code || "—"}</td>
                         <td className="px-3 py-2 font-mono text-xs">{batch.serial_no || "—"}</td>
                         <td className="px-3 py-2">{fmtDate(batch.date_received)}</td>
                         <td className="px-3 py-2">{fmtDate(batch.expiry_date)}</td>

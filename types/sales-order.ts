@@ -417,6 +417,10 @@ export interface SalesDispatchLine {
   unit_price: number;
   unit_cost?: number;
   total_amount?: number;
+
+  /** Stock layer the line ships from, and the hold (stock_reservations) it consumes. */
+  inbound_entry_id?: string | null;
+  reservation_id?: string | null;
 }
 
 export interface SalesDispatchHeader {

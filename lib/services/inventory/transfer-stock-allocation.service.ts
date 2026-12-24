@@ -142,7 +142,15 @@ export async function stockLayers(
       ile.remaining_quantity AS on_hand,
       COALESCE(ile.remaining_value, ile.remaining_quantity * ile.unit_cost, 0) AS remaining_value,
       COALESCE(ile.unit_cost, 0) AS unit_cost,
-      COALESCE(held.quantity, 0) AS reserved
+      COALESCE(held.quantity, 0)
+        -- stock held by sales orders, debit notes and negative item journals
+        + COALESCE((
+            SELECT SUM(r.quantity - r.consumed_quantity)
+              FROM stock_reservations r
+             WHERE r.company_id = ile.company_id
+               AND r.layer_id = ile.id
+               AND r.status = 'ACTIVE'
+          ), 0) AS reserved
     FROM inventory_ledger_entries ile
     LEFT JOIN warehouse_locations wl ON wl.id = ile.location_id
     LEFT JOIN LATERAL (
@@ -422,6 +430,7 @@ export async function moveTransferStock(
             method: "FIFO",
             inboundEntryId: p.inbound,
             locationId: line.from_location_id,
+            excludeTransferId: transferId,
           });
           physical = physical.concat(part);
         } catch {
@@ -437,6 +446,7 @@ export async function moveTransferStock(
           quantity: qty,
           method: "FIFO",
           locationId: line.from_location_id,
+          excludeTransferId: transferId,
         });
       } catch {
         throw new Error(`${label}: there is not enough stock in the source location for ${qty}.`);
@@ -477,13 +487,15 @@ export async function moveTransferStock(
            item_id, warehouse_id, location_id, bin_code, batch_no, serial_no,
            expiry_date, date_received, prod_date,
            quantity, remaining_quantity, unit_cost, original_unit_cost, total_cost, remaining_value,
-           costing_method, direction, status)
-         VALUES ($1,$2,'STOCK_TRANSFER_IN',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16,$17,$18,$18,$19,'IN','OPEN')`,
+           costing_method, direction, status, origin_layer_id)
+         VALUES ($1,$2,'STOCK_TRANSFER_IN',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16,$17,$18,$18,$19,'IN','OPEN',
+                 (SELECT COALESCE(src.origin_layer_id, src.id) FROM inventory_ledger_entries src WHERE src.id = $20::uuid))`,
         [
           companyId, postingDate, TRANSFER_REFERENCE, transferId, line.id,
           line.item_id, warehouseToId, line.to_location_id, tracking, layer.batchNo, tracking,
           layer.expiryDate, layer.dateReceived, layer.prodDate,
           a.quantity, unitCost, layer.unitCost, a.financialCost, method,
+          layer.id,
         ],
       );
 

@@ -8,6 +8,7 @@ import { AccountResolutionService } from "@/lib/services/gl/account-resolution.s
 import { GLValidationService } from "@/lib/services/gl/gl-validation.service";
 import { JournalLineInput } from "@/types/journal";
 import { UnifiedInventoryEngineService } from "@/lib/services/inventory/unified-inventory-engine.service";
+import { nextStockDocumentNo } from "@/lib/services/inventory/stock-document-number";
 
 export class SalesReturnReceiptService {
   /**
@@ -37,11 +38,9 @@ export class SalesReturnReceiptService {
     payload: SalesReturnReceiptPayload
   ) {
     // 1. Generate Return Receipt Sequence Number (e.g. SRR-000001)
-    const receiptNoRes = await client.query(
-      `SELECT 'SRR-' || LPAD(NEXTVAL('stock_receipt_no_seq')::text, 6, '0') AS receipt_no`
-    );
-    const receiptNo =
-      payload.receipt.reference_no || receiptNoRes.rows[0]?.receipt_no;
+    // The company's own return receipt series. (The reference used to be taken as the
+    // number when one was given, so two receipts could get the same number.)
+    const receiptNo = await nextStockDocumentNo(client, companyId, "RETURN_RECEIPT");
 
     // 2. Insert into unified stock_dispatches table (acting as Return Receipt document)
     const receiptResult = await client.query(
@@ -109,9 +108,9 @@ export class SalesReturnReceiptService {
           `
           SELECT quantity, returned_quantity, cancelled_quantity
           FROM credit_note_lines
-          WHERE id = $1 FOR UPDATE
+          WHERE id = $1 AND company_id = $2 FOR UPDATE
           `,
-          [line.credit_note_line_id]
+          [line.credit_note_line_id, companyId]
         );
 
         if (!cnLineResult.rows.length) {
@@ -151,10 +150,13 @@ export class SalesReturnReceiptService {
           JOIN stock_dispatch_lines sdl ON sdl.id = ia.outbound_line_id
           JOIN credit_note_lines cnl ON cnl.sales_invoice_line_id = sdl.sales_order_line_id
           WHERE cnl.id = $1
+            AND cnl.company_id = $2
+            AND ia.company_id = $2
+            AND ia.outbound_entry_id IS NOT NULL
           ORDER BY ia.created_at DESC
           LIMIT 1
           `,
-          [line.credit_note_line_id]
+          [line.credit_note_line_id, companyId]
         );
 
         if (originalAllocationRes.rows.length > 0) {
@@ -165,8 +167,8 @@ export class SalesReturnReceiptService {
       // Fallback to item standard cost or request line cost if no prior shipment allocation is found
       if (resolvedUnitCost <= 0) {
         const itemRes = await client.query(
-          `SELECT COALESCE(standard_cost, 0) AS standard_cost FROM items WHERE id = $1`,
-          [line.item_id]
+          `SELECT COALESCE(standard_cost, 0) AS standard_cost FROM items WHERE id = $1 AND company_id = $2`,
+          [line.item_id, companyId]
         );
         resolvedUnitCost = Number(itemRes.rows[0]?.standard_cost || line.unit_cost || 0);
       }
@@ -223,12 +225,13 @@ export class SalesReturnReceiptService {
       let ledgerEntryUnitCost = resolvedUnitCost;// unitCost;
 
       if (line.item_id && line.warehouse_id) {
+        // A customer return comes back at the cost it was shipped at (the engine refuses a
+        // plain inbound of this type, which is why credit note receipts always failed)
         const inboundRes =
-          await UnifiedInventoryEngineService.processInboundStock(
+          await UnifiedInventoryEngineService.processSalesReturnInbound(
             client,
             companyId,
             receipt.posting_date,
-            "CREDIT_NOTE_RETURN",
             {
               item_id: line.item_id,
               warehouse_id: line.warehouse_id,
@@ -256,9 +259,9 @@ export class SalesReturnReceiptService {
           UPDATE credit_note_lines
           SET returned_quantity = COALESCE(returned_quantity, 0) + $1, 
               updated_at = NOW()
-          WHERE id = $2
+          WHERE id = $2 AND company_id = $3
           `,
-          [qtyReturned, line.credit_note_line_id]
+          [qtyReturned, line.credit_note_line_id, companyId]
         );
       }
 
@@ -332,9 +335,9 @@ export class SalesReturnReceiptService {
       `
       UPDATE stock_dispatches
       SET is_posted = true, posted_at = NOW(), status = 'POSTED'
-      WHERE id = $1
+      WHERE id = $1 AND company_id = $2
       `,
-      [receipt.id]
+      [receipt.id, companyId]
     );
 
     return receipt;

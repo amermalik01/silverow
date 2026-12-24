@@ -2,6 +2,7 @@
 
 import { pool } from "@/lib/db";
 import { QueryResult, QueryResultRow } from "pg";
+import type { PoolClient } from "pg";
 import {
   ItemListRow,
   ItemWarehouseDraft,
@@ -276,6 +277,80 @@ export async function getItemById({ id, companyId }: GetItemByIdOptions) {
   };
 }
 
+/** Columns the item form may never write (identity, audit and engine-maintained values). */
+const PROTECTED_ITEM_COLUMNS = new Set([
+  "id",
+  "company_id",
+  "created_at",
+  "updated_at",
+  "deleted_at",
+  "last_cost_calculated_at",
+  "cost_version",
+]);
+
+let itemColumnsCache: Set<string> | null = null;
+
+async function getItemColumns(client: PoolClient): Promise<Set<string>> {
+  if (itemColumnsCache) return itemColumnsCache;
+  const { rows } = await client.query<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns WHERE table_name = 'items' AND table_schema = current_schema()`,
+  );
+  itemColumnsCache = new Set(rows.map((r) => r.column_name));
+  return itemColumnsCache;
+}
+
+/**
+ * Costing method and standard cost decide how every stock movement of the item is valued.
+ *   - The costing method can't change once the item has any stock movement: the layers and
+ *     the cost balance were built under the old method.
+ *   - The fixed standard cost can't change while stock is on hand: the stock was valued at
+ *     the old standard, so a change must go through a standard cost revaluation.
+ *   - `standard_cost` is the item's current cost, kept by the engine once stock moves: a
+ *     typed value would be overwritten at the next movement, so it is ignored then.
+ */
+async function guardCostingChanges(
+  client: PoolClient,
+  companyId: string,
+  itemId: string,
+  data: Record<string, unknown>,
+): Promise<void> {
+  // The costing method is the company's (Setup › Inventory): an item can't have its own
+  delete data.costing_method;
+
+  const touchesCosting = "fixed_standard_cost" in data || "standard_cost" in data;
+  if (!touchesCosting) return;
+
+  const { rows } = await client.query<{
+    costing_method: string | null;
+    fixed_standard_cost: string | null;
+    has_movements: boolean;
+    quantity_on_hand: string | null;
+  }>(
+    `SELECT i.costing_method::text AS costing_method,
+            i.fixed_standard_cost::text AS fixed_standard_cost,
+            EXISTS (SELECT 1 FROM inventory_ledger_entries ile WHERE ile.company_id = i.company_id AND ile.item_id = i.id) AS has_movements,
+            (SELECT b.quantity_on_hand::text FROM inventory_cost_balances b WHERE b.company_id = i.company_id AND b.item_id = i.id) AS quantity_on_hand
+       FROM items i
+      WHERE i.id = $1 AND i.company_id = $2`,
+    [itemId, companyId],
+  );
+  const current = rows[0];
+  if (!current || !current.has_movements) return;
+
+  const onHand = Number(current.quantity_on_hand || 0);
+  if ("fixed_standard_cost" in data) {
+    const next = data.fixed_standard_cost == null ? null : Number(data.fixed_standard_cost);
+    const prev = current.fixed_standard_cost == null ? null : Number(current.fixed_standard_cost);
+    if (next !== prev && onHand > 0) {
+      throw new Error(
+        `The standard cost can't be changed while ${onHand} is in stock: revalue the stock to the new standard cost instead.`,
+      );
+    }
+  }
+
+  delete data.standard_cost;
+}
+
 export async function updateItem({ id, companyId, data }: UpdateItemOptions) {
   const client = await pool.connect();
 
@@ -299,6 +374,18 @@ export async function updateItem({ id, companyId, data }: UpdateItemOptions) {
         return [key, value];
       }),
     );
+
+    // Only real columns of `items` can be written (column names were taken straight from
+    // the request body, so any key ended up in the SQL)
+    const itemColumns = await getItemColumns(client);
+    for (const key of Object.keys(cleanData)) {
+      if (!/^[a-z_][a-z0-9_]*$/.test(key) || !itemColumns.has(key) || PROTECTED_ITEM_COLUMNS.has(key)) {
+        delete cleanData[key];
+      }
+    }
+
+    // Costing settings are locked once the item has stock movements
+    await guardCostingChanges(client, companyId, id, cleanData);
 
     const keys = Object.keys(cleanData);
     const values = Object.values(cleanData);

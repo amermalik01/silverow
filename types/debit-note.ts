@@ -260,6 +260,10 @@ export interface StockDispatchLine {
   quantity: number;
   unit_cost: number;
   total_cost?: number;
+
+  /** Stock layer returned from, and the hold (stock_reservations) it consumes. */
+  inbound_entry_id?: string | null;
+  reservation_id?: string | null;
 }
 
 export interface StockDeAllocationPayload {

@@ -53,6 +53,16 @@ export interface AllocateLayersInput {
   binCode?: string | null;
   serialNo?: string | null;
   expiryDate?: string | null;
+
+  /**
+   * Stock held for other documents (stock_reservations, unposted transfers) is not taken.
+   * The holds being shipped by this movement are listed here so they don't block it.
+   */
+  reservationIds?: string[] | null;
+  /** The transfer being posted: its own holds don't block it. */
+  excludeTransferId?: string | null;
+  /** Take stock whatever holds it (corrections only). */
+  ignoreHolds?: boolean;
 }
 
 export interface SaveLayerAllocationsInput {
@@ -91,6 +101,7 @@ interface LayerRow {
   remaining_quantity: string;
   remaining_value: string | null;
   unit_cost: string;
+  held_by_others: string | null;
 }
 
 interface SourceAllocationRow {
@@ -103,16 +114,8 @@ interface SourceAllocationRow {
 export function getLayerTrackingCode(
   layer: Pick<PhysicalStockLayer, "binCode" | "serialNo">,
 ): string | null {
-  const binCode = layer.binCode?.trim() || null;
-  const serialNo = layer.serialNo?.trim() || null;
-
-  if (binCode && serialNo && binCode !== serialNo) {
-    throw new Error(
-      "Conflicting bin_code and serial_no values found on inventory layer.",
-    );
-  }
-
-  return serialNo ?? binCode;
+  // One tracking value: the serial number wins (bin_code is kept equal to it)
+  return layer.serialNo?.trim() || layer.binCode?.trim() || null;
 }
 
 export class InventoryLayerAllocationService {
@@ -122,15 +125,6 @@ export class InventoryLayerAllocationService {
   ): Promise<PhysicalLayerAllocation[]> {
     assertPositiveQuantity(input.quantity);
 
-    if (
-      input.binCode?.trim() &&
-      input.serialNo?.trim() &&
-      input.binCode.trim() !== input.serialNo.trim()
-    ) {
-      throw new Error(
-        "bin_code and serial_no must contain the same tracking value.",
-      );
-    }
 
     if (input.sourceAllocationId) {
       if (!input.inboundEntryId) {
@@ -168,6 +162,10 @@ export class InventoryLayerAllocationService {
 
     const order = input.method === "LIFO" ? "DESC" : "ASC";
 
+    // Holds are read from transfer_line_allocations too: make sure the table exists
+    const { ensureTransferAllocationSchema } = await import("../transfer-stock-allocation.service");
+    await ensureTransferAllocationSchema();
+
     // Dynamic SQL is restricted to these two constants.
     const result = await client.query<LayerRow>(
       `
@@ -187,8 +185,28 @@ export class InventoryLayerAllocationService {
         created_at::text,
         remaining_quantity::text,
         remaining_value::text,
-        unit_cost::text
-      FROM inventory_ledger_entries
+        unit_cost::text,
+        (
+          COALESCE((
+            SELECT SUM(r.quantity - r.consumed_quantity)
+              FROM stock_reservations r
+             WHERE r.company_id = ile.company_id
+               AND r.layer_id = ile.id
+               AND r.status = 'ACTIVE'
+               AND NOT (r.id = ANY(COALESCE($9::uuid[], ARRAY[]::uuid[])))
+          ), 0)
+          +
+          COALESCE((
+            SELECT SUM(a.quantity)
+              FROM transfer_line_allocations a
+              JOIN transfer_headers h ON h.id::text = a.transfer_id AND h.company_id::text = a.company_id
+             WHERE a.company_id = ile.company_id::text
+               AND a.inbound_entry_id = ile.id::text
+               AND COALESCE(h.is_posted, false) = false
+               AND a.transfer_id <> COALESCE($10::text, '')
+          ), 0)
+        )::text AS held_by_others
+      FROM inventory_ledger_entries ile
       WHERE company_id = $1
         AND item_id = $2
         AND warehouse_id = $3
@@ -212,7 +230,7 @@ export class InventoryLayerAllocationService {
         posting_date ${order},
         created_at ${order},
         id ${order}
-      FOR UPDATE
+      FOR UPDATE OF ile
       `,
       [
         input.companyId,
@@ -225,6 +243,8 @@ export class InventoryLayerAllocationService {
           input.binCode?.trim() ||
           null,
         input.expiryDate ?? null,
+        input.reservationIds?.length ? input.reservationIds : null,
+        input.excludeTransferId ?? null,
       ],
     );
 
@@ -235,7 +255,11 @@ export class InventoryLayerAllocationService {
       if (remaining <= 0) break;
 
       const available = Number(row.remaining_quantity);
-      const quantity = roundQuantity(Math.min(available, remaining));
+      // What this movement may take: stock held for other documents stays where it is
+      const free = input.ignoreHolds
+        ? available
+        : roundQuantity(Math.max(0, available - Number(row.held_by_others || 0)));
+      const quantity = roundQuantity(Math.min(free, remaining));
 
       if (
         !Number.isFinite(available) ||
@@ -298,9 +322,9 @@ export class InventoryLayerAllocationService {
 
     if (remaining > 0) {
       throw new Error(
-        `Insufficient physical stock for item ${input.itemId} ` +
+        `Insufficient available stock for item ${input.itemId} ` +
           `in warehouse ${input.warehouseId}. ` +
-          `Shortage: ${remaining}.`,
+          `Shortage: ${remaining} (stock held for other documents can't be used).`,
       );
     }
 

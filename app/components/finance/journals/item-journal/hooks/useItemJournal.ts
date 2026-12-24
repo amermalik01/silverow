@@ -294,6 +294,8 @@ export function useItemJournal(
         item_id: itemId,
         warehouse_id: warehouseId,
       });
+      // The journal being edited: its own held stock stays available to it
+      if (journalId) params.set("journal_id", String(journalId));
 
       const response = await fetch(
         `/api/sales/sales-orders/available-batches?${params.toString()}`,
@@ -364,7 +366,7 @@ export function useItemJournal(
             row !== null && row.available_quantity > 0,
         );
     },
-    [getApiMessage],
+    [getApiMessage, journalId],
   );
 
   const normalizeAllocation = useCallback(

@@ -414,13 +414,11 @@ export class PurchaseReceiptService {
      * Do not silently post an empty journal for
      * PERIODIC inventory companies.
      */
-    if (inventorySystem !== "PERPETUAL") {
-      throw new Error(
-        "This receipt posting workflow currently requires " +
-          "PERPETUAL inventory accounting. " +
-          `Company configuration: ${inventorySystem}.`,
-      );
-    }
+    // Both systems receive stock into the stock ledger (quantities, batches, cost
+    // layers). Only perpetual posts it to the GL here (DR Inventory / CR GRNI): under the
+    // periodic system the purchase is expensed when it is invoiced and the inventory
+    // account is set at period end (closing stock valuation).
+    const isPerpetual = inventorySystem === "PERPETUAL";
 
     /*
      * 7. Resolve document metadata from trusted PO.
@@ -659,7 +657,7 @@ export class PurchaseReceiptService {
          * NOT the financial inventory valuation.
          */
 
-        await client.query(
+        if (isPerpetual) await client.query(
           `
             INSERT INTO grni_entries (
               company_id,
@@ -728,7 +726,7 @@ export class PurchaseReceiptService {
         /*
          * DR Inventory Asset.
          */
-        if (inventoryValueLCY > 0) {
+        if (isPerpetual && inventoryValueLCY > 0) {
           glLines.push({
             account_id: accounts.inventory_account_id,
             debit: inventoryValueLCY,
@@ -748,7 +746,7 @@ export class PurchaseReceiptService {
          *
          * Standard costing normally generates PPV.
          */
-        if (ppvAmountLCY !== 0) {
+        if (isPerpetual && ppvAmountLCY !== 0) {
           const varianceAccountId = accounts.purchase_price_variance_account_id;
 
           if (!varianceAccountId) {
@@ -777,7 +775,7 @@ export class PurchaseReceiptService {
         /*
          * CR GRNI Liability.
          */
-        if (commercialAmountLCY > 0) {
+        if (isPerpetual && commercialAmountLCY > 0) {
           glLines.push({
             account_id: accounts.grni_account_id,
             debit: 0,

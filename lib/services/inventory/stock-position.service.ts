@@ -6,9 +6,13 @@
 //   On hand   = remaining quantity of the open IN layers in the stock ledger
 //               (inventory_ledger_entries) — what opening balances, receipts, journals,
 //               shipments and transfers post to.
-//   Allocated = outstanding sales-order reservations (capped by the line's quantity_reserved)
+//   Allocated = open holds on stock (stock_reservations): sales orders, debit notes and
+//               negative item journals not yet shipped / posted
 //             + stock held by unposted stock transfers (transfer_line_allocations).
 //   Available = On hand − Allocated (never below zero).
+//   Stock value = the company cost balance's average cost × on hand for weighted average
+//               and standard items (the layers keep their purchase cost there), the layer
+//               values for FIFO / LIFO.
 
 import type { PoolClient } from "pg";
 
@@ -22,9 +26,13 @@ export type StockPosition = {
   on_hand: number;
   stock_value: number;
   sales_reserved: number;
+  debit_note_held: number;
+  journal_held: number;
   transfer_held: number;
   allocated: number;
   available: number;
+  /** Ordered from vendors and not received yet (open purchase order lines). Not available. */
+  on_order: number;
 };
 
 type Queryable = Pick<PoolClient, "query">;
@@ -55,32 +63,20 @@ export const STOCK_POSITION_SQL = `
       AND ($3::uuid[] IS NULL OR ile.warehouse_id = ANY($3::uuid[]))
     GROUP BY ile.item_id, ile.warehouse_id
   ),
-  sales_lines AS (
+  holds AS (
     SELECT
-      ia.item_id,
-      sol.warehouse_id,
-      sol.id AS sales_order_line_id,
-      SUM(ia.allocated_quantity) AS allocated_quantity,
-      GREATEST(COALESCE(sol.quantity_reserved, 0), 0) AS reserved_quantity
-    FROM inventory_allocations ia
-    JOIN sales_order_lines sol
-      ON sol.id = ia.sales_order_line_id
-     AND sol.company_id = ia.company_id
-    WHERE ia.company_id = $1
-      AND ia.status = 'ACTIVE'
-      AND ia.outbound_entry_id IS NULL
-      AND ia.inbound_entry_id IS NULL
-      AND ia.source_allocation_id IS NOT NULL
-      AND ia.sales_order_line_id IS NOT NULL
-      AND COALESCE(sol.is_deleted, false) = false
-      AND ($2::uuid[] IS NULL OR ia.item_id = ANY($2::uuid[]))
-      AND ($3::uuid[] IS NULL OR sol.warehouse_id = ANY($3::uuid[]))
-    GROUP BY ia.item_id, sol.warehouse_id, sol.id, sol.quantity_reserved
-  ),
-  sales_reserved AS (
-    SELECT item_id, warehouse_id, SUM(LEAST(allocated_quantity, reserved_quantity)) AS quantity
-    FROM sales_lines
-    GROUP BY item_id, warehouse_id
+      r.item_id,
+      r.warehouse_id,
+      SUM(r.quantity - r.consumed_quantity) FILTER (WHERE r.document_type = 'SALES_ORDER') AS sales,
+      SUM(r.quantity - r.consumed_quantity) FILTER (WHERE r.document_type = 'DEBIT_NOTE') AS debit_note,
+      SUM(r.quantity - r.consumed_quantity) FILTER (WHERE r.document_type = 'ITEM_JOURNAL') AS journal
+    FROM stock_reservations r
+    WHERE r.company_id = $1
+      AND r.status = 'ACTIVE'
+      AND r.quantity > r.consumed_quantity
+      AND ($2::uuid[] IS NULL OR r.item_id = ANY($2::uuid[]))
+      AND ($3::uuid[] IS NULL OR r.warehouse_id = ANY($3::uuid[]))
+    GROUP BY r.item_id, r.warehouse_id
   ),
   transfer_held AS (
     SELECT
@@ -99,21 +95,44 @@ export const STOCK_POSITION_SQL = `
       AND ($3::uuid[] IS NULL OR h.warehouse_from_id = ANY($3::uuid[]))
     GROUP BY tl.item_id, h.warehouse_from_id
   ),
+  on_order AS (
+    SELECT
+      pol.item_id,
+      pol.warehouse_id,
+      SUM(GREATEST(COALESCE(pol.quantity, 0) - COALESCE(pol.received_quantity, 0), 0)) AS quantity
+    FROM purchase_order_lines pol
+    WHERE pol.company_id = $1
+      AND COALESCE(pol.is_deleted, false) = false
+      AND pol.item_id IS NOT NULL
+      AND ($2::uuid[] IS NULL OR pol.item_id = ANY($2::uuid[]))
+      AND ($3::uuid[] IS NULL OR pol.warehouse_id = ANY($3::uuid[]))
+    GROUP BY pol.item_id, pol.warehouse_id
+  ),
   keys AS (
     SELECT item_id, warehouse_id FROM on_hand
-    UNION SELECT item_id, warehouse_id FROM sales_reserved
+    UNION SELECT item_id, warehouse_id FROM holds
     UNION SELECT item_id, warehouse_id FROM transfer_held
   )
   SELECT
     k.item_id::text AS item_id,
     k.warehouse_id::text AS warehouse_id,
     COALESCE(o.quantity, 0) AS on_hand,
-    COALESCE(o.stock_value, 0) AS stock_value,
-    COALESCE(s.quantity, 0) AS sales_reserved,
-    COALESCE(t.quantity, 0) AS transfer_held
+    CASE
+      WHEN i.costing_method::text IN ('WEIGHTED_AVERAGE', 'STANDARD') AND b.item_id IS NOT NULL
+        THEN COALESCE(o.quantity, 0) * COALESCE(b.average_unit_cost, 0)
+      ELSE COALESCE(o.stock_value, 0)
+    END AS stock_value,
+    COALESCE(s.sales, 0) AS sales_reserved,
+    COALESCE(s.debit_note, 0) AS debit_note_held,
+    COALESCE(s.journal, 0) AS journal_held,
+    COALESCE(t.quantity, 0) AS transfer_held,
+    COALESCE(oo.quantity, 0) AS on_order
   FROM keys k
   LEFT JOIN on_hand o ON o.item_id = k.item_id AND o.warehouse_id = k.warehouse_id
-  LEFT JOIN sales_reserved s ON s.item_id = k.item_id AND s.warehouse_id = k.warehouse_id
+  LEFT JOIN holds s ON s.item_id = k.item_id AND s.warehouse_id = k.warehouse_id
+  LEFT JOIN on_order oo ON oo.item_id = k.item_id AND oo.warehouse_id = k.warehouse_id
+  LEFT JOIN items i ON i.id = k.item_id AND i.company_id = $1
+  LEFT JOIN inventory_cost_balances b ON b.item_id = k.item_id AND b.company_id = $1
   LEFT JOIN transfer_held t ON t.item_id = k.item_id AND t.warehouse_id = k.warehouse_id
   WHERE k.warehouse_id IS NOT NULL
 `;
@@ -131,17 +150,22 @@ export async function stockPositions(
   return rows.map((r) => {
     const onHand = num(r.on_hand);
     const sales = num(r.sales_reserved);
+    const debitNote = num(r.debit_note_held);
+    const journal = num(r.journal_held);
     const transfer = num(r.transfer_held);
-    const allocated = sales + transfer;
+    const allocated = sales + debitNote + journal + transfer;
     return {
       item_id: String(r.item_id),
       warehouse_id: String(r.warehouse_id),
       on_hand: onHand,
       stock_value: num(r.stock_value),
       sales_reserved: sales,
+      debit_note_held: debitNote,
+      journal_held: journal,
       transfer_held: transfer,
       allocated,
       available: Math.max(0, onHand - allocated),
+      on_order: num(r.on_order),
     };
   });
 }

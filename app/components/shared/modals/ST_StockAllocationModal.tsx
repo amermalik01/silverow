@@ -614,7 +614,7 @@ export default function ST_StockAllocationModal({
                   </th>{" "}
                   <th className="p-2.5">Storage Location</th>{" "}
                   <th className="p-2.5">Batch No.</th>{" "}
-                  <th className="p-2.5">Bin / Serial</th>{" "}
+                  <th className="p-2.5">Serial No.</th>{" "}
                   <th className="p-2.5">Received</th>{" "}
                   <th className="p-2.5">Expiry</th>{" "}
                   <th className="p-2.5 text-right">Available</th>{" "}

@@ -1,5 +1,7 @@
 // lib/services/item-journal/item-journal-posting.service.ts
 
+import { getInventorySystem } from "@/lib/services/inventory/inventory-settings.service";
+import { StockReservationService } from "@/lib/services/inventory/stock-reservation.service";
 import { PoolClient } from "pg";
 import { pool } from "@/lib/db";
 import { validateLedgerPostingDate } from "@/lib/validations/postingGate";
@@ -193,6 +195,7 @@ export class ItemJournalPostingService {
             ia.warehouse_id,
             ia.warehouse_location_id,
             ia.allocated_quantity,
+            ia.inbound_entry_id::text AS inbound_entry_id,
             ia.unit_cost,
             ia.total_cost,
             ia.date_received,
@@ -243,6 +246,22 @@ export class ItemJournalPostingService {
        *    used by Purchase Receipt.
        */
 
+      // What the engine actually valued each journal line at (FIFO / LIFO layers, the
+      // average cost or the standard cost): the GL is posted at this, not at the typed cost
+      const actualCostByLine = new Map<string, number>();
+      const addActualCost = (journalLineId: string | null | undefined, cost: number) => {
+        const key = String(journalLineId ?? "");
+        actualCostByLine.set(key, Number(((actualCostByLine.get(key) ?? 0) + Number(cost || 0)).toFixed(2)));
+      };
+
+      // Stock held by the negative lines (one hold per layer)
+      const holds = await StockReservationService.lineReservations(
+        client,
+        companyId,
+        "ITEM_JOURNAL",
+        postingLines.map((l) => String(l.journal_line_id || "")).filter(Boolean),
+      );
+
       for (const line of postingLines) {
         const quantity = Number(line.quantity || 0);
 
@@ -291,9 +310,11 @@ export class ItemJournalPostingService {
 
               unit_cost: Number(line.cost_per_unit || 0),
 
-              source_allocation_id: allocation.source_allocation_id,
+              // The stock layer picked in the modal (held for this line); no separate
+              // source row any more
+              source_allocation_id: null,
 
-              inbound_entry_id: allocation.inbound_entry_id,
+              inbound_entry_id: allocation.inbound_entry_id || null,
 
               reference_type: "ITEM_JOURNAL",
               reference_id: journalId,
@@ -301,21 +322,46 @@ export class ItemJournalPostingService {
             };
 
             if (isPositive) {
-              await UnifiedInventoryEngineService.processInboundStock(
-                client,
-                companyId,
-                postingDate,
-                "ITEM_JOURNAL_IN",
-                stockLine,
+              addActualCost(
+                line.journal_line_id,
+                (
+                  await UnifiedInventoryEngineService.processInboundStock(
+                    client,
+                    companyId,
+                    postingDate,
+                    "ITEM_JOURNAL_IN",
+                    stockLine,
+                  )
+                ).totalCost,
               );
             } else {
-              await UnifiedInventoryEngineService.processOutboundStock(
-                client,
-                companyId,
-                postingDate,
-                "ITEM_JOURNAL_OUT",
-                stockLine,
+              // The layer held for this line: its own holds don't block it
+              const lineHolds = holds.filter(
+                (h) =>
+                  h.document_line_id === String(line.journal_line_id) &&
+                  (!stockLine.inbound_entry_id || h.layer_id === stockLine.inbound_entry_id),
               );
+              addActualCost(
+                line.journal_line_id,
+                (
+                  await UnifiedInventoryEngineService.processOutboundStock(
+                    client,
+                    companyId,
+                    postingDate,
+                    "ITEM_JOURNAL_OUT",
+                    { ...stockLine, reservation_ids: lineHolds.map((h) => h.id) },
+                  )
+                ).totalCost,
+              );
+              let toConsume = allocationQty;
+              for (const h of lineHolds) {
+                if (toConsume <= 0.000001) break;
+                const take = Math.min(h.open_quantity, toConsume);
+                if (take <= 0.000001) continue;
+                await StockReservationService.consume(client, companyId, h.id, take);
+                h.open_quantity = Number((h.open_quantity - take).toFixed(6));
+                toConsume -= take;
+              }
             }
           }
 
@@ -352,20 +398,30 @@ export class ItemJournalPostingService {
           };
 
           if (isPositive) {
-            await UnifiedInventoryEngineService.processInboundStock(
-              client,
-              companyId,
-              postingDate,
-              "ITEM_JOURNAL_IN",
-              stockLine,
+            addActualCost(
+              line.journal_line_id,
+              (
+                await UnifiedInventoryEngineService.processInboundStock(
+                  client,
+                  companyId,
+                  postingDate,
+                  "ITEM_JOURNAL_IN",
+                  stockLine,
+                )
+              ).totalCost,
             );
           } else {
-            await UnifiedInventoryEngineService.processOutboundStock(
-              client,
-              companyId,
-              postingDate,
-              "ITEM_JOURNAL_OUT",
-              stockLine,
+            addActualCost(
+              line.journal_line_id,
+              (
+                await UnifiedInventoryEngineService.processOutboundStock(
+                  client,
+                  companyId,
+                  postingDate,
+                  "ITEM_JOURNAL_OUT",
+                  stockLine,
+                )
+              ).totalCost,
             );
           }
         }
@@ -412,7 +468,10 @@ export class ItemJournalPostingService {
        *   DR Balancing Account
        *   CR Inventory
        */
-      await this.createGlLedgerEntries(
+      // Perpetual: the adjustment posts to the GL now. Periodic: stock quantities and
+      // cost layers change only; the inventory account follows at the period-end closing
+      // stock valuation.
+      if ((await getInventorySystem(client, companyId)) === "PERPETUAL") await this.createGlLedgerEntries(
         client,
         companyId,
         journalId,
@@ -423,6 +482,7 @@ export class ItemJournalPostingService {
         postingDate,
         postingLines,
         userId,
+        actualCostByLine,
       );
 
       /**
@@ -560,6 +620,7 @@ export class ItemJournalPostingService {
               expiry_date: this.formatOptionalDate(allocation.expiry_date),
               batch_no: allocation.batch_no ?? undefined,
               serial_no: allocation.serial_no ?? undefined,
+              inbound_entry_id: allocation.inbound_entry_id ?? null,
               quantity: Number(allocation.allocated_quantity || 0),
             };
           },
@@ -760,6 +821,7 @@ export class ItemJournalPostingService {
     postingDate: string,
     postingLines: ItemJournalLineInput[],
     userId?: string,
+    actualCostByLine: Map<string, number> = new Map(),
   ) {
     for (const line of postingLines) {
       const amount = Number(line.amount || 0);
@@ -816,10 +878,51 @@ export class ItemJournalPostingService {
 
       const isPositive = line.transaction_type === "Positive Entry";
 
-      const amountFcy =
-        exchangeRate === 0
-          ? amount
-          : Number((amount / exchangeRate).toFixed(2));
+      const toFcy = (value: number) =>
+        exchangeRate === 0 ? value : Number((value / exchangeRate).toFixed(2));
+
+      // Inventory moves at the engine's value. A negative entry has no price of its own:
+      // both sides use that value. A positive entry credits the balancing account with
+      // the typed amount; any difference to the inventory value (standard costing) goes
+      // to the purchase price variance account.
+      const inventoryValue = actualCostByLine.has(String(line.journal_line_id))
+        ? Number(actualCostByLine.get(String(line.journal_line_id)))
+        : amount;
+      const balancingValue = isPositive ? amount : inventoryValue;
+      const varianceValue = isPositive ? Number((amount - inventoryValue).toFixed(2)) : 0;
+
+      const amountFcy = toFcy(balancingValue);
+      const inventoryFcy = toFcy(inventoryValue);
+
+      if (Math.abs(varianceValue) >= 0.01) {
+        const varianceAccountId = accounts.purchase_price_variance_account_id;
+        if (!varianceAccountId) {
+          throw new Error(
+            `Item journal line ${line.journal_line_id}: the item is valued at ${inventoryValue} but the line amount is ${amount}. ` +
+              "Set up a purchase price variance account for the item to post the difference.",
+          );
+        }
+        await this.insertGlLedgerEntry(client, {
+          companyId,
+          accountId: varianceAccountId,
+          sourceJournalId: journalId,
+          entryNo,
+          postingDate,
+          sourceType: "INVENTORY",
+          reference: reference || entryNo,
+          description: `Cost variance - positive inventory adjustment for item ${line.item_id}`,
+          debit: varianceValue > 0 ? varianceValue : 0,
+          credit: varianceValue < 0 ? -varianceValue : 0,
+          currencyId: currencyId,
+          exchangeRate,
+          debitFcy: varianceValue > 0 ? toFcy(varianceValue) : 0,
+          creditFcy: varianceValue < 0 ? toFcy(-varianceValue) : 0,
+          sourceDocumentId: journalId,
+          sourceDocumentNo: entryNo,
+          documentNo: entryNo,
+          postedBy: userId || null,
+        });
+      }
 
       /**
        * Positive Entry:
@@ -843,13 +946,13 @@ export class ItemJournalPostingService {
 
           description: `Inventory adjustment - positive entry for item ${line.item_id}`,
 
-          debit: amount,
+          debit: inventoryValue,
           credit: 0,
 
           currencyId: currencyId,
           exchangeRate,
 
-          debitFcy: amountFcy,
+          debitFcy: inventoryFcy,
           creditFcy: 0,
 
           sourceDocumentId: journalId,
@@ -876,7 +979,7 @@ export class ItemJournalPostingService {
           description: `Balancing entry - positive inventory adjustment for item ${line.item_id}`,
 
           debit: 0,
-          credit: amount,
+          credit: balancingValue,
 
           currencyId: currencyId,
           exchangeRate,
@@ -913,7 +1016,7 @@ export class ItemJournalPostingService {
 
           description: `Balancing entry - negative inventory adjustment for item ${line.item_id}`,
 
-          debit: amount,
+          debit: balancingValue,
           credit: 0,
 
           currencyId: currencyId,
@@ -946,13 +1049,13 @@ export class ItemJournalPostingService {
           description: `Inventory adjustment - negative entry for item ${line.item_id}`,
 
           debit: 0,
-          credit: amount,
+          credit: inventoryValue,
 
           currencyId: currencyId,
           exchangeRate,
 
           debitFcy: 0,
-          creditFcy: amountFcy,
+          creditFcy: inventoryFcy,
 
           sourceDocumentId: journalId,
           sourceDocumentNo: entryNo,

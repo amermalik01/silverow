@@ -446,7 +446,6 @@ export default function SalesReturn_StockAllocationModal({
                   )}
                   <th className="px-3 py-2.5">Storage Location</th>
                   <th className="px-3 py-2.5">Batch No.</th>
-                  <th className="px-3 py-2.5">Bin</th>
                   <th className="px-3 py-2.5">Serial No.</th>
                   <th className="px-3 py-2.5">Use By</th>
                   {!isReadonly && (
@@ -463,7 +462,7 @@ export default function SalesReturn_StockAllocationModal({
                 {isReadonly ? (
                   rowsShownReadonly.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-3 py-8 text-center text-slate-400">
+                      <td colSpan={5} className="px-3 py-8 text-center text-slate-400">
                         No batches allocated on this line.
                       </td>
                     </tr>
@@ -472,7 +471,6 @@ export default function SalesReturn_StockAllocationModal({
                       <tr key={`${sourceOf(a)}-${idx}`} className="bg-emerald-50/30 dark:bg-emerald-950/10">
                         <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">{a.location_name || "—"}</td>
                         <td className="px-3 py-2 font-mono text-xs">{a.batch_no || "—"}</td>
-                        <td className="px-3 py-2 font-mono text-xs">{a.bin_code || "—"}</td>
                         <td className="px-3 py-2 font-mono text-xs">{a.serial_no || "—"}</td>
                         <td className="px-3 py-2">{fmtDate(a.expiry_date)}</td>
                         <td className="px-3 py-2 text-right font-bold tabular-nums text-emerald-800 dark:text-emerald-300">
@@ -483,14 +481,14 @@ export default function SalesReturn_StockAllocationModal({
                   )
                 ) : isLoading ? (
                   <tr>
-                    <td colSpan={10} className="px-3 py-8 text-center text-slate-400">
+                    <td colSpan={9} className="px-3 py-8 text-center text-slate-400">
                       <Icon icon="tabler:loader-2" className="mr-2 inline animate-spin" />
                       Loading the invoiced batches...
                     </td>
                   </tr>
                 ) : batches.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="px-3 py-8 text-center text-slate-400">
+                    <td colSpan={9} className="px-3 py-8 text-center text-slate-400">
                       {linked ? "No shipped batches found for this invoice line." : "No shipped batches to return into."}
                     </td>
                   </tr>
@@ -523,7 +521,6 @@ export default function SalesReturn_StockAllocationModal({
                         </td>
                         <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">{batch.location_name || "—"}</td>
                         <td className="px-3 py-2 font-mono text-xs">{batch.batch_no || "—"}</td>
-                        <td className="px-3 py-2 font-mono text-xs">{batch.bin_code || "—"}</td>
                         <td className="px-3 py-2 font-mono text-xs">{batch.serial_no || "—"}</td>
                         <td className="px-3 py-2">{fmtDate(batch.expiry_date)}</td>
                         <td className="px-3 py-2 text-right font-semibold tabular-nums">{batch.shipped}</td>

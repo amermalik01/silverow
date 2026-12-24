@@ -220,7 +220,7 @@ function SalesOrderLines({
       if (soLineKey(line, i) === activeAllocationLineId) return;
       if (line.item_id !== activeAllocationLine.item_id || line.warehouse_id !== activeAllocationLine.warehouse_id) return;
       for (const a of line.allocations || line.initialAllocations || []) {
-        if (!a.source_allocation_id) continue;
+        if (!a.source_allocation_id || a.is_shipped) continue;
         held[a.source_allocation_id] = (held[a.source_allocation_id] || 0) + Number(a.quantity || 0);
       }
     });

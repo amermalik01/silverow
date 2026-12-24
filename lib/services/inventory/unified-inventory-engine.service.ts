@@ -21,6 +21,8 @@ import { StandardCostingService } from "./costing/standard-costing.service";
 
 import { ItemCostSyncService } from "./costing/item-cost-sync.service";
 
+import { assertCostingMethodCurrent } from "./inventory-settings.service";
+
 import {
   InventoryLayerAllocationService,
   getLayerTrackingCode,
@@ -37,7 +39,10 @@ export type InventoryTransactionType =
   | "ITEM_JOURNAL_IN"
   | "ITEM_JOURNAL_OUT"
   | "DEBIT_NOTE_RETURN"
-  | "CREDIT_NOTE_RETURN";
+  | "CREDIT_NOTE_RETURN"
+  // Undo of an outbound movement (e.g. a deleted debit note shipment line): the stock
+  // comes back as a new layer at the cost it went out at
+  | "OUTBOUND_REVERSAL";
 
 export interface StockLineInput {
   item_id: string;
@@ -63,6 +68,16 @@ export interface StockLineInput {
 
   source_allocation_id?: string | null;
   inbound_entry_id?: string | null;
+
+  /** Holds (stock_reservations) this outbound movement ships: they don't block it. */
+  reservation_ids?: string[] | null;
+  /**
+   * The purchase receipt layer this stock first came in on, when it is a copy of an
+   * earlier layer (a transfer in, a reversal): debit notes find their stock through it.
+   */
+  origin_layer_id?: string | null;
+  /** The transfer being posted (its own holds don't block it). */
+  exclude_transfer_id?: string | null;
 }
 
 export interface InventoryLedgerEntry {
@@ -209,10 +224,14 @@ export class UnifiedInventoryEngineService {
     client: PoolClient,
     companyId: string,
     itemId: string,
+    postingDate?: string,
   ): Promise<{
     profile: ItemCostingProfile;
     balance: InventoryCostBalance;
   }> {
+    // A costing method change that is due must be applied before stock moves under it
+    if (postingDate) await assertCostingMethodCurrent(client, companyId, postingDate);
+
     await this.assertBalanceInitialized(client, companyId, itemId);
 
     const profile = await InventoryCostingService.getItemCostingProfile(
@@ -261,6 +280,123 @@ export class UnifiedInventoryEngineService {
   ): Promise<InboundStockResult> {
     this.assertSupportedMovement(transactionType);
 
+    return this.postInbound(client, companyId, postingDate, transactionType, line);
+  }
+
+  /**
+   * Customer return (credit note receipt). The stock comes back at the cost it was
+   * shipped at: the caller passes that cost as unit_cost (the cost of the shipment row
+   * being returned). Weighted average adds it back at that cost; standard costing values
+   * it at the standard cost, as it went out.
+   */
+  static async processSalesReturnInbound(
+    client: PoolClient,
+    companyId: string,
+    postingDate: string,
+    line: StockLineInput & { unit_cost: number },
+  ): Promise<InboundStockResult> {
+    if (!(Number(line.unit_cost) >= 0)) {
+      throw new Error("A sales return needs the cost the stock was shipped at.");
+    }
+    return this.postInbound(client, companyId, postingDate, "CREDIT_NOTE_RETURN", line);
+  }
+
+  /**
+   * Undoes the stock of one outbound document line (all its layers): each outbound entry
+   * comes back as a new IN layer with the same location, batch, serial and dates, at the
+   * cost it went out at, and the company cost balance goes back up by that cost. The
+   * outbound entries stay as history, so stock movements still add up.
+   *
+   * Refuses a second reversal of the same line.
+   */
+  static async reverseOutbound(
+    client: PoolClient,
+    companyId: string,
+    postingDate: string,
+    input: { referenceType: string; referenceLineId: string },
+  ): Promise<{ quantity: number; totalCost: number; entries: InventoryLedgerEntry[] }> {
+    const already = await client.query(
+      `SELECT 1 FROM inventory_ledger_entries
+        WHERE company_id = $1 AND direction = 'IN' AND transaction_type = 'OUTBOUND_REVERSAL'
+          AND reference_type = $2 AND reference_line_id = $3
+        LIMIT 1`,
+      [companyId, input.referenceType, input.referenceLineId],
+    );
+    if (already.rowCount) {
+      throw new Error("The stock of this line has already been reversed.");
+    }
+
+    const outs = await client.query<{
+      id: string;
+      item_id: string;
+      warehouse_id: string;
+      location_id: string | null;
+      batch_no: string | null;
+      serial_no: string | null;
+      bin_code: string | null;
+      expiry_date: string | null;
+      date_received: string | null;
+      prod_date: string | null;
+      quantity: string;
+      total_cost: string;
+      reference_id: string;
+      origin_layer_id: string | null;
+    }>(
+      `SELECT id, item_id, warehouse_id, location_id, batch_no, serial_no, bin_code,
+              expiry_date::text, date_received::text, prod_date::text,
+              quantity::text, total_cost::text, reference_id::text,
+              (SELECT COALESCE(src.origin_layer_id, src.id)::text
+                 FROM inventory_allocations ia
+                 JOIN inventory_ledger_entries src ON src.id = ia.inbound_entry_id
+                WHERE ia.outbound_entry_id = inventory_ledger_entries.id
+                LIMIT 1) AS origin_layer_id
+         FROM inventory_ledger_entries
+        WHERE company_id = $1 AND direction = 'OUT'
+          AND reference_type = $2 AND reference_line_id = $3
+          AND status <> 'CANCELLED'
+        ORDER BY created_at, id`,
+      [companyId, input.referenceType, input.referenceLineId],
+    );
+
+    const entries: InventoryLedgerEntry[] = [];
+    let quantity = 0;
+    let totalCost = 0;
+
+    for (const out of outs.rows) {
+      const qty = roundQuantity(Math.abs(Number(out.quantity)));
+      if (!(qty > 0)) continue;
+      const cost = roundMoney(Math.abs(Number(out.total_cost)));
+      const result = await this.postInbound(client, companyId, postingDate, "OUTBOUND_REVERSAL", {
+        item_id: out.item_id,
+        warehouse_id: out.warehouse_id,
+        location_id: out.location_id,
+        batch_no: out.batch_no,
+        serial_no: out.serial_no?.trim() || out.bin_code?.trim() || null,
+        expiry_date: out.expiry_date,
+        date_received: out.date_received,
+        prod_date: out.prod_date,
+        quantity: qty,
+        unit_cost: roundUnitCost(cost / qty),
+        reference_type: input.referenceType,
+        reference_id: out.reference_id,
+        reference_line_id: input.referenceLineId,
+        origin_layer_id: out.origin_layer_id,
+      });
+      entries.push(result.ledgerEntry);
+      quantity = roundQuantity(quantity + qty);
+      totalCost = roundMoney(totalCost + result.totalCost);
+    }
+
+    return { quantity, totalCost, entries };
+  }
+
+  private static async postInbound(
+    client: PoolClient,
+    companyId: string,
+    postingDate: string,
+    transactionType: InventoryTransactionType,
+    line: StockLineInput,
+  ): Promise<InboundStockResult> {
     const quantity = roundQuantity(Number(line.quantity));
 
     assertPositiveQuantity(quantity);
@@ -279,6 +415,7 @@ export class UnifiedInventoryEngineService {
       client,
       companyId,
       line.item_id,
+      postingDate,
     );
 
     let effectiveUnitCost = purchaseUnitCost;
@@ -336,16 +473,8 @@ export class UnifiedInventoryEngineService {
       }
     }
 
-    const binCode = line.bin_code?.trim() || null;
-    const serialNo = line.serial_no?.trim() || null;
-
-    if (binCode && serialNo && binCode !== serialNo) {
-      throw new Error(
-        "bin_code and serial_no must contain the same tracking value.",
-      );
-    }
-
-    const trackingCode = serialNo ?? binCode;
+    // One tracking value: the serial number (bin_code is kept equal to it)
+    const trackingCode = line.serial_no?.trim() || line.bin_code?.trim() || null;
 
     const inserted = await client.query<InventoryLedgerEntry>(
       `
@@ -372,13 +501,14 @@ export class UnifiedInventoryEngineService {
         total_cost,
         remaining_value,
         costing_method,
+        origin_layer_id,
         direction,
         status
       )
       VALUES (
         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
         $11,$12,$13,$14,$15,$16,$16,$17,$18,
-        $19,$19,$20,'IN','OPEN'
+        $19,$19,$20,$21,'IN','OPEN'
       )
       RETURNING *
       `,
@@ -403,6 +533,7 @@ export class UnifiedInventoryEngineService {
         purchaseUnitCost,
         totalCost,
         profile.method,
+        line.origin_layer_id ?? null,
       ],
     );
 
@@ -460,6 +591,7 @@ export class UnifiedInventoryEngineService {
       client,
       companyId,
       line.item_id,
+      postingDate,
     );
 
     if (quantity > balance.quantityOnHand) {
@@ -482,6 +614,8 @@ export class UnifiedInventoryEngineService {
       binCode: line.bin_code,
       serialNo: line.serial_no,
       expiryDate: line.expiry_date,
+      reservationIds: line.reservation_ids ?? null,
+      excludeTransferId: line.exclude_transfer_id ?? null,
     });
 
     let totalCost = this.calculateOutboundCost(
@@ -672,176 +806,6 @@ export class UnifiedInventoryEngineService {
     };
   }
 
-  /* static async processOutboundStock(
-    client: PoolClient,
-    companyId: string,
-    postingDate: string,
-    transactionType: InventoryTransactionType,
-    line: StockLineInput,
-  ): Promise<OutboundStockResult> {
-    this.assertSupportedMovement(transactionType);
-
-    const quantity = roundQuantity(Number(line.quantity));
-
-    assertPositiveQuantity(quantity);
-
-    const { profile, balance } = await this.prepare(
-      client,
-      companyId,
-      line.item_id,
-    );
-
-    if (quantity > balance.quantityOnHand) {
-      throw new Error(
-        `Insufficient company-wide stock for item ${line.item_id}.`,
-      );
-    }
-
-    const allocations = await InventoryLayerAllocationService.allocate(client, {
-      companyId,
-      itemId: line.item_id,
-      warehouseId: line.warehouse_id,
-      quantity,
-      method: profile.method,
-      inboundEntryId: line.inbound_entry_id,
-      sourceAllocationId: line.source_allocation_id,
-      locationId: line.location_id,
-      batchNo: line.batch_no,
-      binCode: line.bin_code,
-      serialNo: line.serial_no,
-      expiryDate: line.expiry_date,
-    });
-
-    let totalCost = this.calculateOutboundCost(
-      profile,
-      balance,
-      quantity,
-      allocations,
-    );
-
-    // The final company-wide issue must consume the exact
-    // remaining inventory value, including rounding residue.
-    if (roundQuantity(balance.quantityOnHand - quantity) === 0) {
-      const difference = roundMoney(balance.inventoryValue - totalCost);
-
-      if (Math.abs(difference) > 0.01) {
-        throw new Error(
-          "Final issue cost differs materially from " +
-            "remaining inventory value. Reconcile before posting.",
-        );
-      }
-
-      totalCost = roundMoney(balance.inventoryValue);
-    }
-
-    totalCost = roundMoney(totalCost);
-
-    if (!Number.isFinite(totalCost) || totalCost < 0) {
-      throw new Error("Invalid outbound inventory cost.");
-    }
-
-    const unitCost = roundUnitCost(totalCost / quantity);
-
-    const inserted = await client.query<InventoryLedgerEntry>(
-      `
-      INSERT INTO inventory_ledger_entries (
-        company_id,
-        posting_date,
-        transaction_type,
-        reference_type,
-        reference_id,
-        reference_line_id,
-        item_id,
-        warehouse_id,
-        location_id,
-        bin_code,
-        batch_no,
-        serial_no,
-        expiry_date,
-        quantity,
-        remaining_quantity,
-        unit_cost,
-        total_cost,
-        costing_method,
-        direction,
-        status
-      )
-      VALUES (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
-        $11,$12,$13,$14,0,$15,$16,$17,
-        'OUT','CLOSED'
-      )
-      RETURNING *
-      `,
-      [
-        companyId,
-        postingDate,
-        transactionType,
-        line.reference_type,
-        line.reference_id,
-        line.reference_line_id ?? null,
-        line.item_id,
-        line.warehouse_id,
-        line.location_id ?? null,
-        line.bin_code ?? null,
-        line.batch_no ?? null,
-        line.serial_no ?? null,
-        line.expiry_date ?? null,
-        quantity,
-        unitCost,
-        totalCost,
-        profile.method,
-      ],
-    );
-
-    const outboundEntry = inserted.rows[0];
-
-    if (!outboundEntry) {
-      throw new Error("Failed to create outbound ledger entry.");
-    }
-
-    await InventoryLayerAllocationService.consume(client, {
-      companyId,
-      itemId: line.item_id,
-      warehouseId: line.warehouse_id,
-      outboundEntryId: outboundEntry.id,
-      outboundLineId: line.reference_line_id,
-      sourceAllocationId: line.source_allocation_id,
-      allocations,
-      totalFinancialCost: totalCost,
-      method: profile.method,
-    });
-
-    await InventoryCostingService.applyMovement(client, balance, {
-      companyId,
-      itemId: line.item_id,
-      warehouseId: line.warehouse_id,
-      ledgerEntryId: outboundEntry.id,
-      postingDate,
-      transactionType,
-      direction: "OUT",
-      quantity,
-      totalCost,
-      costingMethod: profile.method,
-      referenceType: line.reference_type,
-      referenceId: line.reference_id,
-      referenceLineId: line.reference_line_id,
-    });
-
-    await ItemCostSyncService.syncItemCost(
-      client,
-      companyId,
-      line.item_id,
-      balance,
-    );
-
-    return {
-      outboundEntry,
-      totalCost,
-      unitCost,
-    };
-  } */
-
   private static calculateOutboundCost(
     profile: ItemCostingProfile,
     balance: InventoryCostBalance,
@@ -883,496 +847,3 @@ export class UnifiedInventoryEngineService {
     throw new Error("Unsupported outbound costing method.");
   }
 }
-
-/* export class UnifiedInventoryEngineService {
-  //  * Helper: Resolves item costing method from DB
-  //  * 1 = FIFO, 2 = LIFO, 3 = Moving Average, 4 = Standard Cost
-
-  //  * Helper: Resolves global company costing method and item standard cost from DB
-  //  * Costing methods mapping:
-  //  * 'FIFO' (or 1) = FIFO
-  //  * 'LIFO' (or 2) = LIFO
-  //  * 'WEIGHTED_AVERAGE' (or 3) = Moving Average
-  //  * 'STANDARD' (or 4) = Standard Cost
-
-  private static async getItemCostingProfile(
-    client: PoolClient,
-    itemId: string,
-    companyId: string,
-  ): Promise<{ costing_method: string | number; standard_cost: number }> {
-    const res = await client.query(
-      `
-      SELECT 
-        c.costing_method AS global_costing_method,
-        COALESCE(i.standard_cost, 0) AS standard_cost
-      FROM items i
-      JOIN companies c ON c.id = i.company_id
-      WHERE i.id = $1 AND i.company_id = $2
-      `,
-      [itemId, companyId],
-    );
-
-    if (!res.rows.length) {
-      throw new Error(`Item record ${itemId} or company setup not found.`);
-    }
-
-    const costingMethodRaw = res.rows[0].global_costing_method;
-
-    // Map string values to numbers if your engine relies on numerical checks (1, 2, 3, 4)
-    let costingMethodNum = 1;
-    if (costingMethodRaw === "LIFO" || costingMethodRaw === 2)
-      costingMethodNum = 2;
-    else if (costingMethodRaw === "WEIGHTED_AVERAGE" || costingMethodRaw === 3)
-      costingMethodNum = 3;
-    else if (costingMethodRaw === "STANDARD" || costingMethodRaw === 4)
-      costingMethodNum = 4;
-
-    return {
-      costing_method: costingMethodNum,
-      standard_cost: Number(res.rows[0].standard_cost),
-    };
-  }
-
-  //  * =========================================================================
-  //  * 1. INBOUND STOCK ENGINE
-  //  * Handles FIFO, LIFO, Moving Average, and Standard Cost Variants
-  //  * =========================================================================
-
-  static async processInboundStock(
-    client: PoolClient,
-    companyId: string,
-    postingDate: string,
-    transactionType: InventoryTransactionType,
-    line: StockLineInput,
-  ) {
-    const qty = Number(line.quantity);
-    if (qty <= 0)
-      throw new Error("Inbound quantity must be greater than zero.");
-
-    const { costing_method, standard_cost } = await this.getItemCostingProfile(
-      client,
-      line.item_id,
-      companyId,
-    );
-
-    let effectiveUnitCost = Number(line.unit_cost || 0);
-    let ppvAmount = 0; // Purchase Price Variance (for Standard Costing)
-
-    // Strategy 1 & 2: FIFO / LIFO -> Uses actual purchase/receipt unit cost
-
-    // Strategy 3: Moving Weighted Average
-    if (costing_method === 3) {
-      const stockRes = await client.query(
-        `SELECT SUM(remaining_quantity) as total_qty, SUM(remaining_quantity * unit_cost) as total_val
-         FROM inventory_ledger_entries
-         WHERE company_id = $1 AND item_id = $2 AND warehouse_id = $3 AND direction = 'IN' AND status = 'OPEN'`,
-        [companyId, line.item_id, line.warehouse_id],
-      );
-
-      const currentQty = Number(stockRes.rows[0]?.total_qty || 0);
-      const currentVal = Number(stockRes.rows[0]?.total_val || 0);
-
-      const inboundVal = qty * effectiveUnitCost;
-      const newTotalQty = currentQty + qty;
-      const newTotalVal = currentVal + inboundVal;
-
-      if (newTotalQty > 0) {
-        effectiveUnitCost = Number((newTotalVal / newTotalQty).toFixed(6));
-      }
-    }
-
-    // Strategy 4: Standard Costing
-    if (costing_method === 4) {
-      const actualCost = effectiveUnitCost;
-      effectiveUnitCost = standard_cost;
-      // Calculate Purchase Price Variance for GL Accounting
-      ppvAmount = Number(((actualCost - standard_cost) * qty).toFixed(2));
-    }
-
-    const totalCost = Number((qty * effectiveUnitCost).toFixed(2));
-
-    // Write Inbound Entry to Inventory Ledger
-    const ledgerRes = await client.query(
-      `
-      INSERT INTO inventory_ledger_entries (
-        company_id, posting_date, transaction_type,
-        reference_type, reference_id, reference_line_id,
-        item_id, warehouse_id, location_id, bin_code,
-        batch_no, serial_no, expiry_date,
-        quantity, remaining_quantity, unit_cost, total_cost,
-        direction, status
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14, $15, $16, 'IN', 'OPEN')
-      RETURNING *;
-      `,
-      [
-        companyId,
-        postingDate,
-        transactionType,
-        line.reference_type,
-        line.reference_id,
-        line.reference_line_id || null,
-        line.item_id,
-        line.warehouse_id,
-        line.location_id || null,
-        line.bin_code || null,
-        line.batch_no || null,
-        line.serial_no || null,
-        line.expiry_date || null,
-        qty,
-        effectiveUnitCost,
-        totalCost,
-      ],
-    );
-
-    return { ledgerEntry: ledgerRes.rows[0], ppvAmount };
-  }
-
-  //  * =========================================================================
-  //  * 2. OUTBOUND STOCK ENGINE WITH DYNAMIC COSTING SCHEMES
-  //  * =========================================================================
-
-  static async processOutboundStock(
-    client: PoolClient,
-    companyId: string,
-    postingDate: string,
-    transactionType: InventoryTransactionType,
-    line: StockLineInput,
-  ) {
-    const qtyNeeded = Number(line.quantity);
-
-    if (qtyNeeded <= 0) {
-      throw new Error("Outbound quantity must be greater than zero.");
-    }
-
-    const { costing_method, standard_cost } = await this.getItemCostingProfile(
-      client,
-      line.item_id,
-      companyId,
-    );
-
-    type AllocatedLayer = {
-      inbound_entry_id: string;
-      qtyToTake: number;
-      unitCost: number;
-      totalCost: number;
-    };
-
-    const allocatedLayers: AllocatedLayer[] = [];
-
-    let accumulatedCost = 0;
-    let remainingToDeduct = qtyNeeded;
-
-    
-    //  * =========================================================
-    //  * EXPLICIT SOURCE ALLOCATION
-    //  *
-    //  * Used by:
-    //  *   - Item Journal Negative Entry
-    //  *   - any future document that explicitly selects stock
-    //  *
-    //  * When inbound_entry_id is supplied, DO NOT run FIFO/LIFO.
-    //  * =========================================================
-    
-    if (line.inbound_entry_id) {
-      const inboundResult = await client.query(
-        `
-      SELECT
-          id, company_id, item_id, warehouse_id, location_id, bin_code,
-          batch_no, serial_no, expiry_date, quantity, remaining_quantity,
-          unit_cost, status
-      FROM inventory_ledger_entries
-      WHERE id = $1
-        AND company_id = $2
-        AND item_id = $3
-        AND warehouse_id = $4
-        AND direction = 'IN'
-      FOR UPDATE
-      `,
-        [line.inbound_entry_id, companyId, line.item_id, line.warehouse_id],
-      );
-
-      if (!inboundResult.rows.length) {
-        throw new Error(
-          `Selected inbound stock layer ${line.inbound_entry_id} was not found.`,
-        );
-      }
-
-      const inboundLayer = inboundResult.rows[0];
-      const remainingQuantity = Number(inboundLayer.remaining_quantity || 0);
-
-      if (remainingQuantity <= 0) {
-        throw new Error(
-          `Selected inbound stock layer ${line.inbound_entry_id} has no remaining quantity.`,
-        );
-      }
-
-      // if (line.source_allocation_id) {
-      //   const sourceAllocationResult = await client.query(
-      //     `
-      //     SELECT
-      //       id,
-      //       inbound_entry_id,
-      //       item_id,
-      //       warehouse_id,
-      //       allocated_quantity,
-      //       status
-      //     FROM inventory_allocations
-      //     WHERE id = $1
-      //       AND company_id = $2
-      //     FOR UPDATE
-      //     `,
-      //     [line.source_allocation_id, companyId],
-      //   );
-
-      //   if (!sourceAllocationResult.rows.length) {
-      //     throw new Error(
-      //       `Selected source allocation ${line.source_allocation_id} was not found.`,
-      //     );
-      //   }
-
-      //   const sourceAllocation = sourceAllocationResult.rows[0];
-
-      //   if (
-      //     String(sourceAllocation.inbound_entry_id) !==
-      //     String(line.inbound_entry_id)
-      //   ) {
-      //     throw new Error(
-      //       "Selected source allocation does not belong to the selected inbound stock layer.",
-      //     );
-      //   }
-
-      //   if (String(sourceAllocation.item_id) !== String(line.item_id)) {
-      //     throw new Error(
-      //       "Selected source allocation belongs to a different item.",
-      //     );
-      //   }
-
-      //   if (
-      //     String(sourceAllocation.warehouse_id) !== String(line.warehouse_id)
-      //   ) {
-      //     throw new Error(
-      //       "Selected source allocation belongs to a different warehouse.",
-      //     );
-      //   }
-
-      //   if (String(sourceAllocation.status) === "CLOSED") {
-      //     throw new Error(
-      //       `Selected source allocation ${line.source_allocation_id} is closed.`,
-      //     );
-      //   }
-      // }
-
-      if (qtyNeeded > remainingQuantity) {
-        throw new Error(
-          `Selected source stock has only ${remainingQuantity} units available; ${qtyNeeded} requested.`,
-        );
-      }
-
-      const layerUnitCost =
-        costing_method === 4
-          ? standard_cost
-          : Number(inboundLayer.unit_cost || 0);
-
-      const layerTotalCost = Number((qtyNeeded * layerUnitCost).toFixed(2));
-
-      accumulatedCost = layerTotalCost;
-      remainingToDeduct = 0;
-
-      allocatedLayers.push({
-        inbound_entry_id: String(inboundLayer.id),
-        qtyToTake: qtyNeeded,
-        unitCost: layerUnitCost,
-        totalCost: layerTotalCost,
-      });
-    } else {
-      
-      //  * =========================================================
-      //  * EXISTING FIFO / LIFO BEHAVIOR
-      //  *
-      //  * Existing SO and other callers continue using this path.
-      //  * =========================================================
-      
-
-      let orderByClause = "posting_date ASC, created_at ASC";
-
-      if (costing_method === 2) {
-        orderByClause = "posting_date DESC, created_at DESC";
-      }
-
-      const inboundLayersRes = await client.query(
-        `
-        SELECT *
-        FROM inventory_ledger_entries
-        WHERE company_id = $1
-          AND item_id = $2
-          AND warehouse_id = $3
-          AND direction = 'IN'
-          AND status = 'OPEN'
-          AND remaining_quantity > 0
-        ORDER BY ${orderByClause}
-        FOR UPDATE
-        `,
-        [companyId, line.item_id, line.warehouse_id],
-      );
-
-      if (costing_method === 4) {
-        accumulatedCost = Number((qtyNeeded * standard_cost).toFixed(2));
-      }
-
-      for (const layer of inboundLayersRes.rows) {
-        if (remainingToDeduct <= 0) break;
-
-        const layerRemaining = Number(layer.remaining_quantity);
-        const qtyToTake = Math.min(layerRemaining, remainingToDeduct);
-
-        const layerUnitCost =
-          costing_method === 4 ? standard_cost : Number(layer.unit_cost || 0);
-
-        const layerTotalCost = Number((qtyToTake * layerUnitCost).toFixed(2));
-
-        if (costing_method !== 4) {
-          accumulatedCost += layerTotalCost;
-        }
-
-        remainingToDeduct -= qtyToTake;
-
-        allocatedLayers.push({
-          inbound_entry_id: String(layer.id),
-          qtyToTake,
-          unitCost: layerUnitCost,
-          totalCost: layerTotalCost,
-        });
-      }
-    }
-
-    if (remainingToDeduct > 0) {
-      throw new Error(
-        `Insufficient stock for Item ID ${line.item_id} in Warehouse ${line.warehouse_id}. Shortage of ${remainingToDeduct} units.`,
-      );
-    }
-
-    const blendedUnitCost = Number((accumulatedCost / qtyNeeded).toFixed(6));
-
-    
-    //  * =========================================================
-    //  * CREATE OUTBOUND LEDGER ENTRY
-    //  * =========================================================
-    
-
-    const outboundLedgerRes = await client.query(
-      `
-      INSERT INTO inventory_ledger_entries (
-        company_id, posting_date, transaction_type,
-        reference_type, reference_id, reference_line_id,
-        item_id, warehouse_id, location_id, bin_code,
-        batch_no, serial_no, expiry_date,
-        quantity, remaining_quantity, unit_cost, total_cost,
-        direction, status
-      )
-      VALUES (
-        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        $11, $12, $13, $14, 0, $15, $16, 'OUT', 'CLOSED'
-      )
-      RETURNING *;
-      `,
-      [
-        companyId,
-        postingDate,
-        transactionType,
-
-        line.reference_type,
-        line.reference_id,
-        line.reference_line_id || null,
-
-        line.item_id,
-        line.warehouse_id,
-        line.location_id || null,
-
-        line.bin_code || null,
-        line.batch_no || null,
-        line.serial_no || null,
-        line.expiry_date || null,
-
-        qtyNeeded,
-        blendedUnitCost,
-        accumulatedCost,
-      ],
-    );
-
-    const outboundEntry = outboundLedgerRes.rows[0];
-
-    
-    //  * =========================================================
-    //  * WRITE ALLOCATIONS + DECREASE INBOUND LAYERS
-    //  * =========================================================
-    
-
-    for (const allocation of allocatedLayers) {
-      await client.query(
-        `
-      INSERT INTO inventory_allocations (
-        company_id, outbound_entry_id, outbound_line_id,
-        inbound_entry_id, source_allocation_id, item_id,
-        warehouse_id, warehouse_location_id, batch_no, bin_code,
-        expiry_date, date_received, prod_date,
-        allocated_quantity, unit_cost, total_cost, status
-      )
-      VALUES (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-          $11, $12, $13, $14, $15, $16, 'ACTIVE'
-      )
-      `,
-        [
-          companyId,
-
-          outboundEntry.id,
-          line.reference_line_id || null,
-          allocation.inbound_entry_id,
-          line.source_allocation_id || null,
-
-          line.item_id,
-          line.warehouse_id,
-          line.location_id || null,
-
-          line.batch_no || null,
-          line.bin_code || null,
-
-          line.expiry_date === "" ? null : line.expiry_date || null,
-          line.date_received === "" ? null : line.date_received || null,
-          line.prod_date === "" ? null : line.prod_date || null,
-
-          allocation.qtyToTake,
-          allocation.unitCost,
-          allocation.totalCost,
-        ],
-      );
-
-      await client.query(
-        `
-      UPDATE inventory_ledger_entries
-      SET
-        remaining_quantity =
-          remaining_quantity - $1,
-
-        status =
-          CASE
-            WHEN remaining_quantity - $1 <= 0
-              THEN 'CLOSED'
-            ELSE 'OPEN'
-          END
-
-      WHERE id = $2
-        AND company_id = $3
-      `,
-        [allocation.qtyToTake, allocation.inbound_entry_id, companyId],
-      );
-    }
-
-    return {
-      outboundEntry,
-      totalCost: accumulatedCost,
-      unitCost: blendedUnitCost,
-    };
-  }
-} */

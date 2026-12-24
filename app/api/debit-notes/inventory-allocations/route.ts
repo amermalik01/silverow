@@ -4,27 +4,30 @@ import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { StockDeAllocationValidationService } from "@/lib/services/debit-notes/stock-deallocation-validation.service";
+import { StockReservationService } from "@/lib/services/inventory/stock-reservation.service";
 
+/**
+ * Stock a debit note line can return to the vendor: the open stock layers of the item
+ * (received on the line's purchase order line when it has one), with what other documents
+ * hold taken off, plus the layers the line already holds (with their return quantity).
+ *
+ * GET ?item_id=&warehouse_id=&purchase_order_line_id=&purchase_invoice_line_id=&debit_note_line_id=
+ */
 export async function GET(req: NextRequest) {
-  let client;
-
   try {
     const companyId = await getCompanyId();
 
     if (!companyId) {
-      return NextResponse.json(
-        { success: false, error: "Unauthorized" },
-        { status: 401 },
-      );
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     }
 
     const { searchParams } = new URL(req.url);
 
-    const itemId = searchParams.get("item_id");
-    const warehouseId = searchParams.get("warehouse_id");
+    let itemId = searchParams.get("item_id");
+    let warehouseId = searchParams.get("warehouse_id");
     const debitNoteLineId = searchParams.get("debit_note_line_id");
-    const purchaseInvoiceLineId = searchParams.get("purchase_invoice_line_id");
-    const purchaseOrderLineId = searchParams.get("purchase_order_line_id");
+    let purchaseInvoiceLineId = searchParams.get("purchase_invoice_line_id");
+    let purchaseOrderLineId = searchParams.get("purchase_order_line_id");
 
     if (!itemId && !debitNoteLineId) {
       return NextResponse.json(
@@ -33,184 +36,105 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    client = await pool.connect();
-
+    // The line being edited: its note's holds don't count against it
+    let debitNoteId: string | null = null;
     if (debitNoteLineId) {
-      const existingQuery = `
-        SELECT
-          ia.id,
-          ia.company_id,
-          ia.debit_note_line_id,
-          ia.source_allocation_id,
-          ia.purchase_order_line_id,
-          ia.purchase_invoice_line_id,
-          ia.inbound_entry_id,
-          ia.item_id,
-          ia.warehouse_id,
-          ia.batch_no,
-          ia.bin_code,
-          ia.serial_no,
-          TO_CHAR(ia.expiry_date, 'YYYY-MM-DD') AS expiry_date,
-          ia.allocated_quantity AS return_quantity,
-          ia.unit_cost,
-          ia.warehouse_location_id AS location_id,
-          wl.title AS location_name,
-          source.allocated_quantity AS original_quantity,
-          COALESCE(
-            (
-              SELECT SUM(r.allocated_quantity)
-              FROM inventory_allocations r
-              INNER JOIN debit_note_lines rdl ON rdl.id = r.debit_note_line_id
-              INNER JOIN debit_notes rdn ON rdn.id = rdl.debit_note_id
-              WHERE r.source_allocation_id = source.id
-                AND r.company_id = $1
-                AND r.status = 'ACTIVE'
-                AND r.id <> ia.id
-                AND rdn.id <> rdn_current.id
-            ),
-            0
-          ) AS already_returned_before_this_dn
-        FROM inventory_allocations ia
-        INNER JOIN inventory_allocations source
-          ON source.id = ia.source_allocation_id AND source.company_id = ia.company_id
-        INNER JOIN debit_note_lines current_dnl
-          ON current_dnl.id = ia.debit_note_line_id AND current_dnl.company_id = ia.company_id
-        INNER JOIN debit_notes rdn_current
-          ON rdn_current.id = current_dnl.debit_note_id AND rdn_current.company_id = ia.company_id
-        LEFT JOIN warehouse_locations wl
-          ON wl.id = ia.warehouse_location_id
-        WHERE ia.company_id = $1
-          AND ia.debit_note_line_id = $2
-          -- Posted / dispatched notes show their return rows whatever their status
-          AND (ia.status = 'ACTIVE' OR rdn_current.is_posted = true OR rdn_current.is_dispatched = true)
-          AND ia.source_allocation_id IS NOT NULL
-        ORDER BY source.created_at, source.id
-        `;
+      const lineRes = await pool.query(
+        `SELECT dnl.debit_note_id::text AS debit_note_id, dnl.item_id::text AS item_id,
+                dnl.warehouse_id::text AS warehouse_id,
+                dnl.purchase_order_line_id::text AS purchase_order_line_id,
+                dnl.purchase_invoice_line_id::text AS purchase_invoice_line_id
+           FROM debit_note_lines dnl
+          WHERE dnl.id = $1 AND dnl.company_id = $2`,
+        [debitNoteLineId, companyId],
+      );
+      const line = lineRes.rows[0];
+      if (line) {
+        debitNoteId = line.debit_note_id;
+        itemId ||= line.item_id;
+        warehouseId ||= line.warehouse_id;
+        purchaseOrderLineId ||= line.purchase_order_line_id;
+        purchaseInvoiceLineId ||= line.purchase_invoice_line_id;
+      }
+    }
+    if (!itemId) {
+      return NextResponse.json({ success: true, data: [] });
+    }
 
-      // console.log("========== SQL ==========");
-      // console.log(existingQuery);
-      // console.log("========== PARAMS ==========");
-      // console.log("debitNoteLineId ==== ", debitNoteLineId);
-      // console.log("==========================");
-      const existingResult = await client.query(existingQuery, [
-        companyId,
-        debitNoteLineId,
-      ]);
+    // Return what was bought: layers received on the purchase order line (an invoice line
+    // leads to its order line through the purchase stock rows)
+    let purchaseOrderLineIds: string[] | null = null;
+    if (purchaseOrderLineId) {
+      purchaseOrderLineIds = [purchaseOrderLineId];
+    } else if (purchaseInvoiceLineId) {
+      const poRes = await pool.query<{ id: string }>(
+        `SELECT DISTINCT purchase_order_line_id::text AS id
+           FROM inventory_allocations
+          WHERE company_id = $1 AND purchase_invoice_line_id = $2 AND purchase_order_line_id IS NOT NULL`,
+        [companyId, purchaseInvoiceLineId],
+      );
+      purchaseOrderLineIds = poRes.rows.map((r) => r.id);
+      if (!purchaseOrderLineIds.length) purchaseOrderLineIds = null;
+    }
 
-      const data = existingResult.rows.map((row) => {
-        const originalQuantity = Number(row.original_quantity) || 0;
-        const alreadyReturned =
-          Number(row.already_returned_before_this_dn) || 0;
-        const returnQuantity = Number(row.return_quantity) || 0;
-        const availableBeforeThisDn = Math.max(
-          originalQuantity - alreadyReturned,
-          0,
-        );
+    const layers = await StockReservationService.availableLayers(pool, companyId, {
+      itemId,
+      warehouseId,
+      purchaseOrderLineIds,
+      excludeDocument: debitNoteId ? { type: "DEBIT_NOTE", id: debitNoteId } : null,
+      includeEmpty: true,
+    });
 
+    const holds = debitNoteLineId
+      ? await StockReservationService.lineReservations(pool, companyId, "DEBIT_NOTE", [debitNoteLineId])
+      : [];
+    const heldOnLayer = new Map<string, number>();
+    for (const h of holds) heldOnLayer.set(h.layer_id, (heldOnLayer.get(h.layer_id) ?? 0) + h.open_quantity);
+
+    const data = layers
+      .filter((l) => l.available > 0.000001 || heldOnLayer.has(l.layer_id))
+      .map((l) => {
+        const returnQuantity = Number((heldOnLayer.get(l.layer_id) ?? 0).toFixed(6));
+        // Most this line can return from the layer (its own hold included)
+        const free = l.available;
         return {
-          ...row,
-          original_quantity: originalQuantity,
-          already_returned_before_this_dn: alreadyReturned,
-          available_before_this_dn: availableBeforeThisDn,
+          id: l.layer_id,
+          source_allocation_id: l.layer_id,
+          inbound_entry_id: l.layer_id,
+          company_id: companyId,
+          debit_note_line_id: debitNoteLineId || null,
+          item_id: l.item_id,
+          warehouse_id: l.warehouse_id,
+          location_id: l.location_id || "",
+          location_name: l.location_name || "",
+          batch_no: l.batch_no || "",
+          serial_no: l.serial_no || "",
+          bin_code: l.serial_no || "",
+          expiry_date: l.expiry_date || "",
+          date_received: l.date_received || "",
+          prod_date: l.prod_date || "",
+          unit_cost: l.unit_cost,
+          purchase_order_line_id: purchaseOrderLineId || null,
+          purchase_invoice_line_id: purchaseInvoiceLineId || null,
+
+          allocated_quantity: l.received_quantity,
+          original_quantity: l.received_quantity,
+          returned_quantity: Math.max(0, Number((l.received_quantity - free).toFixed(6))),
+          already_returned_before_this_dn: Math.max(0, Number((l.received_quantity - free).toFixed(6))),
+          available_before_this_dn: Math.max(0, Number((free - returnQuantity).toFixed(6))),
+          available_quantity_for_edit: free,
+          available_quantity: free,
           return_quantity: returnQuantity,
-          available_quantity_for_edit: availableBeforeThisDn + returnQuantity,
-          available_quantity: availableBeforeThisDn,
         };
       });
-
-      return NextResponse.json({ success: true, data });
-    }
-
-    // Unallocated Stock Fetching
-    const queryParamsList: unknown[] = [companyId, itemId];
-    let whereClause = `
-      ia.company_id = $1
-      AND ia.item_id = $2
-      AND ia.debit_note_line_id IS NULL
-      AND ia.status = 'ACTIVE'
-    `;
-
-    if (warehouseId) {
-      queryParamsList.push(warehouseId);
-      whereClause += ` AND ia.warehouse_id = $${queryParamsList.length}`;
-    }
-
-    if (purchaseOrderLineId) {
-      queryParamsList.push(purchaseOrderLineId);
-      whereClause += ` AND ia.purchase_order_line_id = $${queryParamsList.length}`;
-    } else if (purchaseInvoiceLineId) {
-      queryParamsList.push(purchaseInvoiceLineId);
-      whereClause += ` AND ia.purchase_invoice_line_id = $${queryParamsList.length}`;
-    }
-
-    const query = `
-      SELECT
-        ia.id AS source_allocation_id,
-        ia.id,
-        ia.company_id,
-        ia.inbound_entry_id,
-        ia.item_id,
-        ia.warehouse_id,
-        ia.warehouse_location_id AS location_id,
-        wl.code AS location_code,
-        wl.title AS location_name,
-        ia.batch_no,
-        ia.bin_code,
-        ia.serial_no,
-        TO_CHAR(ia.expiry_date, 'YYYY-MM-DD') AS expiry_date,
-        TO_CHAR(ia.date_received, 'YYYY-MM-DD') AS date_received,
-        TO_CHAR(ia.prod_date, 'YYYY-MM-DD') AS prod_date,
-        ia.allocated_quantity AS allocated_quantity,
-        ia.unit_cost,
-        ia.purchase_order_line_id,
-        ia.purchase_invoice_line_id,
-        ia.created_at AS received_at,
-        COALESCE(returned.returned_quantity, 0) AS returned_quantity,
-        GREATEST(ia.allocated_quantity - COALESCE(returned.returned_quantity, 0), 0) AS available_quantity
-      FROM inventory_allocations ia
-      LEFT JOIN warehouse_locations wl
-        ON wl.id = ia.warehouse_location_id
-      LEFT JOIN LATERAL (
-        SELECT COALESCE(SUM(r.allocated_quantity), 0) AS returned_quantity
-        FROM inventory_allocations r
-        WHERE r.company_id = ia.company_id
-          AND r.source_allocation_id = ia.id
-          AND r.status = 'ACTIVE'
-          AND r.debit_note_line_id IS NOT NULL
-      ) returned ON true
-      WHERE ${whereClause}
-        AND (ia.allocated_quantity - COALESCE(returned.returned_quantity, 0)) > 0
-      ORDER BY ia.created_at ASC, ia.id ASC
-      `;
-
-    const result = await client.query(query, queryParamsList);
-
-    // console.log("========== SQL ==========");
-    // console.log(query);
-    // console.log("========== PARAMS ==========");
-    // console.log("queryParamsList ==== ", queryParamsList);
-    // console.log("==========================");
-
-    const data = result.rows.map((row) => ({
-      ...row,
-      allocated_quantity: Number(row.allocated_quantity) || 0,
-      returned_quantity: Number(row.returned_quantity) || 0,
-      available_quantity: Number(row.available_quantity) || 0,
-      unit_cost: Number(row.unit_cost) || 0,
-    }));
 
     return NextResponse.json({ success: true, data });
   } catch (err) {
     console.error("[GET_INVENTORY_ALLOCATIONS_ERROR]:", err);
     return NextResponse.json(
-      {
-        success: false,
-        error: "Failed to fetch available inventory allocations.",
-      },
+      { success: false, error: "Failed to fetch available inventory allocations." },
       { status: 500 },
     );
-  } finally {
-    client?.release();
   }
 }
 
