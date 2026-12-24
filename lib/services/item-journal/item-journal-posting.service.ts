@@ -1,5 +1,6 @@
 // lib/services/item-journal/item-journal-posting.service.ts
 
+import { ItemJournalService } from "./item-journal.service";
 import { getInventorySystem } from "@/lib/services/inventory/inventory-settings.service";
 import { StockReservationService } from "@/lib/services/inventory/stock-reservation.service";
 import { PoolClient } from "pg";
@@ -167,7 +168,7 @@ export class ItemJournalPostingService {
             l.line_no,
             l.created_at
           FROM journal_entry_lines l
-          LEFT JOIN items i ON i.id = l.item_id
+          LEFT JOIN items i ON i.id = l.item_id AND i.company_id = l.company_id
           WHERE l.journal_id = $1
             AND l.company_id = $2
           ORDER BY
@@ -240,6 +241,9 @@ export class ItemJournalPostingService {
       };
 
       ItemJournalValidationService.validateForPosting(payload);
+
+      // Serial numbers brought in must not be in stock already
+      await ItemJournalService.assertNewSerials(client, companyId, postingLines, journalId);
 
       /**
        * 7. Post inventory using the SAME unified inventory engine
@@ -494,6 +498,7 @@ export class ItemJournalPostingService {
           SET
             is_posted = true,
             posted_at = NOW(),
+            posted_by = COALESCE($3::uuid, posted_by),
             updated_at = NOW()
           WHERE id = $1
             AND company_id = $2
@@ -501,7 +506,7 @@ export class ItemJournalPostingService {
             AND is_posted = false
           RETURNING *
           `,
-        [journalId, companyId],
+        [journalId, companyId, userId && /^[0-9a-f-]{36}$/i.test(userId) ? userId : null],
       );
 
       if (!updateResult.rows.length) {
@@ -714,6 +719,8 @@ export class ItemJournalPostingService {
       postedBy?: string | null;
     },
   ): Promise<void> {
+    // A zero leg (e.g. no variance) is not written
+    if (!Number(params.debit || 0) && !Number(params.credit || 0)) return;
     await client.query(
       `
       INSERT INTO gl_ledger_entries (
@@ -823,14 +830,9 @@ export class ItemJournalPostingService {
     userId?: string,
     actualCostByLine: Map<string, number> = new Map(),
   ) {
+    const accountsByItem = new Map<string, Awaited<ReturnType<typeof AccountResolutionService.resolvePurchaseAccounts>>>();
     for (const line of postingLines) {
       const amount = Number(line.amount || 0);
-
-      if (amount <= 0) {
-        throw new Error(
-          `Item journal line ${line.journal_line_id} must have an amount greater than zero.`,
-        );
-      }
 
       if (!line.item_id) {
         throw new Error(
@@ -850,11 +852,12 @@ export class ItemJournalPostingService {
        * This uses the same account-resolution mechanism already
        * used by Purchase Receipt.
        */
-      const accounts = await AccountResolutionService.resolvePurchaseAccounts(
-        client,
-        companyId,
-        line.item_id,
-      );
+      // Accounts once per item (they used to be resolved again for every line)
+      let accounts = accountsByItem.get(String(line.item_id));
+      if (!accounts) {
+        accounts = await AccountResolutionService.resolvePurchaseAccounts(client, companyId, line.item_id);
+        accountsByItem.set(String(line.item_id), accounts);
+      }
 
       const inventoryAccountId = accounts.inventory_account_id;
 
@@ -869,7 +872,9 @@ export class ItemJournalPostingService {
 
       const calculatedAmount = Number((quantity * unitCost).toFixed(2));
 
-      if (Math.abs(calculatedAmount - amount) > 0.01) {
+      // A negative entry has no price of its own (it goes out at the engine's cost), so only
+      // a positive entry's amount is checked against quantity × cost
+      if (line.transaction_type === "Positive Entry" && Math.abs(calculatedAmount - amount) > 0.01) {
         throw new Error(
           `Item journal line ${line.journal_line_id} has an amount of ${amount}, ` +
             `but quantity ${quantity} × unit cost ${unitCost} = ${calculatedAmount}.`,
@@ -893,6 +898,9 @@ export class ItemJournalPostingService {
 
       const amountFcy = toFcy(balancingValue);
       const inventoryFcy = toFcy(inventoryValue);
+
+      // Nothing to post for a line valued at zero (e.g. stock found at no cost)
+      if (Math.abs(inventoryValue) < 0.005 && Math.abs(balancingValue) < 0.005) continue;
 
       if (Math.abs(varianceValue) >= 0.01) {
         const varianceAccountId = accounts.purchase_price_variance_account_id;

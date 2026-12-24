@@ -16,6 +16,8 @@ export type ApiResponse = {
 
 export type ItemJournalLineRow = {
   _stableKey: string;
+  /** Id of the saved journal line (empty for a new line). */
+  journal_line_id?: string;
 
   posting_date: string;
   transaction_type: ItemJournalTransactionType;

@@ -75,6 +75,62 @@ export function useItemJournal(
   const [locationsByWarehouse, setLocationsByWarehouse] = useState<
     Record<string, LocationOption[]>
   >({});
+  // Same data for callbacks, so they read the cache without depending on it
+  const locationsRef = useRef<Record<string, LocationOption[]>>({});
+  locationsRef.current = locationsByWarehouse;
+
+  /* Quantity on hand of each line item, per warehouse (Warehouse dropdown) */
+  const [stockByItem, setStockByItem] = useState<
+    Record<string, Record<string, number>>
+  >({});
+  const requestedStock = useRef(new Set<string>());
+
+  /**
+   * Default warehouse and stock per warehouse of many items, in one request
+   * (/api/finance/item-journal/item-defaults). Fills stockByItem as a side effect.
+   */
+  const loadItemDefaults = useCallback(
+    async (
+      itemIds: string[],
+    ): Promise<Record<string, { default_warehouse: { id: string; code: string; name: string } | null }>> => {
+      const ids = Array.from(new Set(itemIds.filter(Boolean)));
+      if (!ids.length) return {};
+      ids.forEach((id) => requestedStock.current.add(id));
+      try {
+        const response = await fetch("/api/finance/item-journal/item-defaults", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ item_ids: ids }),
+        });
+        if (!response.ok) throw new Error("item defaults");
+        const payload = await response.json();
+        const data = (payload?.data ?? {}) as Record<
+          string,
+          {
+            default_warehouse: { id: string; code: string; name: string } | null;
+            stock: Record<string, { on_hand: number }>;
+          }
+        >;
+        setStockByItem((previous) => {
+          const next = { ...previous };
+          for (const [itemId, entry] of Object.entries(data)) {
+            const byWarehouse: Record<string, number> = {};
+            for (const [warehouseId, s] of Object.entries(entry.stock ?? {})) {
+              byWarehouse[warehouseId] = Number(s.on_hand) || 0;
+            }
+            next[itemId] = byWarehouse;
+          }
+          return next;
+        });
+        return data;
+      } catch (error) {
+        ids.forEach((id) => requestedStock.current.delete(id));
+        console.error("Failed to load item defaults:", error);
+        return {};
+      }
+    },
+    [],
+  );
 
   const [activeModal, setActiveModal] = useState<GLModalState | null>(null);
 
@@ -116,6 +172,10 @@ export function useItemJournal(
       if (!warehouseId) {
         return [];
       }
+
+      // All locations are loaded with the screen: no request when they are there
+      const cached = locationsRef.current[warehouseId];
+      if (cached) return cached;
 
       try {
         const response = await fetch(
@@ -437,36 +497,34 @@ export function useItemJournal(
 
       try {
         show("Loading data...");
-        const warehouseResponse = await fetch("/api/inventory/warehouses");
+
+        // Warehouses with all their locations, and the journal, at the same time
+        const [masterResponse, journalResponse] = await Promise.all([
+          fetch("/api/finance/item-journal/master-data"),
+          journalId ? fetch(`${apiBase}/${journalId}`) : Promise.resolve(null),
+        ]);
 
         let warehouseOptions: WarehouseOption[] = [];
 
-        if (warehouseResponse.ok) {
-          const warehousePayload = await warehouseResponse.json();
-
-          const warehouseData = Array.isArray(warehousePayload)
-            ? warehousePayload
-            : Array.isArray(warehousePayload?.data)
-              ? warehousePayload.data
-              : [];
-
-          warehouseOptions = warehouseData.map(
-            (warehouse: Record<string, unknown>) => ({
-              id: String(warehouse.id ?? ""),
-
-              name: String(
-                warehouse.name ??
-                  warehouse.title ??
-                  warehouse.warehouse_name ??
-                  "",
-              ),
-
-              code: String(warehouse.code ?? warehouse.warehouse_code ?? ""),
+        if (masterResponse.ok) {
+          const master = await masterResponse.json();
+          warehouseOptions = (Array.isArray(master?.warehouses) ? master.warehouses : []).map(
+            (w: Record<string, unknown>) => ({
+              id: String(w.id ?? ""),
+              name: String(w.name ?? ""),
+              code: String(w.code ?? ""),
             }),
           );
-
+          const byWarehouse: Record<string, LocationOption[]> = {};
+          for (const w of warehouseOptions) byWarehouse[w.id] = [];
+          for (const l of (Array.isArray(master?.locations) ? master.locations : []) as Record<string, unknown>[]) {
+            const wid = String(l.warehouse_id ?? "");
+            (byWarehouse[wid] ??= []).push({ id: String(l.id ?? ""), title: String(l.title ?? ""), warehouse_id: wid });
+          }
           if (!cancelled) {
             setWarehouses(warehouseOptions);
+            locationsRef.current = byWarehouse;
+            setLocationsByWarehouse(byWarehouse);
           }
         }
 
@@ -500,7 +558,7 @@ export function useItemJournal(
           return;
         }
 
-        const response = await fetch(`${apiBase}/${journalId}`);
+        const response = journalResponse as Response;
 
         if (!response.ok) {
           throw new Error(
@@ -629,6 +687,8 @@ export function useItemJournal(
 
             return {
               _stableKey: createStableKey(),
+              // The saved line's id: the save matches lines by it and writes only changes
+              journal_line_id: getString("id"),
               posting_date:
                 normalizeDate(getString("posting_date")) || entryDate,
 
@@ -661,29 +721,10 @@ export function useItemJournal(
           },
         );
 
-        const warehouseIds = Array.from(
-          new Set(
-            normalizedLines.map((line) => line.warehouse_id).filter(Boolean),
-          ),
-        );
-
-        const locationResults = await Promise.all(
-          warehouseIds.map(async (warehouseId) => ({
-            warehouseId,
-            locations: await fetchLocationsForWarehouse(warehouseId),
-          })),
-        );
-
         if (!cancelled) {
-          const locationMap: Record<string, LocationOption[]> = {};
-
-          for (const result of locationResults) {
-            locationMap[result.warehouseId] = result.locations;
-          }
-
-          setLocationsByWarehouse(locationMap);
-
           setLines(normalizedLines);
+          // Stock per warehouse of the journal's items, in one request
+          void loadItemDefaults(normalizedLines.map((line) => line.item_id));
         }
       } catch (error: unknown) {
         console.error("Failed loading Item Journal data:", error);
@@ -719,6 +760,7 @@ export function useItemJournal(
     hide,
     fetchLocationsForWarehouse,
     getApiMessage,
+    loadItemDefaults,
   ]);
 
   const handleMetadataChange = useCallback(
@@ -784,22 +826,13 @@ export function useItemJournal(
               updatedLine.cost_per_unit,
             );
 
-            const allocationTotal = getAllocationTotal(updatedLine.allocations);
-
-            if (allocationTotal > updatedLine.quantity) {
-              updatedLine.allocations = [];
-              updatedLine.stock_status = "unallocated";
-
-              updatedLine.is_allocated = false;
-            } else {
-              updatedLine.stock_status = getStockStatus(
-                updatedLine.quantity,
-                updatedLine.allocations,
-              );
-
-              updatedLine.is_allocated =
-                updatedLine.stock_status === "allocated";
-            }
+            // A lower quantity keeps the allocation (it used to be thrown away): the line
+            // shows as over-allocated until the allocation is corrected
+            updatedLine.stock_status = getStockStatus(
+              updatedLine.quantity,
+              updatedLine.allocations,
+            );
+            updatedLine.is_allocated = updatedLine.stock_status === "allocated";
           }
 
           // In and out allocations differ: start the allocation again
@@ -863,6 +896,37 @@ export function useItemJournal(
       }
     },
     [formDisabled, metadata.entry_date, activeAllocationLineId, lines],
+  );
+
+  /** A new line for an item, its warehouse already known (default warehouse batched). */
+  const buildItemLineFrom = useCallback(
+    (
+      item: ItemLookupRecord,
+      defaultWarehouse: { id?: string; code?: string; name?: string } | null,
+    ): ItemJournalLineRow => {
+      const unitCost = Number(item.standard_cost || 0);
+      const warehouseId = defaultWarehouse?.id || "";
+      const firstLocation = warehouseId ? locationsRef.current[warehouseId]?.[0] : undefined;
+      return createInitialRow(metadata.entry_date, {
+        item_id: String(item.id || ""),
+        item_no: item.item_code || "",
+        item_description: item.description || item.name || "",
+        cost_per_unit: Number.isFinite(unitCost) ? unitCost : 0,
+        uom: item.base_uom_name || "Pcs",
+        warehouse_id: warehouseId,
+        warehouse_code: defaultWarehouse?.code || "",
+        warehouse_name: defaultWarehouse?.name || "",
+        location_id: firstLocation?.id || "",
+        location_name: firstLocation?.title || "",
+        balancing_account_id: metadata.balancing_account_id || "",
+        balancing_display_name: metadata.balancing_display_name || "",
+        allocations: [],
+        initialAllocations: [],
+        stock_status: "unallocated",
+        is_allocated: false,
+      });
+    },
+    [metadata.entry_date, metadata.balancing_account_id, metadata.balancing_display_name],
   );
 
   const buildItemLine = useCallback(
@@ -962,6 +1026,10 @@ export function useItemJournal(
 
         if (!line.balancing_account_id && !metadata.balancing_account_id) {
           return `Line ${lineNumber}: Balancing G/L account is required.`;
+        }
+
+        if (getAllocationTotal(line.allocations) > quantity + 0.000001) {
+          return `Line ${lineNumber}: ${getAllocationTotal(line.allocations)} is allocated but the quantity is ${quantity}. Correct the allocation.`;
         }
 
         if (postToLedger) {
@@ -1316,13 +1384,17 @@ export function useItemJournal(
             ...allocation,
           }));
 
+          // Saved lines carry the direction as debit (positive) / credit (negative)
+          const rawType = getString("transaction_type");
+          const isNegative =
+            rawType === "Negative Entry" ||
+            (rawType !== "Positive Entry" && Number(rawLine.credit || 0) > Number(rawLine.debit || 0));
+
           return {
             _stableKey: createStableKey(),
+            journal_line_id: getString("id"),
             posting_date: normalizeDate(getString("posting_date")) || entryDate,
-            transaction_type:
-              getString("transaction_type") === "Negative Entry"
-                ? "Negative Entry"
-                : "Positive Entry",
+            transaction_type: isNegative ? "Negative Entry" : "Positive Entry",
             item_id: getString("item_id"),
             item_no: getString("item_no") || getString("item_code"),
             item_description:
@@ -1393,6 +1465,7 @@ export function useItemJournal(
       is_posted: false,
       source: "ITEM",
       lines: lines.map((line) => ({
+        journal_line_id: line.journal_line_id || undefined,
         posting_date: line.posting_date,
         transaction_type: line.transaction_type,
         item_id: line.item_id,
@@ -1705,7 +1778,8 @@ export function useItemJournal(
       try {
         show("Loading item information...");
 
-        const newLines = await Promise.all(items.map(buildItemLine));
+        const defaults = await loadItemDefaults(items.map((item) => String(item.id || "")));
+        const newLines = items.map((item) => buildItemLineFrom(item, defaults[String(item.id)]?.default_warehouse ?? null));
 
         if (itemActiveModal !== null) {
           const targetIndex = itemActiveModal.index;
@@ -1718,29 +1792,6 @@ export function useItemJournal(
         } else {
           setLines((previous) => [...previous, ...newLines]);
         }
-
-        const warehouseIds = Array.from(
-          new Set(newLines.map((line) => line.warehouse_id).filter(Boolean)),
-        );
-
-        const locationResults = await Promise.all(
-          warehouseIds.map(async (warehouseId) => ({
-            warehouseId,
-            locations: await fetchLocationsForWarehouse(warehouseId),
-          })),
-        );
-
-        setLocationsByWarehouse((previous) => {
-          const updated = {
-            ...previous,
-          };
-
-          for (const result of locationResults) {
-            updated[result.warehouseId] = result.locations;
-          }
-
-          return updated;
-        });
 
         toast.success(
           items.length === 1
@@ -1760,14 +1811,7 @@ export function useItemJournal(
         setItemActiveModal(null);
       }
     },
-    [
-      formDisabled,
-      itemActiveModal,
-      buildItemLine,
-      fetchLocationsForWarehouse,
-      show,
-      hide,
-    ],
+    [formDisabled, itemActiveModal, buildItemLineFrom, loadItemDefaults, show, hide],
   );
 
   const openWarehouseModal = useCallback(
@@ -2005,75 +2049,13 @@ export function useItemJournal(
     [formDisabled, warehouses, locationsByWarehouse],
   );
 
-  /* Quantity on hand of each line item, per warehouse (Warehouse dropdown) */
-  const [stockByItem, setStockByItem] = useState<
-    Record<string, Record<string, number>>
-  >({});
-  const requestedStock = useRef(new Set<string>());
-
+  /* Stock per warehouse of items on the lines not loaded yet (one request for all) */
   useEffect(() => {
-    const itemIds = Array.from(
+    const missing = Array.from(
       new Set(lines.map((line) => line.item_id).filter(Boolean)),
     ).filter((id) => !requestedStock.current.has(id));
-    if (!itemIds.length) return;
-    itemIds.forEach((id) => requestedStock.current.add(id));
-
-    void Promise.all(
-      itemIds.map(async (itemId) => {
-        try {
-          const response = await fetch(
-            `/api/lookups/warehouses?itemId=${encodeURIComponent(itemId)}&limit=100`,
-          );
-          if (!response.ok) throw new Error("stock");
-          const payload = await response.json();
-          const rows: Record<string, unknown>[] = Array.isArray(payload?.data)
-            ? payload.data
-            : [];
-          const byWarehouse: Record<string, number> = {};
-          for (const row of rows) {
-            const qty = Number(row.total_stock);
-            byWarehouse[String(row.id ?? "")] = Number.isFinite(qty) ? qty : 0;
-          }
-          return { itemId, byWarehouse };
-        } catch {
-          requestedStock.current.delete(itemId);
-          return null;
-        }
-      }),
-    ).then((results) => {
-      setStockByItem((previous) => {
-        const next = { ...previous };
-        for (const r of results) if (r) next[r.itemId] = r.byWarehouse;
-        return next;
-      });
-    });
-  }, [lines]);
-
-  /* Locations of every warehouse, for the line Warehouse dropdown */
-  useEffect(() => {
-    const missing = warehouses
-      .map((w) => w.id)
-      .filter((id) => id && !locationsByWarehouse[id]);
-    if (!missing.length) return;
-    let cancelled = false;
-    void Promise.all(
-      missing.map(async (id) => ({
-        id,
-        locations: await fetchLocationsForWarehouse(id),
-      })),
-    ).then((results) => {
-      if (cancelled) return;
-      setLocationsByWarehouse((previous) => {
-        const next = { ...previous };
-        for (const r of results) next[r.id] = next[r.id] ?? r.locations;
-        return next;
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [warehouses, fetchLocationsForWarehouse]);
+    if (missing.length) void loadItemDefaults(missing);
+  }, [lines, loadItemDefaults]);
 
   /* A line with a warehouse but no location takes the warehouse's first location */
   useEffect(() => {

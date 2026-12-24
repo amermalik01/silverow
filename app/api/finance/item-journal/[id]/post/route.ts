@@ -39,7 +39,9 @@ async function handlePOST(
      * - journal finalization
      * - transaction COMMIT / ROLLBACK
      */
-    const result = await ItemJournalPostingService.post(companyId, id);
+    // The user posting it is recorded on the journal (posted_by)
+    const userId = req.headers.get("x-user-id") || undefined;
+    const result = await ItemJournalPostingService.post(companyId, id, userId);
 
     return NextResponse.json(result);
   } catch (error: unknown) {

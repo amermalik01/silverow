@@ -111,6 +111,13 @@ type Props = {
   uomName?: string;
   initialAllocations?: SO_StockAllocationRecord[];
   salesOrderId?: string;
+  /**
+   * Other documents using this modal (item journal, …): extra query parameters for the
+   * available-stock request, e.g. { journal_id } so the document's own holds stay available.
+   */
+  stockQueryParams?: Record<string, string>;
+  /** Shown in the header badge instead of the default title. */
+  title?: string;
   /** Quantity per source stock row held by the other lines of this order. */
   reservedByOtherLines?: Record<string, number>;
 };
@@ -145,8 +152,11 @@ export default function SO_StockAllocationModal({
   uomName = "Pcs",
   initialAllocations = NO_ALLOCATIONS,
   salesOrderId,
+  stockQueryParams,
+  title = "Stock Allocation",
   reservedByOtherLines = NO_RESERVATIONS,
 }: Props) {
+  const extraParams = stockQueryParams ? JSON.stringify(stockQueryParams) : "";
   const [rawBatches, setRawBatches] = useState<RawStockBatch[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -170,6 +180,9 @@ export default function SO_StockAllocationModal({
 
     const params = new URLSearchParams({ item_id: itemId, warehouse_id: warehouseId });
     if (salesOrderId) params.set("sales_order_id", salesOrderId);
+    if (extraParams) {
+      for (const [k, v] of Object.entries(JSON.parse(extraParams) as Record<string, string>)) if (v) params.set(k, v);
+    }
 
     fetch(`/api/sales/sales-orders/available-batches?${params.toString()}`, { signal: controller.signal })
       .then(async (res) => {
@@ -189,7 +202,7 @@ export default function SO_StockAllocationModal({
       });
 
     return () => controller.abort();
-  }, [open, isReadonly, itemId, warehouseId, salesOrderId]);
+  }, [open, isReadonly, itemId, warehouseId, salesOrderId, extraParams]);
 
   // Batches with what other lines of this order hold taken off
   const availableBatches = useMemo<AvailableStockBatch[]>(
@@ -344,7 +357,7 @@ export default function SO_StockAllocationModal({
             <div>
               {/* Explicit text-white: the global heading colour would override the parent's */}
               <h3 className="flex items-center gap-2 text-base font-semibold text-white">
-                Stock Allocation
+                {title}
                 {isReadonly && (
                   <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium text-emerald-50">View only</span>
                 )}
@@ -559,7 +572,7 @@ export default function SO_StockAllocationModal({
                           {batch.held_by_other_lines > 0 && (
                             <span
                               className="block text-[11px] text-amber-700 dark:text-amber-400"
-                              title="Reserved by other lines of this order"
+                              title="Reserved by other lines of this document"
                             >
                               {batch.held_by_other_lines} on other lines
                             </span>

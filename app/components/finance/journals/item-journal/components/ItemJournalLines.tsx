@@ -6,7 +6,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Icon } from "@iconify/react";
 
@@ -189,6 +189,224 @@ function LocationSelect({
   );
 }
 
+type RowHandlers = {
+  onOpenItem: (index: number) => void;
+  onWarehouseLocation: (index: number, warehouseId: string, locationId: string) => void;
+  onLocationChange: (index: number, location: LocationOption) => void;
+  onLineChange: (index: number, field: keyof ItemJournalLineRow, value: string | number) => void;
+  onOpenAllocation: (line: ItemJournalLineRow) => void;
+  onRemove: (index: number) => void;
+  itemHref?: (itemId: string) => string;
+};
+
+/**
+ * One journal line. Memoised: typing in a line re-renders that line only (the whole table
+ * used to re-render on every keystroke). The handlers come through a stable object.
+ */
+const LineRow = memo(function LineRow({
+  line,
+  index,
+  warehouses,
+  locations,
+  stock,
+  formDisabled,
+  money,
+  showProblems,
+  h,
+}: {
+  line: ItemJournalLineRow;
+  index: number;
+  warehouses: WarehouseOption[];
+  locations: LocationOption[] | undefined;
+  stock: Record<string, number> | undefined;
+  formDisabled: boolean;
+  money: (n: number) => string;
+  showProblems: boolean;
+  h: RowHandlers;
+}) {
+  const isAdd = line.transaction_type === "Positive Entry";
+  const qty = Number(line.quantity || 0);
+  const cost = Number(line.cost_per_unit || 0);
+  const value = Math.round(qty * cost * 100) / 100;
+  const missingItem = showProblems && !line.item_id;
+  const missingWarehouse = showProblems && Boolean(line.item_id) && !line.warehouse_id;
+  const missingLocation = showProblems && Boolean(line.item_id) && Boolean(line.warehouse_id) && !line.location_id;
+  const badQty = showProblems && Boolean(line.item_id) && qty <= 0;
+
+  const status = line.stock_status;
+  const allocationTone =
+    status === "allocated"
+      ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
+      : status === "partial"
+        ? "border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300"
+        : status === "overallocated"
+          ? "border-rose-400 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300"
+          : "border-emerald-600 bg-white text-emerald-800 hover:bg-emerald-50 dark:bg-slate-900 dark:text-emerald-300";
+  const allocationTitle =
+    status === "allocated"
+      ? "Stock allocated"
+      : status === "partial"
+        ? "Partly allocated"
+        : status === "overallocated"
+          ? "Allocated more than the quantity"
+          : "Allocate stock";
+
+  return (
+              <tr
+                key={line._stableKey}
+                className="align-middle even:bg-slate-50/70 dark:even:bg-slate-900/40"
+              >
+                <td className="border-b border-slate-100 px-3 py-2 pl-4 text-slate-700 dark:border-slate-800 dark:text-slate-300">
+                  {index + 1}
+                </td>
+
+                {/* Item code: picked in the item modal */}
+                <td className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+                  {formDisabled ? (
+                    line.item_id && h.itemHref ? (
+                      <Link
+                        href={h.itemHref!(line.item_id)}
+                        target="_blank"
+                        className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 underline underline-offset-2 hover:text-emerald-800 dark:text-emerald-400"
+                      >
+                        {line.item_no || "Item"}
+                        <Icon icon="tabler:external-link" className="h-4 w-4" />
+                      </Link>
+                    ) : (
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">{line.item_no || "—"}</span>
+                    )
+                  ) : line.item_id ? (
+                    <button
+                      type="button"
+                      onClick={() => h.onOpenItem(index)}
+                      title="Change item"
+                      className="inline-flex max-w-full items-center gap-1.5 font-semibold text-emerald-700 underline underline-offset-2 hover:text-emerald-800 dark:text-emerald-400"
+                    >
+                      <span className="truncate">{line.item_no || "Item"}</span>
+                      <Icon icon="tabler:external-link" className="h-4 w-4 shrink-0" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => h.onOpenItem(index)}
+                      className={`flex h-9 w-full items-center justify-between gap-2 rounded-lg border bg-white px-2.5 text-left text-sm text-slate-400 transition hover:border-emerald-400 dark:bg-slate-950 ${
+                        missingItem ? "border-rose-400" : "border-slate-200 dark:border-slate-700"
+                      }`}
+                    >
+                      <span className="truncate">Select item</span>
+                      <Icon icon="tabler:external-link" className="h-4 w-4 shrink-0" />
+                    </button>
+                  )}
+                </td>
+
+                <td className="border-b border-slate-100 px-3 py-2 text-slate-800 dark:border-slate-800 dark:text-slate-200">
+                  <span className="line-clamp-2" title={line.item_description || undefined}>
+                    {line.item_description || <span className="text-slate-400">—</span>}
+                  </span>
+                </td>
+
+                <td className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+                  <WarehouseSelect
+                    line={line}
+                    warehouses={warehouses}
+                    stock={stock}
+                    disabled={formDisabled}
+                    invalid={missingWarehouse}
+                    // The location list follows the warehouse; its first location is picked for you
+                    onChange={(warehouseId) => h.onWarehouseLocation(index, warehouseId, "")}
+                  />
+                </td>
+
+                <td className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+                  <LocationSelect
+                    line={line}
+                    locations={locations}
+                    disabled={formDisabled}
+                    invalid={missingLocation}
+                    onChange={(location) => h.onLocationChange(index, location)}
+                  />
+                </td>
+
+                {/* Add (+) / Less (−) */}
+                <td className="border-b border-slate-100 px-3 py-2 text-center dark:border-slate-800">
+                  <button
+                    type="button"
+                    disabled={formDisabled}
+                    onClick={() =>
+                      h.onLineChange(index, "transaction_type", isAdd ? "Negative Entry" : "Positive Entry")
+                    }
+                    title={formDisabled ? undefined : "Click to switch between Add and Less"}
+                    className={`inline-flex h-9 min-w-[88px] items-center justify-center rounded-lg px-3 text-sm font-semibold transition disabled:cursor-default ${
+                      isAdd
+                        ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400"
+                        : "bg-rose-50 text-rose-600 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-400"
+                    }`}
+                  >
+                    {isAdd ? "Add (+)" : "Less (−)"}
+                  </button>
+                </td>
+
+                <td className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+                  <NumberCell
+                    value={qty}
+                    onChange={(n) => h.onLineChange(index, "quantity", n)}
+                    disabled={formDisabled}
+                    placeholder="0"
+                    className={`${cellInput} text-center tabular-nums ${badQty ? "border-rose-400" : ""}`}
+                  />
+                </td>
+
+                <td className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+                  {formDisabled || !isAdd ? (
+                    <p
+                      className="text-right tabular-nums text-slate-800 dark:text-slate-200"
+                      title={isAdd ? undefined : "Stock leaves at its stock cost (costing method) when the journal is posted: this is an estimate"}
+                    >
+                      {money(cost)}
+                      {!isAdd && !formDisabled && <span className="block text-[11px] text-slate-500">at stock cost</span>}
+                    </p>
+                  ) : (
+                    <NumberCell
+                      value={cost}
+                      onChange={(n) => h.onLineChange(index, "cost_per_unit", n)}
+                      placeholder="0.00"
+                      className={`${cellInput} text-right tabular-nums`}
+                    />
+                  )}
+                </td>
+
+                <td className="border-b border-slate-100 px-3 py-2 text-right font-semibold tabular-nums text-slate-900 dark:border-slate-800 dark:text-white">
+                  {money(value)}
+                </td>
+
+                <td className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+                  <div className="flex items-center justify-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => h.onOpenAllocation(line)}
+                      title={allocationTitle}
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold transition ${allocationTone}`}
+                    >
+                      <Icon icon={status === "allocated" ? "tabler:box-seam" : "tabler:box"} className="h-4 w-4" />
+                      Allocate
+                    </button>
+                    {!formDisabled && (
+                      <button
+                        type="button"
+                        onClick={() => h.onRemove(index)}
+                        aria-label={`Remove line ${index + 1}`}
+                        title="Remove line"
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-300 dark:hover:bg-rose-950/40"
+                      >
+                        <Icon icon="tabler:trash" className="h-5 w-5" />
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            )
+});
+
 export default function ItemJournalLines({
   lines,
   warehouses,
@@ -205,6 +423,21 @@ export default function ItemJournalLines({
   onRemove,
   showProblems = false,
 }: Props) {
+  // Latest handlers behind one stable object, so the memoised rows don't re-render when
+  // the parent passes new inline callbacks
+  const latest = useRef<RowHandlers>({ onOpenItem, onWarehouseLocation, onLocationChange, onLineChange, onOpenAllocation, onRemove, itemHref });
+  latest.current = { onOpenItem, onWarehouseLocation, onLocationChange, onLineChange, onOpenAllocation, onRemove, itemHref };
+  const call = useCallback(<K extends keyof RowHandlers>(k: K) => latest.current[k], []);
+  const [handlers] = useState<RowHandlers>(() => ({
+    onOpenItem: (i) => call("onOpenItem")(i),
+    onWarehouseLocation: (i, w, l) => call("onWarehouseLocation")(i, w, l),
+    onLocationChange: (i, l) => call("onLocationChange")(i, l),
+    onLineChange: (i, f, v) => call("onLineChange")(i, f, v),
+    onOpenAllocation: (line) => call("onOpenAllocation")(line),
+    onRemove: (i) => call("onRemove")(i),
+    itemHref: itemHref ? (id) => (latest.current.itemHref ? latest.current.itemHref(id) : "#") : undefined,
+  }));
+
   return (
     <div className="overflow-x-auto px-2 pb-2">
       <table className="w-full min-w-[1200px] border-separate border-spacing-0 text-sm">
@@ -232,183 +465,20 @@ export default function ItemJournalLines({
             </tr>
           )}
 
-          {lines.map((line, index) => {
-            const isAdd = line.transaction_type === "Positive Entry";
-            const qty = Number(line.quantity || 0);
-            const cost = Number(line.cost_per_unit || 0);
-            const value = Math.round(qty * cost * 100) / 100;
-            const missingItem = showProblems && !line.item_id;
-            const missingWarehouse = showProblems && Boolean(line.item_id) && !line.warehouse_id;
-            const missingLocation = showProblems && Boolean(line.item_id) && Boolean(line.warehouse_id) && !line.location_id;
-            const badQty = showProblems && Boolean(line.item_id) && qty <= 0;
-
-            const status = line.stock_status;
-            const allocationTone =
-              status === "allocated"
-                ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
-                : status === "partial"
-                  ? "border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300"
-                  : status === "overallocated"
-                    ? "border-rose-400 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300"
-                    : "border-emerald-600 bg-white text-emerald-800 hover:bg-emerald-50 dark:bg-slate-900 dark:text-emerald-300";
-            const allocationTitle =
-              status === "allocated"
-                ? "Stock allocated"
-                : status === "partial"
-                  ? "Partly allocated"
-                  : status === "overallocated"
-                    ? "Allocated more than the quantity"
-                    : "Allocate stock";
-
-            return (
-              <tr
-                key={line._stableKey}
-                className="align-middle even:bg-slate-50/70 dark:even:bg-slate-900/40"
-              >
-                <td className="border-b border-slate-100 px-3 py-2 pl-4 text-slate-700 dark:border-slate-800 dark:text-slate-300">
-                  {index + 1}
-                </td>
-
-                {/* Item code: picked in the item modal */}
-                <td className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-                  {formDisabled ? (
-                    line.item_id && itemHref ? (
-                      <Link
-                        href={itemHref(line.item_id)}
-                        target="_blank"
-                        className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 underline underline-offset-2 hover:text-emerald-800 dark:text-emerald-400"
-                      >
-                        {line.item_no || "Item"}
-                        <Icon icon="tabler:external-link" className="h-4 w-4" />
-                      </Link>
-                    ) : (
-                      <span className="font-semibold text-slate-800 dark:text-slate-200">{line.item_no || "—"}</span>
-                    )
-                  ) : line.item_id ? (
-                    <button
-                      type="button"
-                      onClick={() => onOpenItem(index)}
-                      title="Change item"
-                      className="inline-flex max-w-full items-center gap-1.5 font-semibold text-emerald-700 underline underline-offset-2 hover:text-emerald-800 dark:text-emerald-400"
-                    >
-                      <span className="truncate">{line.item_no || "Item"}</span>
-                      <Icon icon="tabler:external-link" className="h-4 w-4 shrink-0" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onOpenItem(index)}
-                      className={`flex h-9 w-full items-center justify-between gap-2 rounded-lg border bg-white px-2.5 text-left text-sm text-slate-400 transition hover:border-emerald-400 dark:bg-slate-950 ${
-                        missingItem ? "border-rose-400" : "border-slate-200 dark:border-slate-700"
-                      }`}
-                    >
-                      <span className="truncate">Select item</span>
-                      <Icon icon="tabler:external-link" className="h-4 w-4 shrink-0" />
-                    </button>
-                  )}
-                </td>
-
-                <td className="border-b border-slate-100 px-3 py-2 text-slate-800 dark:border-slate-800 dark:text-slate-200">
-                  <span className="line-clamp-2" title={line.item_description || undefined}>
-                    {line.item_description || <span className="text-slate-400">—</span>}
-                  </span>
-                </td>
-
-                <td className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-                  <WarehouseSelect
-                    line={line}
-                    warehouses={warehouses}
-                    stock={line.item_id ? stockByItem[line.item_id] : undefined}
-                    disabled={formDisabled}
-                    invalid={missingWarehouse}
-                    // The location list follows the warehouse; its first location is picked for you
-                    onChange={(warehouseId) => onWarehouseLocation(index, warehouseId, "")}
-                  />
-                </td>
-
-                <td className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-                  <LocationSelect
-                    line={line}
-                    locations={line.warehouse_id ? locationsByWarehouse[line.warehouse_id] : []}
-                    disabled={formDisabled}
-                    invalid={missingLocation}
-                    onChange={(location) => onLocationChange(index, location)}
-                  />
-                </td>
-
-                {/* Add (+) / Less (−) */}
-                <td className="border-b border-slate-100 px-3 py-2 text-center dark:border-slate-800">
-                  <button
-                    type="button"
-                    disabled={formDisabled}
-                    onClick={() =>
-                      onLineChange(index, "transaction_type", isAdd ? "Negative Entry" : "Positive Entry")
-                    }
-                    title={formDisabled ? undefined : "Click to switch between Add and Less"}
-                    className={`inline-flex h-9 min-w-[88px] items-center justify-center rounded-lg px-3 text-sm font-semibold transition disabled:cursor-default ${
-                      isAdd
-                        ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400"
-                        : "bg-rose-50 text-rose-600 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-400"
-                    }`}
-                  >
-                    {isAdd ? "Add (+)" : "Less (−)"}
-                  </button>
-                </td>
-
-                <td className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-                  <NumberCell
-                    value={qty}
-                    onChange={(n) => onLineChange(index, "quantity", n)}
-                    disabled={formDisabled}
-                    placeholder="0"
-                    className={`${cellInput} text-center tabular-nums ${badQty ? "border-rose-400" : ""}`}
-                  />
-                </td>
-
-                <td className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-                  {formDisabled ? (
-                    <p className="text-right tabular-nums text-slate-800 dark:text-slate-200">{money(cost)}</p>
-                  ) : (
-                    <NumberCell
-                      value={cost}
-                      onChange={(n) => onLineChange(index, "cost_per_unit", n)}
-                      placeholder="0.00"
-                      className={`${cellInput} text-right tabular-nums`}
-                    />
-                  )}
-                </td>
-
-                <td className="border-b border-slate-100 px-3 py-2 text-right font-semibold tabular-nums text-slate-900 dark:border-slate-800 dark:text-white">
-                  {money(value)}
-                </td>
-
-                <td className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-                  <div className="flex items-center justify-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onOpenAllocation(line)}
-                      title={allocationTitle}
-                      className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold transition ${allocationTone}`}
-                    >
-                      <Icon icon={status === "allocated" ? "tabler:box-seam" : "tabler:box"} className="h-4 w-4" />
-                      Allocate
-                    </button>
-                    {!formDisabled && (
-                      <button
-                        type="button"
-                        onClick={() => onRemove(index)}
-                        aria-label={`Remove line ${index + 1}`}
-                        title="Remove line"
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-300 dark:hover:bg-rose-950/40"
-                      >
-                        <Icon icon="tabler:trash" className="h-5 w-5" />
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
+          {lines.map((line, index) => (
+            <LineRow
+              key={line._stableKey}
+              line={line}
+              index={index}
+              warehouses={warehouses}
+              locations={line.warehouse_id ? locationsByWarehouse[line.warehouse_id] : []}
+              stock={line.item_id ? stockByItem[line.item_id] : undefined}
+              formDisabled={formDisabled}
+              money={money}
+              showProblems={showProblems}
+              h={handlers}
+            />
+          ))}
         </tbody>
       </table>
     </div>

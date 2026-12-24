@@ -664,6 +664,8 @@ export default function ItemJournalForm(props: ItemJournalFormProps) {
         warehouseModalOpen={false}
         allocationModalOpen={isAllocationModalOpen}
         activeAllocationLine={activeAllocationLine}
+        lines={lines}
+        journalId={props.journalId}
         formDisabled={formDisabled}
         existingSequences={existingSequences}
         availableStock={availableStock}

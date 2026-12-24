@@ -122,11 +122,6 @@ export class ItemJournalService {
     const orderDirection =
       filters.sortOrder?.toUpperCase() === "ASC" ? "ASC" : "DESC";
 
-    // 1. Fetch total count matching active filters
-    const countQuery = `SELECT COUNT(*)::int AS total FROM journal_entries j ${whereConditions}`;
-    const countResult = await pool.query<{ total: number }>(countQuery, values);
-    const total = countResult.rows[0]?.total || 0;
-
     // 2. Fetch paginated data
     values.push(limit, offset);
     const dataQuery = `
@@ -138,7 +133,8 @@ export class ItemJournalService {
           j.reference,
           j.description,
           j.is_posted,
-          j.posted_by
+          j.posted_by,
+          COUNT(*) OVER()::int AS total_count
         FROM journal_entries j
         ${whereConditions}
         ORDER BY ${sortColumn} ${orderDirection}
@@ -149,6 +145,16 @@ export class ItemJournalService {
     // console.log("values ==== ", values);
 
     const result = await pool.query(dataQuery, values);
+    // Total from the same query (a page past the end has no rows: count it separately then)
+    let total = Number(result.rows[0]?.total_count ?? 0);
+    if (!result.rows.length && offset > 0) {
+      const countResult = await pool.query<{ total: number }>(
+        `SELECT COUNT(*)::int AS total FROM journal_entries j ${whereConditions}`,
+        values.slice(0, values.length - 2),
+      );
+      total = countResult.rows[0]?.total || 0;
+    }
+    for (const row of result.rows) delete (row as Record<string, unknown>).total_count;
 
     return {
       rows: result.rows,
@@ -227,9 +233,12 @@ export class ItemJournalService {
         );
       }
 
-      await client.query("COMMIT");
+      await this.assertNewSerials(client, companyId, normalized.lines, journal.id);
 
-      return await this.getById(companyId, journal.id);
+      // The saved journal, read in the same transaction (no second connection)
+      const saved = await this.getByIdWithClient(client, companyId, journal.id);
+      await client.query("COMMIT");
+      return saved;
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -240,6 +249,11 @@ export class ItemJournalService {
 
   /**
    * Update an existing unposted Item Journal.
+   *
+   * Only what changed is written: lines are matched by journal_line_id (kept / changed /
+   * new / removed), and a line's allocations and stock holds are rewritten only when they
+   * changed. (Every save used to delete and re-insert all lines, allocations and holds,
+   * giving the lines new ids and re-running the GL entry-number trigger for each.)
    *
    * Posted journals cannot be modified.
    */
@@ -255,100 +269,118 @@ export class ItemJournalService {
       await client.query("BEGIN");
 
       const existing = await client.query(
-        `
-        SELECT
-          id,
-          is_posted,
-          source
-        FROM journal_entries
-        WHERE id = $1
-          AND company_id = $2
-        FOR UPDATE
-        `,
+        `SELECT id, is_posted, source FROM journal_entries WHERE id = $1 AND company_id = $2 FOR UPDATE`,
         [journalId, companyId],
       );
-
-      if (!existing.rows.length) {
-        throw new Error("Item journal not found");
-      }
-
+      if (!existing.rows.length) throw new Error("Item journal not found");
       const journal = existing.rows[0];
-
-      if (journal.source !== "ITEM_JOURNAL") {
-        throw new Error("Target journal is not an item journal");
-      }
-
-      if (journal.is_posted) {
-        throw new Error("Posted item journal cannot be modified");
-      }
+      if (journal.source !== "ITEM_JOURNAL") throw new Error("Target journal is not an item journal");
+      if (journal.is_posted) throw new Error("Posted item journal cannot be modified");
 
       const normalized = ItemJournalValidationService.normalizePayload(payload);
-
       normalized.is_posted = false;
+      ItemJournalValidationService.validatePayload(normalized, { requireAllocations: false });
 
-      ItemJournalValidationService.validatePayload(normalized, {
-        requireAllocations: false,
+      // Stored lines and their allocations
+      const storedLines = await client.query(
+        `SELECT id::text AS id, line_no, account_id::text AS account_id, debit, credit,
+                item_id::text AS item_id, description, warehouse_id::text AS warehouse_id,
+                location_id::text AS location_id, quantity, uom, unit_cost
+           FROM journal_entry_lines
+          WHERE journal_id = $1 AND company_id = $2`,
+        [journalId, companyId],
+      );
+      const storedById = new Map(storedLines.rows.map((r) => [String(r.id), r]));
+
+      const storedAllocations = await client.query(
+        `SELECT journal_line_id::text AS journal_line_id, inbound_entry_id::text AS inbound_entry_id,
+                warehouse_location_id::text AS location_id, batch_no,
+                COALESCE(NULLIF(BTRIM(serial_no), ''), NULLIF(BTRIM(bin_code), '')) AS serial_no,
+                TO_CHAR(expiry_date, 'YYYY-MM-DD') AS expiry_date,
+                TO_CHAR(date_received, 'YYYY-MM-DD') AS date_received,
+                TO_CHAR(prod_date, 'YYYY-MM-DD') AS prod_date,
+                allocated_quantity
+           FROM inventory_allocations
+          WHERE company_id = $1 AND journal_line_id = ANY($2::uuid[])`,
+        [companyId, [...storedById.keys()]],
+      );
+      const storedSig = new Map<string, string[]>();
+      for (const a of storedAllocations.rows) {
+        const list = storedSig.get(String(a.journal_line_id)) ?? [];
+        list.push(
+          allocationSignature({
+            inbound: a.inbound_entry_id,
+            location: a.location_id,
+            batch: a.batch_no,
+            serial: a.serial_no,
+            expiry: a.expiry_date,
+            received: a.date_received,
+            prod: a.prod_date,
+            qty: a.allocated_quantity,
+          }),
+        );
+        storedSig.set(String(a.journal_line_id), list);
+      }
+
+      type Work = { line: ItemJournalLineInput; lineNo: number; id: string | null; rewriteAllocations: boolean };
+      const work: Work[] = normalized.lines.map((line, index) => {
+        const id = line.journal_line_id && storedById.has(String(line.journal_line_id)) ? String(line.journal_line_id) : null;
+        const incomingSig = (line.allocations ?? [])
+          .filter((a) => Number(a.quantity || 0) > 0)
+          .map((a) =>
+            allocationSignature({
+              inbound: line.transaction_type === "Negative Entry" ? a.inbound_entry_id || a.source_allocation_id : null,
+              location: a.location_id || line.location_id,
+              batch: a.batch_no,
+              serial: a.serial_no || a.bin_code,
+              expiry: a.expiry_date,
+              received: a.date_received,
+              prod: a.prod_date,
+              qty: a.quantity,
+            }),
+          )
+          .sort()
+          .join("|");
+        const stored = id ? storedById.get(id) : null;
+        const sameKind =
+          !!stored &&
+          String(stored.item_id) === String(line.item_id) &&
+          String(stored.warehouse_id) === String(line.warehouse_id) &&
+          (Number(stored.debit) > Number(stored.credit) || (Number(stored.debit) === 0 && Number(stored.credit) === 0)
+            ? line.transaction_type === "Positive Entry"
+            : line.transaction_type === "Negative Entry");
+        const sameAllocations = !!id && incomingSig === (storedSig.get(id) ?? []).sort().join("|");
+        return { line, lineNo: index + 1, id, rewriteAllocations: !(sameKind && sameAllocations) };
       });
 
-      /**
-       * Delete old allocations first.
-       */
-      await client.query(
-        `
-        DELETE FROM inventory_allocations
-        WHERE journal_line_id IN (
-          SELECT id 
-          FROM journal_entry_lines 
-          WHERE journal_id = $1 AND company_id = $2)
-          AND company_id = $2
-        `,
-        [journalId, companyId],
-      );
+      // Removed lines: their allocations, holds and the lines themselves
+      const keptIds = new Set(work.map((w) => w.id).filter(Boolean) as string[]);
+      const removedIds = [...storedById.keys()].filter((id) => !keptIds.has(id));
 
-      // ... and the stock its negative lines held (the lines are written again below)
-      await client.query(
-        `DELETE FROM stock_reservations
-          WHERE company_id = $1 AND document_type = 'ITEM_JOURNAL' AND document_id = $2
-            AND consumed_quantity = 0`,
-        [companyId, journalId],
-      );
+      // Free every line whose allocations change before saving any, so stock moved from one
+      // line to another of this journal isn't counted twice
+      const freeIds = [...removedIds, ...work.filter((w) => w.id && w.rewriteAllocations).map((w) => w.id as string)];
+      if (freeIds.length) {
+        await client.query(
+          `DELETE FROM inventory_allocations WHERE company_id = $1 AND journal_line_id = ANY($2::uuid[])`,
+          [companyId, freeIds],
+        );
+        await StockReservationService.releaseLines(client, companyId, "ITEM_JOURNAL", freeIds);
+      }
+      if (removedIds.length) {
+        await client.query(
+          `DELETE FROM journal_entry_lines WHERE company_id = $1 AND journal_id = $2 AND id = ANY($3::uuid[])`,
+          [companyId, journalId, removedIds],
+        );
+      }
 
-      /**
-       * Delete old journal lines.
-       */
+      // Header
       await client.query(
-        `
-        DELETE FROM journal_entry_lines
-        WHERE journal_id = $1
-          AND company_id = $2
-        `,
-        [journalId, companyId],
+        `UPDATE journal_entries
+            SET entry_date = $1, reference = $2, description = $3, updated_at = NOW()
+          WHERE id = $4 AND company_id = $5 AND source = 'ITEM_JOURNAL'`,
+        [normalized.entry_date, normalized.reference || null, normalized.description || null, journalId, companyId],
       );
-
-      /**
-       * Update header.
-       */
-      await client.query(
-        `
-        UPDATE journal_entries
-        SET
-          entry_date = $1,
-          reference = $2,
-          description = $3,
-          updated_at = NOW()
-        WHERE id = $4
-          AND company_id = $5
-          AND source = 'ITEM_JOURNAL'
-        `,
-        [
-          normalized.entry_date,
-          normalized.reference || null,
-          normalized.description || null,
-          journalId,
-          companyId,
-        ],
-      );
-
       if (payload.notes !== undefined) {
         await client.query(`UPDATE journal_entries SET notes = $1 WHERE id = $2 AND company_id = $3`, [
           payload.notes?.trim() || null,
@@ -357,37 +389,117 @@ export class ItemJournalService {
         ]);
       }
 
-      /**
-       * Insert replacement lines.
-       */
-      for (let index = 0; index < normalized.lines.length; index++) {
-        const line = normalized.lines[index];
+      // Kept lines: rewrite only when a value changed; new lines: insert
+      for (const w of work) {
+        const { line, lineNo } = w;
+        let lineId = w.id;
+        if (lineId) {
+          const stored = storedById.get(lineId)!;
+          const isPositive = line.transaction_type === "Positive Entry";
+          const debit = isPositive ? Number(line.amount || 0) : 0;
+          const credit = isPositive ? 0 : Number(line.amount || 0);
+          const changed =
+            Number(stored.line_no) !== lineNo ||
+            String(stored.account_id ?? "") !== String(line.balancing_account_id ?? "") ||
+            Math.abs(Number(stored.debit) - debit) > 0.004 ||
+            Math.abs(Number(stored.credit) - credit) > 0.004 ||
+            String(stored.item_id ?? "") !== String(line.item_id ?? "") ||
+            String(stored.description ?? "") !== String(line.item_description ?? "") ||
+            String(stored.warehouse_id ?? "") !== String(line.warehouse_id ?? "") ||
+            String(stored.location_id ?? "") !== String(line.location_id ?? "") ||
+            Math.abs(Number(stored.quantity) - Number(line.quantity || 0)) > 0.0000005 ||
+            String(stored.uom ?? "") !== String(line.uom || "Pcs") ||
+            Math.abs(Number(stored.unit_cost) - Number(line.cost_per_unit || 0)) > 0.0000005;
+          if (changed) {
+            await client.query(
+              `UPDATE journal_entry_lines
+                  SET line_no = $3, account_id = $4, debit = $5, credit = $6, item_id = $7, description = $8,
+                      warehouse_id = $9, location_id = $10, quantity = $11, uom = $12, unit_cost = $13
+                WHERE id = $1 AND company_id = $2`,
+              [
+                lineId,
+                companyId,
+                lineNo,
+                line.balancing_account_id,
+                debit,
+                credit,
+                line.item_id,
+                line.item_description,
+                line.warehouse_id,
+                line.location_id,
+                Number(line.quantity || 0),
+                line.uom || "Pcs",
+                Number(line.cost_per_unit || 0),
+              ],
+            );
+          }
+        } else {
+          const inserted = await this.insertItemJournalLine(client, companyId, journalId, line, lineNo);
+          lineId = String(inserted.id);
+        }
 
-        const journalLine = await this.insertItemJournalLine(
-          client,
-          companyId,
-          journalId,
-          line,
-          index + 1,
-        );
-
-        await this.saveItemJournalAllocations(
-          client,
-          companyId,
-          journalId,
-          journalLine.id,
-          line,
-        );
+        if (!w.id || w.rewriteAllocations) {
+          await this.saveItemJournalAllocations(client, companyId, journalId, lineId, line);
+        }
       }
 
-      await client.query("COMMIT");
+      await this.assertNewSerials(client, companyId, normalized.lines, journalId);
 
-      return await this.getById(companyId, journalId);
+      const saved = await this.getByIdWithClient(client, companyId, journalId);
+      await client.query("COMMIT");
+      return saved;
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
     } finally {
       client.release();
+    }
+  }
+
+  /**
+   * Serial numbers a positive entry brings into stock must be new: not repeated within the
+   * journal, and not already in stock for the item.
+   */
+  static async assertNewSerials(
+    client: Pick<PoolClient, "query">,
+    companyId: string,
+    lines: ItemJournalLineInput[],
+    journalId?: string | null,
+  ): Promise<void> {
+    const seen = new Map<string, number>();
+    const wanted: { item: string; serial: string; lineNo: number }[] = [];
+    lines.forEach((line, index) => {
+      if (line.transaction_type !== "Positive Entry") return;
+      for (const a of line.allocations ?? []) {
+        const serial = String(a.serial_no || a.bin_code || "").trim();
+        if (!serial || Number(a.quantity || 0) <= 0) continue;
+        const key = `${line.item_id}|${serial.toUpperCase()}`;
+        if (seen.has(key)) {
+          throw new Error(`Line ${index + 1}: serial number ${serial} is also on line ${seen.get(key)}.`);
+        }
+        seen.set(key, index + 1);
+        wanted.push({ item: String(line.item_id), serial, lineNo: index + 1 });
+      }
+    });
+    if (!wanted.length) return;
+
+    const { rows } = await client.query<{ item_id: string; serial: string }>(
+      `SELECT DISTINCT ile.item_id::text AS item_id,
+              UPPER(COALESCE(NULLIF(BTRIM(ile.serial_no), ''), NULLIF(BTRIM(ile.bin_code), ''))) AS serial
+         FROM inventory_ledger_entries ile
+        WHERE ile.company_id = $1
+          AND ile.direction = 'IN'
+          AND ile.remaining_quantity > 0
+          AND ile.item_id = ANY($2::uuid[])
+          AND UPPER(COALESCE(NULLIF(BTRIM(ile.serial_no), ''), NULLIF(BTRIM(ile.bin_code), ''))) = ANY($3::text[])
+          AND ($4::uuid IS NULL OR ile.reference_id IS DISTINCT FROM $4::uuid)`,
+      [companyId, [...new Set(wanted.map((w) => w.item))], [...new Set(wanted.map((w) => w.serial.toUpperCase()))], journalId ?? null],
+    );
+    const inStock = new Set(rows.map((r) => `${r.item_id}|${r.serial}`));
+    for (const w of wanted) {
+      if (inStock.has(`${w.item}|${w.serial.toUpperCase()}`)) {
+        throw new Error(`Line ${w.lineNo}: serial number ${w.serial} is already in stock for this item.`);
+      }
     }
   }
 
@@ -436,9 +548,9 @@ export class ItemJournalService {
         a.code AS account_code,
         a.name AS account_name
       FROM journal_entry_lines l
-      LEFT JOIN items i ON i.id = l.item_id
+      LEFT JOIN items i ON i.id = l.item_id AND i.company_id = l.company_id
       LEFT JOIN chart_of_accounts a
-        ON a.id = l.account_id
+        ON a.id = l.account_id AND a.company_id = l.company_id
       WHERE l.journal_id = $1
         AND l.company_id = $2
       ORDER BY
@@ -494,7 +606,7 @@ export class ItemJournalService {
 
       FROM inventory_allocations ia
       LEFT JOIN warehouse_locations wl ON wl.id = ia.warehouse_location_id
-      INNER JOIN journal_entry_lines jel ON ia.journal_line_id = jel.id
+      INNER JOIN journal_entry_lines jel ON ia.journal_line_id = jel.id AND jel.company_id = ia.company_id
       WHERE ia.company_id = $1
         AND jel.journal_id = $2
       ORDER BY ia.created_at ASC
@@ -858,4 +970,27 @@ export class ItemJournalService {
   }
 }
 
-
+/** One allocation as a comparable string (layer, location, batch, serial, dates, quantity). */
+function allocationSignature(a: {
+  inbound?: string | null;
+  location?: string | null;
+  batch?: string | null;
+  serial?: string | null;
+  expiry?: string | null;
+  received?: string | null;
+  prod?: string | null;
+  qty: unknown;
+}): string {
+  const t = (v: unknown) => String(v ?? "").trim();
+  const d = (v: unknown) => t(v).slice(0, 10);
+  return [
+    t(a.inbound),
+    t(a.location),
+    t(a.batch).toUpperCase(),
+    t(a.serial).toUpperCase(),
+    d(a.expiry),
+    d(a.received),
+    d(a.prod),
+    Number(a.qty || 0).toFixed(6),
+  ].join("~");
+}

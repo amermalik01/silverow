@@ -97,51 +97,12 @@ export function useStockAllocation({
         return;
       }
 
+      // The allocation modals load their own data (stock rows for a negative entry, the
+      // warehouse locations for a positive one): open straight away
       setActiveAllocationLineId(line._stableKey);
       setExistingSequences([]);
       setAvailableStock([]);
-
-      try {
-        const isPositive = line.transaction_type === "Positive Entry";
-
-        show(
-          isPositive
-            ? "Loading stock sequences..."
-            : "Loading available stock...",
-        );
-
-        if (isPositive) {
-          const sequences = await fetchStockSequences(
-            line.item_id,
-            line.warehouse_id,
-            line.location_id,
-          );
-
-          setExistingSequences(sequences);
-        } else {
-          const stock = await fetchAvailableStock(
-            line.item_id,
-            line.warehouse_id,
-          );
-
-          setAvailableStock(stock);
-        }
-
-        setIsAllocationModalOpen(true);
-      } catch (error: unknown) {
-        console.error("Failed to load stock allocation data:", error);
-
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "Failed to load stock allocation data.",
-        );
-
-        setActiveAllocationLineId(null);
-        setIsAllocationModalOpen(false);
-      } finally {
-        hide();
-      }
+      setIsAllocationModalOpen(true);
     },
     [formDisabled, show, hide, fetchStockSequences, fetchAvailableStock],
   );
@@ -154,7 +115,7 @@ export function useStockAllocation({
   }, []);
 
   const handleSaveAllocations = useCallback(
-    (allocationsData: StockAllocationRecord[]) => {
+    (allocationsData: (StockAllocationRecord | ItemJournalAllocationRecord)[]) => {
       if (!activeAllocationLineId || formDisabled) {
         return;
       }
@@ -173,7 +134,7 @@ export function useStockAllocation({
           const allocations = allocationsData
             .map((allocation) =>
               normalizeAllocation(
-                allocation,
+                allocation as Partial<ItemJournalAllocationRecord>,
                 line.location_id,
                 line.location_name,
               ),
