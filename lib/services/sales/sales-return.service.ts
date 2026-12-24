@@ -1,5 +1,6 @@
 // lib/services/sales/sales-return.service.ts
 
+import type { SalesReturnReceiptLineInput } from "@/types/sales-return-receipt";
 import { PoolClient } from "pg";
 import { pool } from "@/lib/db";
 import { FetchParams, FetchResponse } from "@/types/table";
@@ -1551,7 +1552,7 @@ export class SalesReturnService {
       unit_price: number | string | null;
       discount_amount?: number | string | null;
     }[],
-  ) {
+  ): Promise<SalesReturnReceiptLineInput[]> {
     if (!lines.length) return [];
 
     const allocationResult = await client.query<{
@@ -1590,7 +1591,7 @@ export class SalesReturnService {
       byLine.set(row.credit_note_line_id, list);
     }
 
-    const out: Record<string, unknown>[] = [];
+    const out: SalesReturnReceiptLineInput[] = [];
     for (const line of lines) {
       const lineQty = Number(line.quantity || 0);
       let doneLeft = Number(line.returned_quantity || 0);
@@ -1600,8 +1601,8 @@ export class SalesReturnService {
       const unitPrice = Number(line.unit_price || 0) - Number(line.discount_amount || 0) / (lineQty || 1);
       const base = {
         credit_note_line_id: String(line.id),
-        item_id: line.item_id,
-        warehouse_id: line.warehouse_id,
+        item_id: String(line.item_id),
+        warehouse_id: String(line.warehouse_id || ""),
       };
 
       for (const a of byLine.get(String(line.id)) ?? []) {
