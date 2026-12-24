@@ -686,6 +686,8 @@ export class SalesOrderService {
 
     const createdOrder = orderResult.rows[0];
     let lineNo = 10000;
+    // Reservations made before the first save, written once all lines exist
+    const newReservations: { lineId: string; itemId: string; warehouseId: string; allocations: SO_StockAllocationRecord[] }[] = [];
 
     for (const line of payload.lines) {
       const entriesWithUndefined = Object.entries(line).map(([key, value]) => [
@@ -697,14 +699,41 @@ export class SalesOrderService {
         entriesWithUndefined,
       ) as SalesOrderLine;
 
-      await this.insertLine(
+      const newLineId = await this.insertLine(
         client,
         companyId,
         createdOrder.id,
         sanitizedLine,
         lineNo,
       );
+      const sentAllocations = (line as { allocations?: SO_StockAllocationRecord[] | null }).allocations;
+      if (
+        line.line_type === "ITEM" &&
+        line.item_id &&
+        line.warehouse_id &&
+        Array.isArray(sentAllocations) &&
+        sentAllocations.some((a) => Number(a.quantity || 0) > 0)
+      ) {
+        newReservations.push({
+          lineId: String(newLineId),
+          itemId: String(line.item_id),
+          warehouseId: String(line.warehouse_id),
+          allocations: sentAllocations,
+        });
+      }
       lineNo += 10000;
+    }
+
+    for (const work of newReservations) {
+      await this.saveLineAllocations(
+        client,
+        companyId,
+        createdOrder.id,
+        work.lineId,
+        work.itemId,
+        work.warehouseId,
+        work.allocations,
+      );
     }
 
     if (payload.primary_address) {
@@ -1078,10 +1107,15 @@ export class SalesOrderService {
       }
 
       // Reservations: only when sent, and only when they differ from what is stored
-      const sent = (line as { allocations?: SO_StockAllocationRecord[] }).allocations;
       const isItem = line.line_type === "ITEM" || (!line.line_type && line.item_id);
       // (A line that shipped anything keeps its reservations: the dispatch manages them)
       const shippedAny = existing ? Number(existing.quantity_shipped || 0) > 0 : false;
+      const movedItemOrWarehouse =
+        !!existing && !(sameText(existing.item_id, line.item_id) && sameText(existing.warehouse_id, line.warehouse_id));
+      const sentRaw = (line as { allocations?: SO_StockAllocationRecord[] | null }).allocations;
+      // A changed item or warehouse frees the old reservations even when none are sent:
+      // they belong to the old item / warehouse
+      const sent = Array.isArray(sentRaw) ? sentRaw : movedItemOrWarehouse ? [] : undefined;
       if (isItem && !shippedAny && Array.isArray(sent) && line.item_id && line.warehouse_id) {
         const drafts = draftsByLine.get(lineId) ?? [];
         const sourceOfDraft = new Map(drafts.map((d) => [d.id, d.source]));
@@ -1493,6 +1527,7 @@ export class SalesOrderService {
     companyId: string,
     lines: {
       id: string;
+      line_no?: number | string | null;
       item_id: string;
       warehouse_id: string | null;
       quantity: number | string;
@@ -1579,7 +1614,13 @@ export class SalesOrderService {
       }
 
       if (open > 0.000001) {
-        out.push({ ...base, line_no: out.length + 1, quantity: Number(open.toFixed(6)) } as SalesDispatchLine);
+        // Stock must be allocated before it ships (it used to go out by FIFO without any)
+        const rowNo = line.line_no ? Math.round(Number(line.line_no) / 10000) : lines.indexOf(line) + 1;
+        const toShip = lineQty - Number(line.quantity_shipped || 0);
+        throw new Error(
+          `Line ${rowNo}: stock allocation is incomplete. Allocated ${Number((toShip - open).toFixed(6))} of ${Number(toShip.toFixed(6))}. ` +
+            `Allocate the stock and save the order before shipping.`,
+        );
       }
     }
     return out;

@@ -670,6 +670,13 @@ export const SalesOrderForm: React.FC<Props> = ({
       return;
     }
 
+    // Ship what is on screen: save first so the allocations made in the modal are stored
+    // (the shipment reads them from the database)
+    const savedId = await saveSalesOrder(false);
+    if (!savedId) {
+      return;
+    }
+
     setIsPosting(true);
 
     show("Saving and Dispatching Record...");
@@ -742,6 +749,13 @@ export const SalesOrderForm: React.FC<Props> = ({
     if (!id) return;
 
     if (!validateBeforeStockAction()) {
+      return;
+    }
+
+    // Ship what is on screen: save first so the allocations made in the modal are stored
+    // (the shipment reads them from the database)
+    const savedId = await saveSalesOrder(false);
+    if (!savedId) {
       return;
     }
 

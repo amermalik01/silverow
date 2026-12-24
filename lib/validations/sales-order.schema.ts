@@ -71,6 +71,29 @@ export const SalesOrderAddressSchema = z.object({
   country: looseString,
 });
 
+// A stock reservation made in the allocation modal. It must be listed here: zod drops
+// keys a schema doesn't name, so the reservations never reached the service and were
+// lost on every save
+const optText = z.string().optional().nullable();
+export const SalesOrderLineAllocationSchema = z
+  .object({
+    id: optText,
+    source_allocation_id: optText,
+    inbound_entry_id: optText,
+    location_id: optText,
+    location_name: optText,
+    expiry_date: optText,
+    date_received: optText,
+    prod_date: optText,
+    batch_no: optText,
+    bin_code: optText,
+    serial_no: optText,
+    quantity: z.coerce.number().min(0, "Allocated quantity cannot be negative"),
+    available_qty: z.coerce.number().optional().nullable(),
+    unit_cost: z.coerce.number().optional().nullable(),
+  })
+  .passthrough();
+
 export const SalesOrderLineSchema = z
   .object({
     id: looseUuid,
@@ -107,6 +130,9 @@ export const SalesOrderLineSchema = z
     energy_site_id: z.string().uuid().optional().nullable(),
     energy_site_no: z.string().optional().nullable(),
     energy_client_site_no: z.string().optional().nullable(),
+
+    // Stock reserved in the allocation modal (absent = leave the stored reservations alone)
+    allocations: z.array(SalesOrderLineAllocationSchema).optional().nullable(),
   })
   .superRefine((line, ctx) => {
     if (line.line_type === "ITEM") {
