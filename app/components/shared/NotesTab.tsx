@@ -33,7 +33,12 @@ type Props = {
   onRequestEdit?: () => void;
   /** Category dropdown, filter and badge. Off for modules that don't use categories (energy sites). */
   showCategory?: boolean;
+  /** The module's own categories (the first is the default); General / Activity / Finance otherwise. */
+  categories?: NoteCategory[];
 };
+
+/** Categories of the employee notes (HR › Employees). */
+export const EMPLOYEE_NOTE_CATEGORIES: NoteCategory[] = ["General", "Performance", "Absence", "Training", "Disciplinary", "Personal"];
 
 const NOTE_CATEGORIES: NoteCategory[] = ["General", "Activity", "Finance"];
 
@@ -73,6 +78,16 @@ function getCategoryBadgeStyle(category?: string): string {
       return "bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-sky-950/60 dark:text-sky-400 dark:border-sky-800/60";
     case "finance":
       return "bg-purple-50 text-purple-700 border-purple-200/80 dark:bg-purple-950/60 dark:text-purple-400 dark:border-purple-800/60";
+    case "performance":
+      return "bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-sky-950/60 dark:text-sky-400 dark:border-sky-800/60";
+    case "absence":
+      return "bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/60 dark:text-amber-400 dark:border-amber-800/60";
+    case "training":
+      return "bg-violet-50 text-violet-700 border-violet-200/80 dark:bg-violet-950/60 dark:text-violet-400 dark:border-violet-800/60";
+    case "disciplinary":
+      return "bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-950/60 dark:text-rose-400 dark:border-rose-800/60";
+    case "personal":
+      return "bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800/60 dark:text-slate-300 dark:border-slate-700/60";
     default:
       return "bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-400 dark:border-emerald-800/60";
   }
@@ -84,6 +99,16 @@ function getCategoryIcon(category?: string): string {
       return "tabler:phone-call";
     case "finance":
       return "tabler:coins";
+    case "performance":
+      return "tabler:chart-line";
+    case "absence":
+      return "tabler:calendar-off";
+    case "training":
+      return "tabler:school";
+    case "disciplinary":
+      return "tabler:alert-triangle";
+    case "personal":
+      return "tabler:user";
     default:
       return "tabler:file-text";
   }
@@ -96,7 +121,9 @@ export default function NotesTab({
   errors,
   onRequestEdit,
   showCategory = true,
+  categories,
 }: Props) {
+  const noteCategories = categories?.length ? categories : NOTE_CATEGORIES;
   const [notes, setNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -511,7 +538,7 @@ export default function NotesTab({
               onChange={(e) => setCategory(e.target.value)}
               className={fieldClass}
             >
-              {NOTE_CATEGORIES.map((cat) => (
+              {noteCategories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
@@ -629,7 +656,7 @@ export default function NotesTab({
               className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-medium text-slate-700 dark:text-slate-200 outline-none focus:border-emerald-600"
             >
               <option value="all">Filter</option>
-              {NOTE_CATEGORIES.map((cat) => (
+              {noteCategories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
@@ -939,7 +966,7 @@ export default function NotesTab({
                                   disabled={saving}
                                   className={fieldClass}
                                 >
-                                  {NOTE_CATEGORIES.map((cat) => (
+                                  {noteCategories.map((cat) => (
                                     <option key={cat} value={cat}>
                                       {cat}
                                     </option>

@@ -37,6 +37,19 @@ function logNotesError(operation: string, err: unknown) {
 }
 
 
+/** Saves the note's category (notes.category, scripts/sql/2026-12-28_note_category.sql).
+    Best effort: until the column exists the note is still saved, without its category. */
+async function saveCategory(id: string, companyId: string, category: unknown): Promise<string | null> {
+  const value = typeof category === "string" && category.trim() ? category.trim().slice(0, 40) : null;
+  try {
+    await pool.query(`UPDATE notes SET category = $1 WHERE id = $2 AND company_id = $3`, [value, id, companyId]);
+    return value;
+  } catch (err) {
+    if ((err as { code?: string }).code !== "42703") throw err;
+    return null;
+  }
+}
+
 function validateNote(subject: unknown, description: unknown) {
   if (typeof subject !== "string" || !subject.trim()) {
     return "Subject is required.";
@@ -99,6 +112,7 @@ export async function GET(req: NextRequest) {
          n.record_id,
          n.subject,
          n.description,
+         to_jsonb(n)->>'category' AS category,
          n.created_at,
          n.created_by,
          u.name AS created_by_name
@@ -132,7 +146,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { module, record_id, subject, description } = body;
+    const { module, record_id, subject, description, category } = body;
 
     if (
       typeof module !== "string" ||
@@ -172,7 +186,10 @@ export async function POST(req: NextRequest) {
       ],
     );
 
-    return NextResponse.json({ data: result.rows[0] }, { status: 201 });
+    const created = result.rows[0];
+    created.category = await saveCategory(created.id, session.user.company_id, category);
+
+    return NextResponse.json({ data: created }, { status: 201 });
   } catch (err) {
     console.error("POST Note Error:", err);
 

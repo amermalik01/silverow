@@ -82,6 +82,11 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
             url: `/${slug}/portal/expenses`,
           },
           {
+            id: "My Payslips",
+            name: "My Payslips",
+            url: `/${slug}/portal/payslips`,
+          },
+          {
             id: "My Documents",
             name: "My Documents",
             // icon: "tabler:file-text",
@@ -397,6 +402,17 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
             name: "Expenses",
             // icon: "tabler:receipt",
             url: `/${slug}/hr/expenses`,
+          },
+          {
+            id: "Payroll",
+            name: "Payroll",
+            children: [
+              { id: "Payroll Dashboard", name: "Dashboard", url: `/${slug}/hr/payroll` },
+              { id: "Pay Runs", name: "Pay Runs", url: `/${slug}/hr/payroll/runs` },
+              { id: "Payroll Employees", name: "Employees", url: `/${slug}/hr/payroll/employees` },
+              { id: "Pay Elements", name: "Pay Elements", url: `/${slug}/hr/payroll/elements` },
+              { id: "Payroll Settings", name: "Settings", url: `/${slug}/hr/payroll/settings` },
+            ],
           },
         ],
       },

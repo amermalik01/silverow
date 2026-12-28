@@ -27,7 +27,7 @@ import EmployeeBenefitsPanel from "./profile/EmployeeBenefitsPanel";
 import { NEW_EMPLOYEE_DEFAULTS, validateGeneral } from "./profile/EmployeeFormSections";
 import { EmployeeFormLook, employeeFullName } from "./profile/profileUi";
 import { GeneralConfirmModal } from "@/app/components/shared/modals/GeneralConfirmModal";
-import NotesTab from "@/app/components/shared/NotesTab";
+import NotesTab, { EMPLOYEE_NOTE_CATEGORIES } from "@/app/components/shared/NotesTab";
 import AttachmentsTab from "@/app/components/shared/AttachmentsTab";
 import { usePermissions } from "@/lib/hooks/usePermissions";
 import { useUploadThing } from "@/lib/uploadthing";
@@ -98,6 +98,8 @@ export default function EmployeeRecord({
     isNew || (initialMode === "edit" && !isReadonlyProp),
   );
   const effectiveReadonly = isReadonlyProp || !isEditing;
+  /* Notes and attachments: anyone who may edit employees, whether or not the record is in edit mode */
+  const notesReadonly = isReadonlyProp || (permsReady && !can("employees.edit"));
 
   const [employee, setEmployee] = useState<Partial<Employee>>(
     isNew ? { ...NEW_EMPLOYEE } : {},
@@ -610,21 +612,23 @@ export default function EmployeeRecord({
 
           {/* Shared with Parties (customers, suppliers, CRM) */}
           {activeTab === "notes" && !isNew && (
+            /* Notes are saved on their own: add and change them without editing the record */
             <NotesTab
               module="employee"
               recordId={id}
-              readonly={effectiveReadonly}
+              readonly={notesReadonly}
               errors={formErrors}
-              onRequestEdit={isReadonlyProp ? undefined : () => setIsEditing(true)}
+              categories={EMPLOYEE_NOTE_CATEGORIES}
             />
           )}
 
           {activeTab === "attachments" && !isNew && (
+            /* Upload and file list side by side, like the Parties; uploads don't need edit mode */
             <AttachmentsTab
               module="employee"
               recordId={id}
-              readonly={effectiveReadonly}
-              onRequestEdit={isReadonlyProp ? undefined : () => setIsEditing(true)}
+              readonly={notesReadonly}
+              sideBySide
             />
           )}
         </div>

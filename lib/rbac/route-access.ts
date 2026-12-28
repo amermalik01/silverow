@@ -61,6 +61,7 @@ const ROUTE_RULES: Record<string, RouteRequirement> = {
   "/hr/employees": "employees.view",
   "/hr/leaves": "hr_leave.view",
   "/hr/attendance": "hr_attendance.view",
+  "/hr/payroll": "hr_payroll.view",
   "/hr/departments": "hr_department.view",
   "/hr/designations": "hr_designation.view",
   "/hr": "hr.view",

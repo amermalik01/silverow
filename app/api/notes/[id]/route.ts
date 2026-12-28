@@ -78,6 +78,19 @@ function logNotesError(operation: string, err: unknown) {
   console.error(`[Notes API] ${operation} failed`, err);
 }
 
+/** Saves the note's category (notes.category, scripts/sql/2026-12-28_note_category.sql).
+    Best effort: until the column exists the note is still saved, without its category. */
+async function saveCategory(id: string, companyId: string, category: unknown): Promise<string | null> {
+  const value = typeof category === "string" && category.trim() ? category.trim().slice(0, 40) : null;
+  try {
+    await pool.query(`UPDATE notes SET category = $1 WHERE id = $2 AND company_id = $3`, [value, id, companyId]);
+    return value;
+  } catch (err) {
+    if ((err as { code?: string }).code !== "42703") throw err;
+    return null;
+  }
+}
+
 export async function PUT(req: NextRequest, { params }: Context) {
   try {
     const session = await getServerSession(authOptions);
@@ -88,7 +101,7 @@ export async function PUT(req: NextRequest, { params }: Context) {
 
     const { id } = await params;
     const body = await req.json();
-    const { module, record_id, subject, description } = body;
+    const { module, record_id, subject, description, category } = body;
 
     if (
       typeof module !== "string" ||
@@ -137,7 +150,10 @@ export async function PUT(req: NextRequest, { params }: Context) {
       return NextResponse.json({ error: "Note not found." }, { status: 404 });
     }
 
-    return NextResponse.json({ data: result.rows[0] });
+    const updated = result.rows[0];
+    updated.category = await saveCategory(id, session.user.company_id, category);
+
+    return NextResponse.json({ data: updated });
   } catch (err) {
     console.error("PUT Note Error:", err);
 

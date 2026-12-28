@@ -92,8 +92,13 @@ const CompanySidebar = ({
   const pathname = usePathname();
   const { data: session } = useSession();
 
-  const [manualOpenMenu, setManualOpenMenu] = useState<string | number | null>(
-    null,
+  /* Menus opened / closed by clicking. Several levels stay open together (HR › Payroll ›
+     Pay Runs); opening a menu closes its siblings at the same level only. */
+  const [manualOpen, setManualOpen] = useState<Set<string | number>>(
+    () => new Set(),
+  );
+  const [manualClosed, setManualClosed] = useState<Set<string | number>>(
+    () => new Set(),
   );
 
   const slug = session?.user?.company_slug;
@@ -114,21 +119,53 @@ const CompanySidebar = ({
       )
     : [];
 
+  /* Open = the menus of the current page (unless closed by hand) + the ones opened by hand */
   const openMenus = Array.from(
     new Set([
-      ...autoOpenMenus,
-      ...(manualOpenMenu != null ? [manualOpenMenu] : []),
+      ...autoOpenMenus.filter((id) => !manualClosed.has(id)),
+      ...manualOpen,
     ]),
   );
 
-  const toggleMenu = (id: string | number) => {
-    setManualOpenMenu((prev) => (prev === id ? null : id));
+  const toggleMenu = (
+    id: string | number,
+    siblingIds: (string | number)[] = [],
+  ) => {
+    const isOpenNow = openMenus.includes(id);
+
+    setManualOpen((prev) => {
+      const next = new Set(prev);
+      if (isOpenNow) {
+        next.delete(id);
+      } else {
+        // Accordion per level: siblings close, parents and children are left alone
+        siblingIds.forEach((s) => s !== id && next.delete(s));
+        next.add(id);
+      }
+      return next;
+    });
+
+    setManualClosed((prev) => {
+      const next = new Set(prev);
+      if (isOpenNow) {
+        next.add(id);
+      } else {
+        next.delete(id);
+        siblingIds.forEach((s) => s !== id && autoOpenMenus.includes(s) && next.add(s));
+      }
+      return next;
+    });
   };
 
   const renderItems = (
     items: SidebarItemType[],
     level = 0,
   ): React.ReactNode => {
+    /* Menus at this level, so opening one can close the others */
+    const siblingIds = items
+      .filter((i) => i.children?.length && i.id != null)
+      .map((i) => i.id as string | number);
+
     return items.map((item) => {
       if (item.heading) {
         if (collapsed) {
@@ -283,7 +320,7 @@ const CompanySidebar = ({
               title={item.title || item.name}
               onClick={() => {
                 if (item.id != null) {
-                  toggleMenu(item.id);
+                  toggleMenu(item.id, siblingIds);
                 }
               }}
               className={rowClassName}
@@ -322,7 +359,7 @@ const CompanySidebar = ({
               title={collapsed ? item.title || item.name : undefined}
               onClick={() => {
                 if (item.id != null) {
-                  toggleMenu(item.id);
+                  toggleMenu(item.id, siblingIds);
                 }
               }}
               className={`${rowClassName} cursor-pointer`}
@@ -333,7 +370,7 @@ const CompanySidebar = ({
 
           {hasChildren && !collapsed && (
             <div
-              className={`overflow-hidden transition-[max-height,opacity] duration-200 ease-in-out ${isOpen ? "max-h-[1200px] opacity-100" : "pointer-events-none max-h-0 opacity-0"}`}
+              className={`overflow-hidden transition-[max-height,opacity] duration-200 ease-in-out ${isOpen ? "max-h-[2400px] opacity-100" : "pointer-events-none max-h-0 opacity-0"}`}
             >
               {/* Tree guide line under the parent */}
               <div
