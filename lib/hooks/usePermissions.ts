@@ -10,6 +10,7 @@ import type { PermissionCode } from "@/types/rbac";
 type MyPermissions = {
   is_admin: boolean;
   permissions: string[];
+  is_employee: boolean;
 };
 
 async function fetchPermissions(url: string): Promise<MyPermissions> {
@@ -52,6 +53,8 @@ export function usePermissions() {
   return {
     ready: !isLoading && data !== undefined,
     isAdmin: access.isAdmin,
+    /** Their login is linked to an employee record. */
+    isEmployee: data?.is_employee ?? false,
     can,
     canOpen,
   };

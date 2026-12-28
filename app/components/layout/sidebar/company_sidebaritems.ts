@@ -15,6 +15,8 @@ export interface ChildItem {
   badge?: boolean;
   badgeType?: string;
   isPro?: boolean;
+  /** Only for logins linked to an employee record. */
+  employeesOnly?: boolean;
 }
 
 export interface MenuItem {
@@ -46,6 +48,52 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
         id: "Dashboard",
         url: `/${slug}/dashboard`,
         isPro: false,
+      },
+
+      // Everyone's own records; no permission needed, just a login linked to an employee.
+      {
+        id: "Employee Portal",
+        employeesOnly: true,
+        name: "Employee Portal",
+        icon: "tabler:users",
+        children: [
+          {
+            id: "My Attendance",
+            name: "My Attendance",
+            // icon: "tabler:calendar-event",
+            url: `/${slug}/portal/attendance`,
+          },
+          {
+            id: "My Leave",
+            name: "My Leave",
+            // icon: "tabler:calendar-plus",
+            url: `/${slug}/portal/leave`,
+          },
+          {
+            id: "My Benefits",
+            name: "My Benefits",
+            // icon: "tabler:gift",
+            url: `/${slug}/portal/benefits`,
+          },
+          {
+            id: "My Expenses",
+            name: "My Expenses",
+            // icon: "tabler:receipt",
+            url: `/${slug}/portal/expenses`,
+          },
+          {
+            id: "My Documents",
+            name: "My Documents",
+            // icon: "tabler:file-text",
+            url: `/${slug}/portal/documents`,
+          },
+          {
+            id: "My Profile",
+            name: "My Profile",
+            // icon: "tabler:user",
+            url: `/${slug}/profile`,
+          },
+        ],
       },
 
       {
@@ -288,42 +336,67 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
         ],
       },
 
+      // {
+      //   id: "Human Resources",
+      //   name: "HR",
+      //   icon: "bi:people",
+      //   children: [
+      //     {
+      //       id: "Employees",
+      //       name: "Employees",
+      //       url: `/${slug}/hr/employees`,
+      //     },
+      //     {
+      //       id: "Leaves",
+      //       name: "Leaves",
+      //       // icon: "solar:calendar-mark-linear",
+      //       url: `/${slug}/hr/leaves`,
+      //     },
+      //     {
+      //       id: "Attendance",
+      //       name: "Attendance",
+      //       // icon: "solar:clock-circle-linear",
+      //       url: `/${slug}/hr/attendance`,
+      //     },
+      //   ],
+      // },
+
       {
         id: "Human Resources",
         name: "HR",
         // icon: "/images/side-bar/finance.svg",
+        // icon: "tabler:calendar-user",
         icon: "bi:people",
-        // icon: "solar:users-group-two-rounded-linear",
         children: [
+          {
+            id: "HR Dashboard",
+            name: "HR Dashboard",
+            // icon: "tabler:layout-dashboard",
+            url: `/${slug}/hr/dashboard`,
+          },
           {
             id: "Employees",
             name: "Employees",
-            // icon: "solar:user-id-linear",
+            // icon: "tabler:users",
             url: `/${slug}/hr/employees`,
           },
-          // {
-          //   id: "Departments",
-          //   name: "Departments",
-          //   icon: "solar:buildings-linear",
-          //   url: `/${slug}/hr/departments`,
-          // },
-          // {
-          //   id: "Designations",
-          //   name: "Designations",
-          //    icon: "solar:medal-star-linear",
-          //   url: `/${slug}/hr/designations`,
-          // },
           {
             id: "Leaves",
             name: "Leaves",
-            // icon: "solar:calendar-mark-linear",
+            // icon: "tabler:calendar-plus",
             url: `/${slug}/hr/leaves`,
           },
           {
             id: "Attendance",
             name: "Attendance",
-            // icon: "solar:clock-circle-linear",
+            // icon: "tabler:calendar-event",
             url: `/${slug}/hr/attendance`,
+          },
+          {
+            id: "Expenses",
+            name: "Expenses",
+            // icon: "tabler:receipt",
+            url: `/${slug}/hr/expenses`,
           },
         ],
       },
@@ -425,226 +498,3 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
     ],
   },
 ];
-
-// children: [
-//   {
-//     id: "Company",
-//     name: "Company",
-//     url: `/${slug}/setup/system/company`,
-//   },
-//   {
-//     id: "Module Codes",
-//     name: "Module Codes",
-//     url: `/${slug}/setup/system/sequences`,
-//   },
-// ],
-// children: [
-// {
-//   id: "VAT Posting Setup",
-//   name: "VAT Posting Setup",
-//   url: `/${slug}/setup/finance/vat-posting-setup`,
-// },
-// {
-//   id: "Posting Setup",
-//   name: "Posting Setup",
-//   url: `/${slug}/setup/finance/posting-setup`,
-// },
-// {
-//   id: "Posting Date Range",
-//   name: "Posting Date Range",
-//   url: `/${slug}/setup/finance/posting-date-range`,
-// },
-// ],
-
-// children: [
-//   {
-//     id: "setup",
-//     name: "Setup",
-//     url: `/${slug}/setup/sales`,
-//   },
-// ]
-// children: [
-//   {
-//     id: "setup",
-//     name: "Setup",
-//     url: `/${slug}/setup/sales`,
-//   },
-//   {
-//     id: "credit-ratings",
-//     name: "Credit Ratings",
-//     url: `/${slug}/setup/sales/credit_ratings`,
-//   },
-//   {
-//     id: "segments",
-//     name: "Segments",
-//     url: `/${slug}/setup/sales/segments`,
-//   },
-//   {
-//     id: "territories",
-//     name: "Territories",
-//     url: `/${slug}/setup/sales/territories`,
-//   },
-//   {
-//     id: "buying_groups",
-//     name: "Buying Groups",
-//     url: `/${slug}/setup/sales/buying_groups`,
-//   },
-//   {
-//     id: "classification",
-//     name: "Classification",
-//     url: `/${slug}/setup/sales/classification`,
-//   },
-//   {
-//     id: "sources_crm",
-//     name: "Source Of CRM",
-//     url: `/${slug}/setup/sales/sources`,
-//   },
-//   {
-//     id: "ownership_type",
-//     name: "Ownership Type",
-//     url: `/${slug}/setup/sales/ownership_type`,
-//   },
-//   {
-//     id: "status",
-//     name: "Status",
-//     url: `/${slug}/setup/sales/status`,
-//   },
-//   {
-//     id: "order_sources",
-//     name: "Source Of Order",
-//     url: `/${slug}/setup/sales/order_sources`,
-//   },
-//   {
-//     id: "type",
-//     name: "CRM Type",
-//     url: `/${slug}/setup/sales/type`,
-//   },
-//   {
-//     id: "order_stages",
-//     name: "Sales Order Stages",
-//     url: `/${slug}/setup/sales/order_stages`,
-//   },
-//   {
-//     id: "credit_note_stages",
-//     name: "Credit Note Stages",
-//     url: `/${slug}/setup/sales/credit_note_stages`,
-//   },
-//   {
-//     id: "price_offer_method",
-//     name: "Price Offer Method",
-//     url: `/${slug}/setup/sales/price_offer_method`,
-//   },
-//   {
-//     id: "payment_terms",
-//     name: "Payment Terms",
-//     url: `/${slug}/setup/sales/payment_terms`,
-//   },
-//   {
-//     id: "payment_method",
-//     name: "Payment Method",
-//     url: `/${slug}/setup/sales/payment_method`,
-//   },
-//   {
-//     id: "shipment_method",
-//     name: "Shipment Method",
-//     url: `/${slug}/setup/sales/shipment_method`,
-//   },
-// ],
-
-// children: [
-//   {
-//     id: "setup",
-//     name: "Setup",
-//     url: `/${slug}/setup/purchases`,
-//   },
-// ]
-// children: [
-//   {
-//     id: "segments",
-//     name: "Segments",
-//     url: `/${slug}/setup/purchases/segments`,
-//   },
-//   {
-//     id: "territories",
-//     name: "Territories",
-//     url: `/${slug}/setup/purchases/territories`,
-//   },
-//   {
-//     id: "classification",
-//     name: "Classification",
-//     url: `/${slug}/setup/purchases/classification`,
-//   },
-//   {
-//     id: "selling_groups",
-//     name: "Selling Groups",
-//     url: `/${slug}/setup/purchases/selling_groups`,
-//   },
-//   {
-//     id: "purchase_order_stages",
-//     name: "Purchase Order Stages",
-//     url: `/${slug}/setup/purchases/purchase_order_stages`,
-//   },
-//   {
-//     id: "debit_note_stages",
-//     name: "Debit Note Stages",
-//     url: `/${slug}/setup/purchases/debit_note_stages`,
-//   },
-//   {
-//     id: "price_offer_method",
-//     name: "Price Offer Method",
-//     url: `/${slug}/setup/purchases/price_offer_method`,
-//   },
-//   {
-//     id: "payment_terms",
-//     name: "Payment Terms",
-//     url: `/${slug}/setup/purchases/payment_terms`,
-//   },
-//   {
-//     id: "payment_method",
-//     name: "Payment Method",
-//     url: `/${slug}/setup/purchases/payment_method`,
-//   },
-//   {
-//     id: "shipment_method",
-//     name: "Shipment Method",
-//     url: `/${slug}/setup/purchases/shipment_method`,
-//   },
-// ],
-
-// children: [
-//   {
-//     id: "Categories",
-//     name: "Categories",
-//     url: `/${slug}/setup/inventory/categories`,
-//   },
-//   {
-//     id: "Brands",
-//     name: "Brands",
-//     url: `/${slug}/setup/inventory/brands`,
-//   },
-//   {
-//     id: "UOM",
-//     name: "Unit of measure",
-//     url: `/${slug}/setup/inventory/uoms`,
-//   },
-// ],
-
-// children: [
-//   {
-//     id: "Roles",
-//     name: "Roles",
-//     url: `/${slug}/setup/system/roles`,
-//   },
-// ],
-// children: [
-//   {
-//     id: "Warehouse",
-//     name: "Warehouse",
-//     url: `/${slug}/setup/inventory/warehouses`,
-//   },
-//   {
-//     id: "Storage Types",
-//     name: "Storage Types",
-//     url: `/${slug}/setup/system/warehouse-storage-types`,
-//   },
-// ],
