@@ -43,6 +43,8 @@ export const GET = withPermission("hr_attendance.export", async (req, _context: 
       "Left early (min)",
       "Overtime (min)",
       "Recorded by",
+      "Check-in IP",
+      "Check-out IP",
       "Remarks",
     ];
 
@@ -65,6 +67,8 @@ export const GET = withPermission("hr_attendance.export", async (req, _context: 
           r.early_leave_minutes,
           r.overtime_minutes,
           r.source === "self" ? "Self check-in" : r.updated_by_name,
+          r.check_in_ip,
+          r.check_out_ip,
           r.remarks,
         ]
           .map(cell)

@@ -312,7 +312,7 @@ export default function EmployeeDashboard({ slug, onShowList }: Props) {
             actions={[
               { label: "New Employee", icon: "tabler:user-plus", href: `${basePath}/new`, description: "Add an employee profile" },
               { label: "Employees List", icon: "tabler:list-details", href: `${basePath}?view=list`, description: "Browse and filter employees" },
-              { label: "Leave Management", icon: "tabler:beach", href: `/${slug}/hr/leaves`, description: "Requests, balances and calendar" },
+              { label: "Leave Management", icon: "tabler:calendar-plus", href: `/${slug}/hr/leaves`, description: "Requests, balances and calendar" },
               { label: "Attendance", icon: "tabler:clock-check", href: `/${slug}/hr/attendance`, description: "Daily and monthly attendance" },
               { label: "Departments", icon: "tabler:building", href: `/${slug}/hr/departments`, description: "Manage departments" },
               { label: "Designations", icon: "tabler:id-badge-2", href: `/${slug}/hr/designations`, description: "Manage job titles" },

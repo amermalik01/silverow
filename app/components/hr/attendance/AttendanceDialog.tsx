@@ -166,7 +166,7 @@ export default function AttendanceDialog({ options, employees, record, preset, o
 
           {leave && (
             <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
-              <Icon icon="tabler:beach" className="mt-0.5 shrink-0 text-lg" />
+              <Icon icon="tabler:clock" className="mt-0.5 shrink-0 text-lg" />
               <span>
                 {person?.name ?? "This person"} has approved leave: <b>{leaveLabel(leave)}</b> ({leave.leave_no}).
               </span>

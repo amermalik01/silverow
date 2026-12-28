@@ -1,5 +1,7 @@
 // types/hr/employee.ts
 
+import type { EmployeeBenefitInput } from "./employee-profile";
+
 export interface Employee {
   id?: string;
   company_id?: string;
@@ -23,6 +25,8 @@ export interface Employee {
   employment_type_id?: string;
   job_status?: string;
   hire_date?: string;
+  /** Last day at the company. */
+  termination_date?: string;
   hours_per_week?: number;
   status?: "active" | "inactive" | "terminated";
 
@@ -141,6 +145,21 @@ export interface Employee {
 
   p11d_value?: string;
 
+  // Employee profile form (Add / Edit Employee)
+  /** Profile photo URL, set by the "employeePhoto" upload. "" asks the save to clear it. */
+  photo_url?: string;
+  nationality?: string;
+  /** permanent | fixed_term | temporary | contractor */
+  contract_type?: string;
+  /** Probation length in months; 0 = no probation. */
+  probation_months?: number;
+  /** Marked in Attendance. */
+  attendance_tracking?: boolean;
+  /** Can request leave. */
+  leave_eligible?: boolean;
+  /** Included in Payroll runs. */
+  payroll_enabled?: boolean;
+
   created_at?: string;
   updated_at?: string;
 }
@@ -150,6 +169,8 @@ export interface EmployeePayload {
   employee: Employee;
   contacts: EmployeeContact[];
   addresses: EmployeeAddress[];
+  /** Benefits added on the Benefits tab before the employee was created. */
+  benefits?: EmployeeBenefitInput[];
   /** New employee only: also create a login (roles from Setup → Roles). */
   access?: {
     enable_login: boolean;

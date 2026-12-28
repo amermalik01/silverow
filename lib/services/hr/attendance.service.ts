@@ -4,6 +4,7 @@ import type { PoolClient } from "pg";
 
 import { runQuery } from "@/lib/db";
 import type { AuthContext } from "@/lib/auth/authorize";
+import { checkNetwork } from "@/lib/hr/attendance-network";
 import { cameIn, computeAttendance } from "@/lib/hr/attendance-time";
 import { halfDayBreak, isWorkingDay, minutesToTime } from "@/lib/hr/leave-days";
 import type {
@@ -61,6 +62,8 @@ const RECORD_SELECT = `
     a.early_leave_minutes,
     a.overtime_minutes,
     a.source,
+    a.check_in_ip,
+    a.check_out_ip,
     a.remarks,
     u.name AS updated_by_name,
     a.updated_at,
@@ -179,7 +182,8 @@ async function scopedEmployees(
   // Active people, plus anyone no longer active who still has records in the period.
   const result = await runQuery<AttendanceEmployee>(
     `
-    SELECT e.id, ${EMPLOYEE_NAME} AS name, e.employee_code, d.name AS department_name
+    SELECT e.id, ${EMPLOYEE_NAME} AS name, e.employee_code, d.name AS department_name,
+           NULLIF(e.job_status, '') AS job_status
     FROM employees e
     LEFT JOIN hr_departments d ON d.id = e.department_id
     WHERE e.company_id = $1
@@ -400,6 +404,8 @@ async function updateTimes(
         voided_at = NULL,
         voided_by = NULL,
         source = COALESCE($13, source),
+        check_in_ip = CASE WHEN $13 = 'manual' THEN NULL ELSE check_in_ip END,
+        check_out_ip = CASE WHEN $13 = 'manual' THEN NULL ELSE check_out_ip END,
         updated_by = $12,
         updated_at = now()
     WHERE id = $1 AND company_id = $2
@@ -419,6 +425,16 @@ async function updateTimes(
       ctx.userId,
       source,
     ],
+  );
+}
+
+/** Remembers where someone clocked in or out from. Clocking in starts the day afresh. */
+async function saveClockIp(client: PoolClient, id: string, action: AttendanceClockInput["action"], ip: string | null) {
+  await client.query(
+    action === "in"
+      ? `UPDATE hr_attendance SET check_in_ip = $2, check_out_ip = NULL WHERE id = $1`
+      : `UPDATE hr_attendance SET check_out_ip = $2 WHERE id = $1`,
+    [id, ip],
   );
 }
 
@@ -445,7 +461,8 @@ async function existingFor(client: PoolClient, companyId: string, employeeId: st
 }
 
 export class AttendanceService {
-  static async options(ctx: AuthContext): Promise<AttendanceOptions> {
+  /** `ip` is where the request came from, to tell them whether they can check in from there. */
+  static async options(ctx: AuthContext, ip: string | null): Promise<AttendanceOptions> {
     const [scope, rules] = await Promise.all([resolveScope(ctx), loadRules(ctx.companyId)]);
 
     let me: AttendanceOptions["me"] = null;
@@ -484,6 +501,7 @@ export class AttendanceService {
       now: rules.now,
       settings: rules.settings,
       workHours: rules.hours,
+      network: checkNetwork(ip, rules.settings.approved_networks),
       myEmployeeId: scope.employeeId,
       me,
     };
@@ -814,8 +832,8 @@ export class AttendanceService {
     });
   }
 
-  /** Self-service check-in / check-out for the signed-in employee, using the company clock. */
-  static async clock(ctx: AuthContext, input: AttendanceClockInput): Promise<string> {
+  /** Self-service check-in / check-out for the signed-in employee, using the company clock and approved networks. */
+  static async clock(ctx: AuthContext, input: AttendanceClockInput, ip: string | null): Promise<string> {
     const scope = await resolveScope(ctx);
 
     if (!scope.employeeId) {
@@ -829,6 +847,13 @@ export class AttendanceService {
 
       if (!rules.settings.allow_self_check_in) {
         throw new AttendanceError("Self check-in is switched off. Ask HR to mark your attendance.", 403);
+      }
+
+      if (checkNetwork(ip, rules.settings.approved_networks).status === "blocked") {
+        throw new AttendanceError(
+          "You can only clock in and out from an approved work network. Connect to it and try again, or ask HR.",
+          403,
+        );
       }
 
       await lockEmployee(client, ctx.companyId, { kind: "own", employeeId }, employeeId);
@@ -853,10 +878,11 @@ export class AttendanceService {
             rules,
             "self",
           );
+          await saveClockIp(client, existing.id, "in", ip);
           return existing.id;
         }
 
-        return insertRecord(
+        const id = await insertRecord(
           client,
           ctx,
           employeeId,
@@ -866,6 +892,8 @@ export class AttendanceService {
           "self",
           rules,
         );
+        await saveClockIp(client, id, "in", ip);
+        return id;
       }
 
       if (!live?.check_in) throw new AttendanceError("You haven't checked in today yet.", 409);
@@ -887,6 +915,8 @@ export class AttendanceService {
         null,
         rules,
       );
+
+      await saveClockIp(client, live.id, "out", ip);
 
       return live.id;
     });

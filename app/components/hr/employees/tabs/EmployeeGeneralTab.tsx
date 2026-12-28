@@ -1,44 +1,41 @@
 // app/components/hr/employees/tabs/EmployeeGeneralTab.tsx
+//
+// General tab of the employee record: Basic Information, Employment Details, Job & Reporting,
+// Compensation, Documents and Access & Other. Read-only until the record is in edit mode.
 
 "use client";
 
-import { useState, useEffect, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import type { Employee } from "@/types/hr/employee";
-import { DatePicker } from "@/components/ui/date-picker";
-import { format, parseISO } from "date-fns";
-import {
-  FormField,
-  SelectField,
-  Section,
-  inputClass,
-  labelClass,
-  checkboxClass,
-  type SelectOption,
-} from "./employeeFormKit";
-import { MultiSelectModal, MultiSelectTrigger } from "./EmployeeMultiSelect";
+import { type Dispatch, type ReactNode, type SetStateAction } from "react";
 
-type Option = { id: string; name: string };
-type EmployeeOption = {
-  id: string;
-  first_name: string;
-  last_name: string;
-  employee_code?: string;
-};
+import type { Employee } from "@/types/hr/employee";
+
+import {
+  AccessSection,
+  BasicInfoSection,
+  CompensationSection,
+  DocumentsSection,
+  EmploymentSection,
+  JobSection,
+  type EmployeeErrors,
+} from "../profile/EmployeeFormSections";
+import EmployeeDocumentList from "../profile/EmployeeDocumentList";
+import { ProfileCard } from "../profile/profileUi";
+import { useEmployeeLookups } from "../profile/useEmployeeLookups";
 
 type Props = {
-  employee: Partial<Employee> & {
-    department_ids?: string[];
-    designation_ids?: string[];
-  };
-  setEmployee: Dispatch<
-    SetStateAction<
-      Partial<Employee> & {
-        department_ids?: string[];
-        designation_ids?: string[];
-      }
-    >
-  >;
+  employee: Partial<Employee>;
+  setEmployee: Dispatch<SetStateAction<Partial<Employee>>>;
   isReadonly?: boolean;
+  isNew?: boolean;
+  errors?: EmployeeErrors;
+  /** Photo picked but not uploaded yet (uploaded when the record is saved). */
+  photoPreview?: string | null;
+  onPhotoPick?: (file: File | null, problem?: string) => void;
+  /** Documents picked but not uploaded yet (uploaded when the record is saved). */
+  documents?: File[];
+  onDocumentsChange?: (files: File[]) => void;
+  /** While adding, System Access follows the Login tab. */
+  login?: { enabled: boolean; onChange?: (next: boolean) => void };
   /** The employee's Login card (existing employees only). */
   loginSlot?: ReactNode;
 };
@@ -47,460 +44,58 @@ export default function EmployeeGeneralTab({
   employee,
   setEmployee,
   isReadonly = false,
+  isNew = false,
+  errors = {},
+  photoPreview,
+  onPhotoPick,
+  documents = [],
+  onDocumentsChange,
+  login,
   loginSlot,
 }: Props) {
-  // Dropdown API states
-  const [departments, setDepartments] = useState<Option[]>([]);
-  const [designations, setDesignations] = useState<Option[]>([]);
-  const [managers, setManagers] = useState<EmployeeOption[]>([]);
-  const [employmentTypes, setEmploymentTypes] = useState<Option[]>([]);
-
-  // Modal visibility states
-  const [isDeptModalOpen, setIsDeptModalOpen] = useState(false);
-  const [isDesigModalOpen, setIsDesigModalOpen] = useState(false);
-
-  useEffect(() => {
-    const loadDropdownData = async () => {
-      try {
-        const [deptRes, desRes, mgrRes, empTypeRes] = await Promise.all([
-          fetch("/api/hr/departments"),
-          fetch("/api/hr/designations"),
-          fetch("/api/hr/employees"),
-          fetch("/api/hr/employee_type"),
-        ]);
-        const [deptJson, desJson, mgrJson, empTypeJson] = await Promise.all([
-          deptRes.json(),
-          desRes.json(),
-          mgrRes.json(),
-          empTypeRes.json(),
-        ]);
-        setDepartments(deptJson || []);
-        setDesignations(desJson.data || []);
-        setManagers(mgrJson.rows || []);
-        setEmploymentTypes(empTypeJson|| []);
-      } catch (err) {
-        console.error("Failed to compile dropdown structures:", err);
-      }
-    };
-    loadDropdownData();
-  }, []);
-
-  const updateField = <K extends keyof Employee>(
-    key: K,
-    value: Employee[K],
-  ) => {
-    setEmployee((previous) => ({
-      ...previous,
-      [key]: value,
-    }));
-  };
-
-  const updateText = (key: keyof Employee, value: string) => {
-    setEmployee((previous) => ({
-      ...previous,
-      [key]: value,
-    }));
-  };
-
-  const updateNumber = (key: "hours_per_week", value: string) => {
-    updateField(key, value === "" ? undefined : Number(value));
-  };
-
-  const setMulti = (field: "department_ids" | "designation_ids", ids: string[]) =>
-    setEmployee((prev) => ({ ...prev, [field]: ids }));
-
-  const removeMulti = (field: "department_ids" | "designation_ids", id: string) =>
-    setMulti(field, (employee[field] || []).filter((item) => item !== id));
-
-  // Mapped options for SelectField components
-  const managerOptions: SelectOption[] = managers.map((m) => ({
-    value: m.id,
-    label: `${m.employee_code ? `[${m.employee_code}] ` : ""}${m.first_name} ${m.last_name}`,
-  }));
-
-  const employmentTypeOptions: SelectOption[] = employmentTypes.map((et) => ({
-    value: et.id,
-    label: et.name,
-  }));
+  const lookups = useEmployeeLookups();
+  const change = (patch: Partial<Employee>) => setEmployee((prev) => ({ ...prev, ...patch }));
+  const section = { employee, onChange: change, readonly: isReadonly, errors };
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        <div className="space-y-4">
-          {/* Employee information */}
-          <Section
-            title="Employee Information"
-            description="Basic identification and employment details."
-          >
-            <FormField
-              label="Preferred Name"
-              value={employee.display_name}
-              onChange={(value) => updateText("display_name", value)}
-              disabled={isReadonly}
-              placeholder="Name shown throughout the system"
-            />
-            <FormField
-              label="First Name"
-              value={employee.first_name}
-              onChange={(value) => updateText("first_name", value)}
-              disabled={isReadonly}
-              placeholder="Enter first name"
-              required
-            />
-            <FormField
-              label="Middle Name"
-              value={employee.middle_name}
-              onChange={(value) => updateText("middle_name", value)}
-              disabled={isReadonly}
-              placeholder="Enter middle name"
-            />
-            <FormField
-              label="Last Name"
-              value={employee.last_name}
-              onChange={(value) => updateText("last_name", value)}
-              disabled={isReadonly}
-              placeholder="Enter last name"
-              required
-            />
-            <FormField
-              label="Job Title"
-              value={employee.job_title}
-              onChange={(value) => updateText("job_title", value)}
-              disabled={isReadonly}
-              placeholder="e.g. HR Manager"
-            />
-          </Section>
-        </div>
+    <div className="space-y-4">
+      <BasicInfoSection
+        {...section}
+        photoPreview={photoPreview}
+        onPhotoPick={isReadonly ? undefined : onPhotoPick}
+      />
 
-        <div className="space-y-4">
-          {/* Organisation and reporting */}
-          <Section
-            title="Organisation & Reporting"
-            description="Department, designation, manager, and employment classification."
-          >
-            {/* Multi-select Department Modal Trigger */}
-            <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
-              <label className={labelClass}>Department(s)</label>
-              <div className="sm:col-span-2">
-                <MultiSelectTrigger
-                  options={departments}
-                  value={employee.department_ids || []}
-                  placeholder="Select departments…"
-                  disabled={isReadonly}
-                  onOpen={() => setIsDeptModalOpen(true)}
-                  onRemove={(id) => removeMulti("department_ids", id)}
-                />
-              </div>
-            </div>
-
-            {/* Multi-select Designation Modal Trigger */}
-            <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
-              <label className={labelClass}>Designation(s)</label>
-              <div className="sm:col-span-2">
-                <MultiSelectTrigger
-                  options={designations}
-                  value={employee.designation_ids || []}
-                  placeholder="Select designations…"
-                  disabled={isReadonly}
-                  onOpen={() => setIsDesigModalOpen(true)}
-                  onRemove={(id) => removeMulti("designation_ids", id)}
-                />
-              </div>
-            </div>
-
-            <SelectField
-              label="Manager"
-              value={employee.manager_id}
-              onChange={(value) => updateText("manager_id", value)}
-              disabled={isReadonly}
-              options={managerOptions}
-              placeholder="Select reporting manager"
-            />
-
-            <SelectField
-              label="Employment Type"
-              value={employee.employment_type_id}
-              onChange={(value) => updateText("employment_type_id", value)}
-              disabled={isReadonly}
-              options={employmentTypeOptions}
-              placeholder="Select employment type"
-            />
-          </Section>
-        </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <EmploymentSection {...section} isNew={isNew} />
+        <JobSection {...section} lookups={lookups} />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        <div className="space-y-4">
-          {/* Employment details */}
-          <Section
-            title="Employment Details"
-            description="Start date, working hours, and current employment status."
-          >
-            <FormField
-              label="Start Date"
-              type="date"
-              value={employee.hire_date ?? ""}
-              onChange={(value) => updateText("hire_date", value)}
-              disabled={isReadonly}
-              required
-            />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <CompensationSection {...section} />
 
-            <FormField
-              label="Hours Per Week"
-              type="number"
-              value={employee.hours_per_week}
-              onChange={(value) => updateNumber("hours_per_week", value)}
-              disabled={isReadonly}
-              placeholder="e.g. 37.5"
-              min={0}
-              max={168}
-              step={0.5}
-            />
-
-            <SelectField
-              label="Employment Status"
-              value={employee.status}
-              onChange={(value) =>
-                updateField(
-                  "status",
-                  value === "" ? undefined : (value as NonNullable<Employee["status"]>),
-                )
-              }
-              disabled={isReadonly}
-              options={[
-                { value: "active", label: "Active" },
-                { value: "inactive", label: "Inactive" },
-                { value: "terminated", label: "Terminated" },
-              ]}
-            />
-
-            {/* Job Status restricted to Full Time / Part Time */}
-            <SelectField
-              label="Job Status"
-              value={employee.job_status}
-              onChange={(value) => updateText("job_status", value)}
-              disabled={isReadonly}
-              options={[
-                { value: "full_time", label: "Full Time" },
-                { value: "part_time", label: "Part Time" },
-              ]}
-              placeholder="Select job status"
-            />
-          </Section>
-        </div>
-
-        <div className="space-y-4">
-          {/* Login and access: read-only card, changes go through Users & Access */}
-          {loginSlot}
-        </div>
+        {!isReadonly && onDocumentsChange ? (
+          <div className="space-y-3">
+            <DocumentsSection files={documents} onFilesChange={onDocumentsChange} />
+            {employee.id && (
+              <ProfileCard title="Already on file" icon="tabler:paperclip">
+                <EmployeeDocumentList employeeId={employee.id} emptyText="None yet." />
+              </ProfileCard>
+            )}
+          </div>
+        ) : (
+          <ProfileCard title="Documents" icon="tabler:paperclip">
+            {employee.id ? (
+              <EmployeeDocumentList employeeId={employee.id} emptyText="No documents yet." />
+            ) : (
+              <p className="text-sm text-slate-500">No documents yet.</p>
+            )}
+          </ProfileCard>
+        )}
       </div>
 
-      {/* DEPARTMENT PICKER */}
-      {isDeptModalOpen && !isReadonly && (
-        <MultiSelectModal
-          title="Select departments"
-          subtitle="Pick every department this employee works in."
-          icon="tabler:building-community"
-          noun="department"
-          options={departments}
-          value={employee.department_ids || []}
-          onApply={(ids) => setMulti("department_ids", ids)}
-          onClose={() => setIsDeptModalOpen(false)}
-        />
-      )}
+      <AccessSection {...section} login={login} />
 
-      {/* DESIGNATION PICKER */}
-      {isDesigModalOpen && !isReadonly && (
-        <MultiSelectModal
-          title="Select designations"
-          subtitle="Pick the job designations this employee holds."
-          icon="tabler:briefcase"
-          noun="designation"
-          options={designations}
-          value={employee.designation_ids || []}
-          onApply={(ids) => setMulti("designation_ids", ids)}
-          onClose={() => setIsDesigModalOpen(false)}
-        />
-      )}
+      {loginSlot}
     </div>
   );
 }
-
-
-/* "use client";
-
-import { useEffect, useState } from "react";
-import { Employee } from "@/types/hr/employee";
-import { DatePicker } from "@/components/ui/date-picker";
-import { format, parseISO, startOfDay } from "date-fns";
-import NumericTextInput from "@/components/ui/NumericTextInput";
-
-type Option = { id: string; name: string };
-type EmployeeOption = {
-  id: string;
-  first_name: string;
-  last_name: string;
-  employee_code?: string;
-};
-type Props = {
-  employee: Partial<Employee>;
-  setEmployee: React.Dispatch<React.SetStateAction<Partial<Employee>>>;
-};
-
-export default function EmployeeGeneralTab({ employee, setEmployee }: Props) {
-  const [departments, setDepartments] = useState<Option[]>([]);
-  const [designations, setDesignations] = useState<Option[]>([]);
-  const [managers, setManagers] = useState<EmployeeOption[]>([]);
-
-  useEffect(() => {
-    const loadDropdownData = async () => {
-      try {
-        const [deptRes, desRes, mgrRes] = await Promise.all([
-          fetch("/api/hr/departments"),
-          fetch("/api/hr/designations"),
-          fetch("/api/hr/employees"),
-        ]);
-        const [deptJson, desJson, mgrJson] = await Promise.all([
-          deptRes.json(),
-          desRes.json(),
-          mgrRes.json(),
-        ]);
-        setDepartments(deptJson.data || []);
-        setDesignations(desJson.data || []);
-        setManagers(mgrJson.data || []);
-      } catch (err) {
-        console.error("Failed to compile dropdown structures:", err);
-      }
-    };
-    loadDropdownData();
-  }, []);
-
-  const inputClass =
-    "w-full border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 bg-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all";
-  const labelClass =
-    "block text-xs font-semibold text-slate-600 capitalize tracking-wider mb-1.5";
-
-  return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
- 
-
-      <div>
-        <label className={labelClass}>Hire Date</label>
-
-
-        <DatePicker
-          value={employee.hire_date ? parseISO(employee.hire_date) : undefined}
-          containerClassName="col-span-8"
-          onChange={(date) =>
-            setEmployee({
-              ...employee,
-              hire_date: date ? format(date, "yyyy-MM-dd") : "",
-            })
-          }
-        />
-      </div>
-
-      <div>
-        <label className={labelClass}>Department Delegation</label>
-        <select
-          value={employee.department_id || ""}
-          onChange={(e) =>
-            setEmployee({
-              ...employee,
-              department_id: e.target.value || undefined,
-            })
-          }
-          className={inputClass}
-        >
-          <option value="">Choose Department</option>
-          {departments.map((dept) => (
-            <option key={dept.id} value={dept.id}>
-              {dept.name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div>
-        <label className={labelClass}>Designation Role</label>
-        <select
-          value={employee.designation_id || ""}
-          onChange={(e) =>
-            setEmployee({
-              ...employee,
-              designation_id: e.target.value || undefined,
-            })
-          }
-          className={inputClass}
-        >
-          <option value="">Choose Designation</option>
-          {designations.map((des) => (
-            <option key={des.id} value={des.id}>
-              {des.name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div>
-        <label className={labelClass}>Reporting Manager</label>
-        <select
-          value={employee.manager_id || ""}
-          onChange={(e) =>
-            setEmployee({
-              ...employee,
-              manager_id: e.target.value || undefined,
-            })
-          }
-          className={inputClass}
-        >
-          <option value="">Choose Supervisor</option>
-          {managers.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.employee_code ? `[${m.employee_code}] ` : ""}
-              {m.first_name} {m.last_name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div>
-        <label className={labelClass}>Base Payroll Compensation</label>
-
-
-        <NumericTextInput
-          allowDecimals
-          decimalScale={2}
-          value={Number(employee.basic_salary) || 0}
-          onChange={(val) =>
-            setEmployee({ ...employee, basic_salary: Number(val) })
-          }
-          className={inputClass}
-          placeholder="0.00"
-        />
-      </div>
-
-      <div>
-        <label className={labelClass}>Operational Status</label>
-        <select
-          value={employee.status || "active"}
-          onChange={(e) =>
-            setEmployee({
-              ...employee,
-              status: e.target.value as "active" | "inactive" | "terminated",
-            })
-          }
-          className={`${inputClass} font-medium ${
-            employee.status === "active"
-              ? "text-emerald-700 bg-emerald-50/30"
-              : "text-slate-700"
-          }`}
-        >
-          <option value="active">Active/Onboarded</option>
-          <option value="inactive">Inactive/On Leave</option>
-          <option value="terminated">Terminated</option>
-        </select>
-      </div>
-    </div>
-  );
-} */

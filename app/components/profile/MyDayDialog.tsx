@@ -141,7 +141,7 @@ export default function MyDayDialog({ date, onClose, onRequested }: Props) {
 
             {data.leave && (
               <p className="flex items-center gap-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
-                <Icon icon="tabler:beach" className="shrink-0 text-lg" />
+                <Icon icon="tabler:calendar-plus" className="shrink-0 text-lg" />
                 {leaveLabel(data.leave)} ({data.leave.leave_no})
               </p>
             )}

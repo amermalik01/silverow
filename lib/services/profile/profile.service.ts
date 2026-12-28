@@ -1,10 +1,12 @@
 // lib/services/profile/profile.service.ts
-// The signed-in person's own details for My Profile. Read-only: HR changes them on the employee record.
+// The signed-in person's own details for My Profile. They can change their personal, contact, address and
+// emergency details; HR keeps the rest on the employee record.
 
 import { runQuery } from "@/lib/db";
 import type { SelfContext } from "@/lib/auth/self";
 import { EMPLOYEE_NAME } from "@/lib/services/hr/hr-scope";
-import type { MyProfile, ProfileEmployee } from "@/types/profile";
+import { MY_EDITABLE_FIELDS } from "@/types/profile";
+import type { MyDetails, MyDetailsUpdate, MyProfile, ProfileEmployee } from "@/types/profile";
 
 export class ProfileService {
   static async me(self: SelfContext): Promise<MyProfile> {
@@ -69,5 +71,48 @@ export class ProfileService {
       is_company_admin: self.isCompanyAdmin,
       employee,
     };
+  }
+
+  /** My own record in full; null when the login isn't linked to an employee. */
+  static async details(self: SelfContext): Promise<MyDetails | null> {
+    const result = await runQuery<MyDetails>(
+      `
+      SELECT e.employee_code, e.first_name, e.last_name, e.national_insurance_no, e.photo_url,
+             to_char(e.date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+             ${MY_EDITABLE_FIELDS.map((f) => `e.${f}`).join(", ")},
+             COALESCE(NULLIF(e.work_email, ''), e.email) AS work_email, e.work_telephone,
+             COALESCE(NULLIF(e.job_title, ''), g.name) AS job_title, d.name AS department_name,
+             NULLIF(CONCAT_WS(' ', m.first_name, m.last_name), '') AS manager_name,
+             e.job_status, e.contract_type, to_char(e.hire_date, 'YYYY-MM-DD') AS hire_date, e.status,
+             e.entitled_holidays::float8 AS entitled_holidays
+      FROM users u
+      INNER JOIN employees e ON e.id = u.employee_id AND e.company_id = u.company_id
+      LEFT JOIN hr_departments d ON d.id = e.department_id
+      LEFT JOIN hr_designations g ON g.id = e.designation_id
+      LEFT JOIN employees m ON m.id = e.manager_id AND m.company_id = e.company_id
+      WHERE u.id = $1 AND u.company_id = $2
+      `,
+      [self.userId, self.companyId],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  /** Saves only the fields that were sent, and only on the person's own record. */
+  static async updateDetails(self: SelfContext, change: MyDetailsUpdate): Promise<MyDetails | null> {
+    // Column names come from the fixed list, never from the request.
+    const fields = MY_EDITABLE_FIELDS.filter((f) => change[f] !== undefined);
+
+    if (fields.length) {
+      await runQuery(
+        `
+        UPDATE employees e SET ${fields.map((f, i) => `${f} = $${i + 3}`).join(", ")}, updated_by = $1, updated_at = now()
+        FROM users u
+        WHERE u.id = $1 AND u.company_id = $2 AND e.id = u.employee_id AND e.company_id = u.company_id
+        `,
+        [self.userId, self.companyId, ...fields.map((f) => change[f])],
+      );
+    }
+
+    return this.details(self);
   }
 }

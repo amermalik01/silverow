@@ -9,12 +9,28 @@ export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 export const ATTENDANCE_SOURCES = ["manual", "self"] as const;
 export type AttendanceSource = (typeof ATTENDANCE_SOURCES)[number];
 
+/** A network people may check in from: one IP address, or a range such as 203.0.113.0/24. */
+export interface ApprovedNetwork {
+  name: string;
+  address: string;
+}
+
+/** Where the signed-in person is right now. "open" = the company hasn't limited check-in to any network. */
+export interface AttendanceNetwork {
+  ip: string | null;
+  status: "open" | "approved" | "blocked";
+  /** Name of the approved network they're on. */
+  name: string | null;
+}
+
 export interface AttendanceSettings {
   /** Arriving more than this many minutes after the start of the day counts as late. */
   late_after_minutes: number;
   /** IANA time zone used for "today" and for self check-in times. */
   time_zone: string;
   allow_self_check_in: boolean;
+  /** Empty = check in from anywhere. */
+  approved_networks: ApprovedNetwork[];
 }
 
 export interface AttendanceRecord {
@@ -34,6 +50,9 @@ export interface AttendanceRecord {
   early_leave_minutes: number;
   overtime_minutes: number;
   source: AttendanceSource;
+  /** Where they clocked in and out from themselves; null when HR recorded it. */
+  check_in_ip: string | null;
+  check_out_ip: string | null;
   remarks: string | null;
   updated_by_name: string | null;
   updated_at: string;
@@ -69,6 +88,8 @@ export interface AttendanceEmployee {
   name: string;
   employee_code: string | null;
   department_name: string | null;
+  /** Employment type, e.g. full_time. */
+  job_status: string | null;
 }
 
 export interface AttendanceDayRow extends AttendanceEmployee {
@@ -113,8 +134,15 @@ export interface AttendanceOptions {
   now: string;
   settings: AttendanceSettings;
   workHours: LeaveSettings;
+  network: AttendanceNetwork;
   myEmployeeId: string | null;
   me: MyAttendanceDay | null;
+}
+
+/** What GET /api/me/attendance returns. */
+export interface MyAttendance {
+  options: AttendanceOptions;
+  month: AttendanceMonth;
 }
 
 export const ATTENDANCE_REQUEST_STATUSES = ["pending", "approved", "rejected", "cancelled"] as const;

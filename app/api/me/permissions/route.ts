@@ -16,7 +16,10 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const access = await PermissionService.getUserAccess(userId, companyId);
+    const [access, isEmployee] = await Promise.all([
+      PermissionService.getUserAccess(userId, companyId),
+      PermissionService.isEmployee(userId, companyId),
+    ]);
 
     if (!access) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -26,6 +29,7 @@ export async function GET() {
       {
         is_admin: access.isAdmin,
         permissions: Array.from(access.permissions.keys()),
+        is_employee: isEmployee,
       },
       { headers: { "Cache-Control": "no-store" } },
     );

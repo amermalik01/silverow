@@ -252,7 +252,7 @@ export default function LeaveRequestDialog({
       <DialogContent className="max-h-[92vh] max-w-2xl gap-0 overflow-y-auto p-0">
         <div className="border-b border-slate-100 bg-gradient-to-r from-emerald-50 to-white px-6 py-4 dark:border-slate-800 dark:from-emerald-950/40 dark:to-transparent">
           <DialogTitle className="flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">
-            <Icon icon="tabler:beach" className="text-2xl text-emerald-700" />
+            <Icon icon="tabler:calendar-plus" className="text-2xl text-emerald-700" />
             {editing ? `Change leave request ${editing.leave_no}` : "Request leave"}
           </DialogTitle>
           <DialogDescription className="mt-0.5 text-xs text-slate-500">

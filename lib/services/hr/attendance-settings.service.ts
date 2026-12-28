@@ -10,7 +10,7 @@ import type { AttendanceSettings } from "@/types/hr/attendance";
 import { AttendanceError } from "./attendance-error";
 
 const SELECT_SETTINGS = `
-  SELECT late_after_minutes, time_zone, allow_self_check_in
+  SELECT late_after_minutes, time_zone, allow_self_check_in, approved_networks
   FROM hr_attendance_settings
   WHERE company_id = $1
 `;
@@ -34,16 +34,26 @@ export class AttendanceSettingsService {
 
     await runQuery(
       `
-      INSERT INTO hr_attendance_settings (company_id, late_after_minutes, time_zone, allow_self_check_in, updated_by, updated_at)
-      VALUES ($1, $2, $3, $4, $5, now())
+      INSERT INTO hr_attendance_settings (
+        company_id, late_after_minutes, time_zone, allow_self_check_in, approved_networks, updated_by, updated_at
+      )
+      VALUES ($1, $2, $3, $4, $5::jsonb, $6, now())
       ON CONFLICT (company_id) DO UPDATE
       SET late_after_minutes = EXCLUDED.late_after_minutes,
           time_zone = EXCLUDED.time_zone,
           allow_self_check_in = EXCLUDED.allow_self_check_in,
+          approved_networks = EXCLUDED.approved_networks,
           updated_by = EXCLUDED.updated_by,
           updated_at = now()
       `,
-      [companyId, input.late_after_minutes, input.time_zone, input.allow_self_check_in, userId],
+      [
+        companyId,
+        input.late_after_minutes,
+        input.time_zone,
+        input.allow_self_check_in,
+        JSON.stringify(input.approved_networks),
+        userId,
+      ],
     );
 
     return this.get(companyId);

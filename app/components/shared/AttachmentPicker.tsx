@@ -29,7 +29,12 @@ type Props = {
   hint?: string;
 };
 
-export default function AttachmentPicker({ files, onChange, disabled = false, hint }: Props) {
+export default function AttachmentPicker({
+  files,
+  onChange,
+  disabled = false,
+  hint,
+}: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [problem, setProblem] = useState("");
@@ -44,7 +49,8 @@ export default function AttachmentPicker({ files, onChange, disabled = false, hi
         setProblem(`${file.name} is larger than 8 MB.`);
         continue;
       }
-      if (next.some((f) => f.name === file.name && f.size === file.size)) continue;
+      if (next.some((f) => f.name === file.name && f.size === file.size))
+        continue;
       if (next.length >= MAX_FILES) {
         setProblem(`You can add up to ${MAX_FILES} files.`);
         break;
@@ -83,7 +89,10 @@ export default function AttachmentPicker({ files, onChange, disabled = false, hi
         </span>
         <span className="min-w-0">
           <span className="block text-sm font-semibold text-slate-800 dark:text-slate-200">
-            Add files <span className="font-normal text-slate-500">or drop them here</span>
+            Add files{" "}
+            <span className="font-normal text-slate-500">
+              or drop them here
+            </span>
           </span>
           <span className="block text-xs text-slate-500">
             {hint ?? "PDF, photos, Word or Excel · up to 5 files, 8 MB each"}
@@ -109,11 +118,21 @@ export default function AttachmentPicker({ files, onChange, disabled = false, hi
               className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
             >
               <Icon
-                icon={file.type.startsWith("image/") ? "tabler:photo" : file.type === "application/pdf" ? "tabler:file-type-pdf" : "tabler:file"}
+                icon={
+                  file.type.startsWith("image/")
+                    ? "tabler:photo"
+                    : file.type === "application/pdf"
+                      ? "tabler:file-type-pdf"
+                      : "tabler:file"
+                }
                 className="shrink-0 text-lg text-emerald-700"
               />
-              <span className="min-w-0 flex-1 truncate text-slate-800 dark:text-slate-200">{file.name}</span>
-              <span className="shrink-0 text-xs tabular-nums text-slate-500">{formatSize(file.size)}</span>
+              <span className="min-w-0 flex-1 truncate text-slate-800 dark:text-slate-200">
+                {file.name}
+              </span>
+              <span className="shrink-0 text-xs tabular-nums text-slate-500">
+                {formatSize(file.size)}
+              </span>
               <button
                 type="button"
                 aria-label={`Take ${file.name} off`}
@@ -131,25 +150,37 @@ export default function AttachmentPicker({ files, onChange, disabled = false, hi
   );
 }
 
+/**
+ * UploadThing keeps waiting if its server step fails, so give up after a while instead of
+ * hanging the form. A plain helper (no hooks): pass it the promise from `startUpload(...)`.
+ * Used by useAttachmentUpload, the expense claim form and the portal document upload.
+ */
+export async function withUploadTimeout<T>(upload: Promise<T>, ms: number = UPLOAD_TIMEOUT_MS): Promise<T> {
+  let timer: number | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error("The upload took too long")), ms);
+  });
+  try {
+    return await Promise.race([upload, timeout]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 /** Uploads files chosen with AttachmentPicker against a saved record. */
 export function useAttachmentUpload() {
   const { startUpload, isUploading } = useUploadThing("attachmentUploader");
 
-  const upload = async (module: string, recordId: string, files: File[], folder = "General"): Promise<void> => {
+  const upload = async (
+    module: string,
+    recordId: string,
+    files: File[],
+    folder = "General",
+  ): Promise<void> => {
     if (!files.length) return;
 
-    // UploadThing keeps waiting if its server step fails, so give up after a while instead of hanging the form.
-    let timer: number | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = window.setTimeout(() => reject(new Error("The upload took too long")), UPLOAD_TIMEOUT_MS);
-    });
-
-    try {
-      const result = await Promise.race([startUpload(files, { module, recordId, folder }), timeout]);
-      if (!result) throw new Error("The files could not be uploaded");
-    } finally {
-      window.clearTimeout(timer);
-    }
+    const result = await withUploadTimeout(startUpload(files, { module, recordId, folder }));
+    if (!result) throw new Error("The files could not be uploaded");
 
     // Any file list already shown for this record picks up the new files.
     await mutate(attachmentsKey(module, recordId));
@@ -157,3 +188,56 @@ export function useAttachmentUpload() {
 
   return { upload, isUploading };
 }
+
+// /** UploadThing keeps waiting if its server step fails, so give up after a while instead of hanging the form. */
+// export async function withUploadTimeout<T>(upload: Promise<T>): Promise<T> {
+
+//   const { startUpload, isUploading } = useUploadThing("attachmentUploader");
+//   let timer: number | undefined;
+//   const timeout = new Promise<never>((_, reject) => {
+//     timer = window.setTimeout(
+//       () => reject(new Error("The upload took too long")),
+//       UPLOAD_TIMEOUT_MS,
+//     );
+//   });
+
+//   // try {
+//   //   const result = await Promise.race([
+//   //     startUpload(files, { module, recordId, folder }),
+//   //     timeout,
+//   //   ]);
+//   //   if (!result) throw new Error("The files could not be uploaded");
+//   // } finally {
+//   //   window.clearTimeout(timer);
+//   // }
+
+//   try {
+//     return await Promise.race([upload, timeout]);
+//   } finally {
+//     window.clearTimeout(timer);
+//   }
+// }
+
+// // /** Uploads files chosen with AttachmentPicker against a saved record. */
+// export function useAttachmentUpload() {
+//   const { startUpload, isUploading } = useUploadThing("attachmentUploader");
+
+//   const upload = async (
+//     module: string,
+//     recordId: string,
+//     files: File[],
+//     folder = "General",
+//   ): Promise<void> => {
+//     if (!files.length) return;
+
+//     const result = await withUploadTimeout(
+//       startUpload(files, { module, recordId, folder }),
+//     );
+//     if (!result) throw new Error("The files could not be uploaded");
+
+//     // Any file list already shown for this record picks up the new files.
+//     await mutate(attachmentsKey(module, recordId));
+//   };
+
+//   return { upload, isUploading };
+// }

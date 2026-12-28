@@ -29,6 +29,7 @@ import { postedCreditNoteConfig } from "./posted-credit-note";
 
 import { itemColumnsConfig } from "./Items";
 import { EmployeeConfig } from "./Employee";
+import { expenseClaimsConfig, expenseEmployeesConfig, expensePayoutsConfig, myExpensesConfig } from "./Expenses";
 
 import { postedLedgerEntriesConfig } from "./posted-ledger-entries";
 import { journalsColumnsConfig } from "./journals";
@@ -74,6 +75,10 @@ export const DEFAULT_CONFIGS: Record<string, ColumnConfig[]> = {
   fixed_assets: fixedAssetsColumnsConfig,
 
   hr_employees: EmployeeConfig,
+  hr_expense_claims: expenseClaimsConfig,
+  hr_expense_payouts: expensePayoutsConfig,
+  hr_expense_employees: expenseEmployeesConfig,
+  my_expenses: myExpensesConfig,
 
   posted_ledger_entries: postedLedgerEntriesConfig,
   party_ledger_activity: partyLedgerActivityColumnsConfig,

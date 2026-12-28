@@ -21,11 +21,16 @@ import EmployeeGeneralTab from "./tabs/EmployeeGeneralTab";
 import EmployeeContactTab from "./tabs/EmployeeContactsTab";
 import EmployeePersonalTab from "./tabs/EmployeePersonalTab";
 import EmployeeSalaryTab from "./tabs/EmployeeSalaryTab";
-import EmployeeBenefitsTab from "./tabs/EmployeeBenefitsTab";
 import EmployeeAccessTab, { type EmployeeAccessState } from "./tabs/EmployeeAccessTab";
 import EmployeeLoginCard, { type LoginCan } from "./EmployeeLoginCard";
+import EmployeeBenefitsPanel from "./profile/EmployeeBenefitsPanel";
+import { NEW_EMPLOYEE_DEFAULTS, validateGeneral } from "./profile/EmployeeFormSections";
+import { employeeFullName } from "./profile/profileUi";
 import { GeneralConfirmModal } from "@/app/components/shared/modals/GeneralConfirmModal";
+import { useAttachmentUpload } from "@/app/components/shared/AttachmentPicker";
 import { usePermissions } from "@/lib/hooks/usePermissions";
+import { useUploadThing } from "@/lib/uploadthing";
+import type { EmployeeBenefitInput } from "@/types/hr/employee-profile";
 import type { RbacUser } from "@/types/rbac";
 
 type Props = {
@@ -60,12 +65,20 @@ type TabId = (typeof ALL_TABS)[number]["id"];
 const ERROR_TAB: Record<string, TabId> = {
   first_name: "general",
   last_name: "general",
+  email: "general",
+  date_of_birth: "general",
+  job_status: "general",
   hire_date: "general",
+  termination_date: "general",
+  job_title: "general",
+  department_id: "general",
+  basic_salary: "general",
+  photo: "general",
   access_email: "access",
   access_password: "access",
 };
 
-const NEW_EMPLOYEE: Partial<Employee> = { status: "active" };
+const NEW_EMPLOYEE: Partial<Employee> = NEW_EMPLOYEE_DEFAULTS;
 
 export default function EmployeeRecord({
   id,
@@ -146,6 +159,70 @@ export default function EmployeeRecord({
     }
   };
 
+  /* Picked on the General / Benefits tabs, sent once the record is saved */
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [documents, setDocuments] = useState<File[]>([]);
+  const [draftBenefits, setDraftBenefits] = useState<EmployeeBenefitInput[]>([]);
+
+  const { upload } = useAttachmentUpload();
+  const { startUpload: startPhotoUpload } = useUploadThing("employeePhoto");
+
+  /* Free the photo preview when it changes or the page closes */
+  useEffect(() => {
+    return () => {
+      if (photoPreview) URL.revokeObjectURL(photoPreview);
+    };
+  }, [photoPreview]);
+
+  const pickPhoto = (file: File | null, problem?: string) => {
+    setFormErrors((prev) => {
+      const next = { ...prev };
+      if (problem) next.photo = problem;
+      else delete next.photo;
+      return next;
+    });
+    if (problem) return;
+    setPhotoFile(file);
+    setPhotoPreview(file ? URL.createObjectURL(file) : null);
+    if (!file) setEmployee((prev) => ({ ...prev, photo_url: "" }));
+  };
+
+  /** Photo and documents go up after the record is saved; a failed upload doesn't undo the save. */
+  const uploadExtras = async (employeeId: string): Promise<{ problems: string[]; photoUrl?: string }> => {
+    const problems: string[] = [];
+    let photoUrl: string | undefined;
+
+    if (photoFile) {
+      try {
+        const result = await startPhotoUpload([photoFile], { employeeId });
+        photoUrl = result?.[0]?.serverData?.photoUrl;
+        if (!photoUrl) throw new Error("No photo saved");
+      } catch {
+        problems.push("the photo");
+      }
+    }
+
+    if (documents.length) {
+      try {
+        await upload("employee", employeeId, documents);
+      } catch {
+        problems.push(documents.length === 1 ? "the document" : "the documents");
+      }
+    }
+
+    setPhotoFile(null);
+    setPhotoPreview(null);
+    setDocuments([]);
+    return { problems, photoUrl };
+  };
+
+  const warnUploads = (problems: string[]) => {
+    if (problems.length) {
+      toast.warning(`Saved, but ${problems.join(" and ")} could not be uploaded. Please try again.`);
+    }
+  };
+
   useEffect(() => {
     if (!id) return;
 
@@ -197,11 +274,8 @@ export default function EmployeeRecord({
   const validate = (): boolean => {
     const errors: Record<string, string> = {};
 
-    if (!employee.first_name?.trim()) {
-      errors.first_name = "First name is required.";
-    }
-    if (!employee.last_name?.trim()) {
-      errors.last_name = "Last name is required.";
+    for (const [key, message] of Object.entries(validateGeneral(employee))) {
+      if (message) errors[key] = message;
     }
     if (isNew && access.enable_login && canCreateLogin) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(access.email.trim())) {
@@ -226,6 +300,12 @@ export default function EmployeeRecord({
     if (effectiveReadonly || saving) return;
     if (!validate()) return;
 
+    /* A missing or broken API answers with a page, not JSON */
+    const readReply = async (res: Response): Promise<Record<string, unknown>> =>
+      res.json().catch(() => ({
+        error: res.status === 404 ? "The employee service isn't available yet." : "Something went wrong.",
+      }));
+
     try {
       setSaving(true);
 
@@ -235,6 +315,7 @@ export default function EmployeeRecord({
           employee: employee as Employee,
           contacts,
           addresses,
+          benefits: draftBenefits,
           access: access.enable_login && canCreateLogin ? access : undefined,
         };
 
@@ -244,15 +325,21 @@ export default function EmployeeRecord({
           body: JSON.stringify(payload),
         });
 
-        const result = await res.json().catch(() => ({}));
+        const result = await readReply(res);
 
         if (!res.ok) {
-          throw new Error(result.error || "Failed to create employee.");
+          throw new Error(String(result.error || "Failed to create employee."));
         }
 
-        toast.success("Employee created successfully.");
+        const nested = (key: string) => {
+          const value = result[key];
+          return value && typeof value === "object" && "id" in value ? String(value.id) : "";
+        };
+        const newId = (typeof result.id === "string" ? result.id : "") || nested("employee") || nested("data");
 
-        const newId = result?.id || result?.employee?.id || result?.data?.id;
+        warnUploads(newId ? (await uploadExtras(newId)).problems : []);
+        toast.success(`${employeeFullName(employee)} has been created.`);
+
         router.replace(
           newId ? `/${slug}/hr/employees/${newId}` : `/${slug}/hr/employees`,
         );
@@ -270,16 +357,26 @@ export default function EmployeeRecord({
         }),
       });
 
-      const result = await res.json();
+      const result = (await readReply(res)) as {
+        error?: string;
+        employee?: Partial<Employee>;
+        contacts?: EmployeeContact[];
+        addresses?: EmployeeAddress[];
+      };
 
       if (!res.ok) {
         throw new Error(result.error || "Failed to save employee.");
       }
 
       const previousStatus = initialEmployee.status;
+      const uploaded = await uploadExtras(id);
+      warnUploads(uploaded.problems);
 
       // Prefer the canonical employee returned by the API.
-      const savedEmployee = result.employee ?? employee;
+      const savedEmployee = {
+        ...(result.employee ?? employee),
+        ...(uploaded.photoUrl ? { photo_url: uploaded.photoUrl } : {}),
+      };
       const savedContacts = result.contacts ?? contacts;
       const savedAddresses = result.addresses ?? addresses;
 
@@ -307,6 +404,9 @@ export default function EmployeeRecord({
 
   const handleCancel = () => {
     setFormErrors({});
+    setPhotoFile(null);
+    setPhotoPreview(null);
+    setDocuments([]);
 
     if (isNew) {
       router.back();
@@ -428,33 +528,34 @@ export default function EmployeeRecord({
               employee={employee}
               setEmployee={setEmployee}
               isReadonly={effectiveReadonly}
+              isNew={isNew}
+              errors={formErrors}
+              photoPreview={photoPreview}
+              onPhotoPick={pickPhoto}
+              documents={documents}
+              onDocumentsChange={setDocuments}
+              login={
+                isNew
+                  ? {
+                      enabled: access.enable_login,
+                      onChange: canCreateLogin
+                        ? (on) => {
+                            setAccess((a) => ({
+                              ...a,
+                              enable_login: on,
+                              email: a.email || employee.work_email || employee.email || "",
+                            }));
+                            if (on) toast.info("Set the sign-in email, password and roles on the Login tab.");
+                          }
+                        : undefined,
+                    }
+                  : undefined
+              }
               loginSlot={
-                isNew ? (
-                  canCreateLogin ? (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("access")}
-                      className="flex w-full items-center gap-3 rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/40 p-4 text-left transition hover:bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/20"
-                    >
-                      <Icon icon="tabler:lock-access" className="shrink-0 text-2xl text-emerald-800 dark:text-emerald-400" />
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">
-                          {access.enable_login ? "Login will be created on save" : "Give this employee a login"}
-                        </span>
-                        <span className="block text-[11px] text-slate-500">
-                          {access.enable_login ? access.email || "Set the sign-in email in the Login tab" : "Open the Login tab"}
-                        </span>
-                      </span>
-                      <Icon icon="tabler:chevron-right" className="ml-auto text-slate-400" />
-                    </button>
-                  ) : null
-                ) : employee.id ? (
+                !isNew && employee.id ? (
                   <EmployeeLoginCard
                     employeeId={String(employee.id)}
-                    employeeName={
-                      employee.display_name ||
-                      [employee.first_name, employee.last_name].filter(Boolean).join(" ")
-                    }
+                    employeeName={employeeFullName(employee)}
                     employeeEmail={employee.work_email || employee.email || null}
                     slug={slug}
                     refreshKey={loginRefresh}
@@ -490,10 +591,13 @@ export default function EmployeeRecord({
           )}
 
           {activeTab === "benefits" && (
-            <EmployeeBenefitsTab
-              employee={employee}
-              setEmployee={setEmployee}
-              isReadonly={effectiveReadonly}
+            <EmployeeBenefitsPanel
+              employeeId={isNew ? "" : id}
+              employeeName={employeeFullName(employee)}
+              currency={employee.salary_currency || "GBP"}
+              canEdit={!isReadonlyProp && can(isNew ? "employees.create" : "employees.edit")}
+              draftBenefits={draftBenefits}
+              onDraftChange={setDraftBenefits}
             />
           )}
 

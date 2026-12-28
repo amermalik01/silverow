@@ -13,6 +13,10 @@ export interface AttachmentRecord {
   created_at: string;
   created_by: string | null;
   created_by_name: string | null;
+  /** Employee documents: when the document runs out (YYYY-MM-DD). */
+  expiry_date?: string | null;
+  /** Employee documents: whether the employee sees the file in the portal. */
+  visible_to_employee: boolean;
 }
 
 export interface AttachmentFolderOption {

@@ -12,6 +12,7 @@ export const DEFAULT_ATTENDANCE_SETTINGS: AttendanceSettings = {
   late_after_minutes: 15,
   time_zone: "UTC",
   allow_self_check_in: true,
+  approved_networks: [],
 };
 
 export interface AttendanceTimes {

@@ -5,6 +5,7 @@ import { guard } from "@/lib/auth/authorize";
 import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { EmployeeService } from "@/lib/services/hr/employee.service";
 import { employeeLoginSchema } from "@/lib/validations/user.schema";
+import { employeeBenefitListSchema } from "@/lib/validations/hr/employee-benefit.schema";
 
 export async function GET(req: NextRequest) {
   // Role-permission check (company super admins always pass).
@@ -71,7 +72,21 @@ export async function POST(req: NextRequest) {
       login = parsed.data;
     }
 
-    const result = await EmployeeService.create(companyId, { ...body, access: undefined }, login);
+    // Benefits added on the Benefits tab before the employee existed.
+    const benefits = employeeBenefitListSchema.safeParse(body?.benefits ?? []);
+    if (!benefits.success) {
+      return NextResponse.json(
+        { error: benefits.error.issues[0]?.message ?? "Check the benefits" },
+        { status: 400 },
+      );
+    }
+
+    const result = await EmployeeService.create(
+      companyId,
+      { ...body, access: undefined, benefits: undefined },
+      login,
+      benefits.data,
+    );
     return NextResponse.json(result);
   } catch (err) {
     console.error(err);

@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import type { Employee } from "@/types/hr/employee";
+import { StatusChip } from "./profile/profileUi";
 
 type Props = {
   employee: Partial<Employee>;
@@ -274,7 +275,9 @@ export default function EmployeeDetailHeader({
               {/* </div> */}
             </div>
 
-            {!isNew && (
+            {!isNew && employee.status === "terminated" && <StatusChip status="terminated" />}
+
+            {!isNew && employee.status !== "terminated" && (
               <button
                 type="button"
                 onClick={() =>

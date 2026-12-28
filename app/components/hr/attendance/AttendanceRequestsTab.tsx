@@ -78,11 +78,11 @@ function DecisionDialog({ decision, onClose, onDone }: { decision: Decision; onC
 
         <div className="grid grid-cols-2 gap-2 text-sm">
           <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-            <div className="text-[12px] font-medium  tracking-wide text-slate-500">Shows now</div>
+            <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Shows now</div>
             <div className="mt-1 font-semibold text-slate-800 dark:text-slate-200">{showedLabel(row)}</div>
           </div>
           <div className="rounded-lg border border-emerald-300 bg-emerald-50/60 p-3 dark:border-emerald-900 dark:bg-emerald-950/30">
-            <div className="text-[12px] font-medium  tracking-wide text-emerald-800 dark:text-emerald-300">They say</div>
+            <div className="text-[11px] font-medium uppercase tracking-wide text-emerald-800 dark:text-emerald-300">They say</div>
             <div className="mt-1 font-semibold text-emerald-950 dark:text-emerald-100">{describeRequest(row)}</div>
           </div>
         </div>
@@ -163,7 +163,7 @@ export default function AttendanceRequestsTab({ rows, loading, error, canApprove
             {o.label}
           </button>
         ))}
-        <span className="ml-auto text-xs text-slate-500">People send these from My Profile when a day looks wrong.</span>
+        <span className="ml-auto text-xs text-slate-500">People send these from My Attendance when a day looks wrong.</span>
       </div>
 
       {error ? (
@@ -178,7 +178,7 @@ export default function AttendanceRequestsTab({ rows, loading, error, canApprove
         <div className="flex flex-col items-center gap-2 py-12 text-center">
           <Icon icon="tabler:mood-smile" className="text-4xl text-emerald-600" />
           <p className="text-sm text-slate-500">
-            {show === "pending" ? "No change requests waiting. All caught up." : "Nobody has asked for a change yet."}
+            {show === "pending" ? "No corrections waiting. All caught up." : "Nobody has asked for a correction yet."}
           </p>
         </div>
       ) : (

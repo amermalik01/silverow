@@ -5,6 +5,7 @@
 import { NextResponse } from "next/server";
 
 import { withPermission } from "@/lib/auth/authorize";
+import { clientIp } from "@/lib/hr/attendance-network";
 import { AttendanceService } from "@/lib/services/hr/attendance.service";
 import { attendanceClockSchema } from "@/lib/validations/hr/attendance.schema";
 
@@ -13,7 +14,7 @@ import { attendanceErrorResponse } from "../_shared";
 export const POST = withPermission("hr_attendance.view", async (req, _context: unknown, auth) => {
   try {
     const input = attendanceClockSchema.parse(await req.json());
-    const id = await AttendanceService.clock(auth, input);
+    const id = await AttendanceService.clock(auth, input, clientIp(req));
 
     return NextResponse.json({ data: await AttendanceService.find(auth, id) });
   } catch (err) {

@@ -9,14 +9,14 @@ import useSWR from "swr";
 
 import type { AttachmentRecord } from "@/types/attachment";
 
-async function loadAttachments(url: string): Promise<AttachmentRecord[]> {
+export async function loadAttachments(url: string): Promise<AttachmentRecord[]> {
   const res = await fetch(url, { cache: "no-store" });
   const json = (await res.json()) as { data?: AttachmentRecord[]; error?: string };
   if (!res.ok) throw new Error(json.error ?? "Could not load the files");
   return json.data ?? [];
 }
 
-function fileIcon(mime: string | null): string {
+export function fileIcon(mime: string | null): string {
   if (mime?.startsWith("image/")) return "tabler:photo";
   if (mime === "application/pdf") return "tabler:file-type-pdf";
   if (mime?.includes("sheet") || mime?.includes("excel")) return "tabler:file-spreadsheet";
@@ -24,7 +24,7 @@ function fileIcon(mime: string | null): string {
   return "tabler:file";
 }
 
-function formatSize(bytes: number | null): string {
+export function formatSize(bytes: number | null): string {
   if (!bytes) return "";
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;

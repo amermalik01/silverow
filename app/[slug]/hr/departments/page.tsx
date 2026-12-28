@@ -1,30 +1,15 @@
 // app/[slug]/hr/departments/page.tsx
 
-import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
-import HrLookupManager from "@/app/components/hr/shared/HrLookupManager";
+import DepartmentList from "@/app/components/hr/departments/DepartmentList";
 
-export default async function DepartmentsPage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
-  const { slug } = await params;
-
+export default function DepartmentsPage() {
   return (
-    <div className="space-y-5">
-      <Breadcrumbs
-        items={[
-          { label: "Employees", href: `/${slug}/hr/employees` },
-          { label: "Departments" },
-        ]}
-      />
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
-          Departments
-        </h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Organise employees into departments.</p>
+    <div className="space-y-6 ">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 border dark:border-slate-800 rounded-xl p-4 shadow-sm">
+        <h1 className="text-2xl font-bold">Human Resources / Departments</h1>
       </div>
-      <HrLookupManager endpoint="/api/hr/departments" label="Department" icon="tabler:building" />
+
+      <DepartmentList />
     </div>
   );
 }

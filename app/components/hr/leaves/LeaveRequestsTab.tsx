@@ -227,7 +227,7 @@ export default function LeaveRequestsTab({
       ) : !rows?.length ? (
         <div className="px-4 py-16 text-center">
           <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-950/40">
-            <Icon icon="tabler:beach" className="text-3xl text-emerald-700" />
+            <Icon icon="tabler:calendar-plus" className="text-3xl text-emerald-700" />
           </span>
           <p className="mt-3 text-base font-semibold text-slate-800 dark:text-slate-200">
             {hasFilters

@@ -12,7 +12,7 @@ import type { AttendanceCell, AttendanceMonth, DayLeave } from "@/types/hr/atten
 import type { LeaveSettings } from "@/types/hr/leave";
 
 import { initials } from "../leaves/leaveUi";
-import { STATE_STYLES, clock, dayState, duration, leaveLabel, type DayState } from "./attendanceUi";
+import { STATE_STYLES, clock, dayState, daysOfMonth, duration, leaveLabel, type DayState } from "./attendanceUi";
 
 type Props = {
   data: AttendanceMonth | undefined;
@@ -34,12 +34,6 @@ const TOTAL_HEADERS = [
 
 const LEGEND: DayState[] = ["present", "late", "half_day", "absent", "leave", "on_leave", "holiday", "unmarked"];
 
-function daysOf(month: string): string[] {
-  const [y, m] = month.split("-").map(Number);
-  const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return Array.from({ length: count }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`);
-}
-
 function cellHint(name: string, date: string, state: DayState, cell: AttendanceCell | undefined, leave: DayLeave | undefined) {
   const parts = [`${name} · ${format(parseISO(date), "EEE d MMM")}`, STATE_STYLES[state].label];
   if (cell?.check_in) parts.push(`${clock(cell.check_in)} – ${cell.check_out ? clock(cell.check_out) : "still here"}`);
@@ -51,7 +45,7 @@ function cellHint(name: string, date: string, state: DayState, cell: AttendanceC
 }
 
 export default function AttendanceMonthTab({ data, loading, error, today, workHours, onOpenDay }: Props) {
-  const days = useMemo(() => (data ? daysOf(data.month) : []), [data]);
+  const days = useMemo(() => (data ? daysOfMonth(data.month) : []), [data]);
 
   const cells = useMemo(() => {
     const map = new Map<string, AttendanceCell>();
@@ -99,13 +93,13 @@ export default function AttendanceMonthTab({ data, loading, error, today, workHo
         <table className="w-max min-w-full border-collapse text-xs">
           <thead>
             <tr className="bg-slate-50 dark:bg-slate-900">
-              <th className="sticky left-0 z-10 min-w-[180px] bg-slate-50 px-3 py-2 text-left text-[12px] font-semibold  tracking-wide text-slate-500 dark:bg-slate-900">
+              <th className="sticky left-0 z-10 min-w-[180px] bg-slate-50 px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-900">
                 Person
               </th>
               {TOTAL_HEADERS.map((h, i) => (
                 <th
                   key={h.label}
-                  className={`whitespace-nowrap px-2 py-2 text-right text-[12px] font-semibold tracking-wide text-slate-500 ${
+                  className={`whitespace-nowrap px-2 py-2 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500 ${
                     i === TOTAL_HEADERS.length - 1 ? "border-r border-slate-200 dark:border-slate-700" : ""
                   }`}
                 >
@@ -129,7 +123,7 @@ export default function AttendanceMonthTab({ data, loading, error, today, workHo
                         isToday ? "bg-emerald-800 text-white hover:bg-emerald-900 dark:bg-emerald-600" : ""
                       }`}
                     >
-                      <span className="text-[10px]  leading-none opacity-70">{format(parseISO(d), "EEEEE")}</span>
+                      <span className="text-[9px] uppercase leading-none opacity-70">{format(parseISO(d), "EEEEE")}</span>
                       <span className="tabular-nums leading-tight">{Number(d.slice(8))}</span>
                     </button>
                   </th>
@@ -178,13 +172,13 @@ export default function AttendanceMonthTab({ data, loading, error, today, workHo
                   <td className="px-2 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">
                     {totals.present}
                   </td>
-                  <td className={`px-2 text-right tabular-nums ${totals.late ? "font-semibold text-amber-700 dark:text-amber-400" : "text-slate-400"}`}>
+                  <td className={`px-2 text-right tabular-nums ${totals.late ? "font-semibold text-orange-700 dark:text-orange-400" : "text-slate-400"}`}>
                     {totals.late}
                   </td>
                   <td className={`px-2 text-right tabular-nums ${totals.absent ? "font-semibold text-rose-700 dark:text-rose-400" : "text-slate-400"}`}>
                     {totals.absent}
                   </td>
-                  <td className={`px-2 text-right tabular-nums ${totals.leave ? "font-semibold text-sky-700 dark:text-sky-400" : "text-slate-400"}`}>
+                  <td className={`px-2 text-right tabular-nums ${totals.leave ? "font-semibold text-amber-700 dark:text-amber-400" : "text-slate-400"}`}>
                     {totals.leave}
                   </td>
                   <td className="whitespace-nowrap px-2 text-right tabular-nums text-slate-700 dark:text-slate-300">

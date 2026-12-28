@@ -1,19 +1,19 @@
 // app/components/hr/leaves/LeaveDashboard.tsx
 //
-// Top of the Leave Management page: the four stat cards, the monthly Leave Trend chart and the
-// Leave Utilisation circle (whole company, or one person picked with the search box).
+// Charts on the Leave Management page: the monthly Leave Trend and the Leave Utilisation circle
+// (whole company, or one person picked with the search box).
 
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { Icon } from "@iconify/react";
 import type { ApexOptions } from "apexcharts";
 
 import { formatLeaveDays } from "@/lib/hr/leave-days";
 import type { EmployeeLeaveBalance, LeaveSummary } from "@/types/hr/leave";
 
-import { COLOR_STYLES, cardClass, initials } from "./leaveUi";
+import EmployeePicker from "../EmployeePicker";
+import { COLOR_STYLES, cardClass } from "./leaveUi";
 
 const Chart = dynamic(() => import("react-apexcharts"), { ssr: false });
 
@@ -25,52 +25,6 @@ const GREEN_LIGHT = "#86efac";
 /** Remaining days on the utilisation ring and its legend dot: one colour for both. */
 const GREEN_REMAINING = "#a7f3c0";
 const AMBER = "#f59e0b";
-
-/* ------------------------------------------------------------------ */
-/* Stat cards                                                           */
-/* ------------------------------------------------------------------ */
-
-export interface LeaveStat {
-  label: string;
-  value: number | string | undefined;
-  icon: string;
-  /** Classes for the round icon background and colour. */
-  tone: string;
-  hint: string;
-  onClick: () => void;
-}
-
-export function LeaveStatCards({ items }: { items: LeaveStat[] }) {
-  return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {items.map((k) => (
-        <button
-          key={k.label}
-          type="button"
-          onClick={k.onClick}
-          className={`${cardClass} group flex items-center gap-4 p-4 text-left transition hover:border-emerald-400 hover:shadow-md`}
-        >
-          <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full ${k.tone}`}>
-            <Icon icon={k.icon} className="text-[28px]" />
-          </span>
-          <span className="min-w-0">
-            <span className="block truncate text-sm font-semibold text-slate-700 dark:text-slate-300">{k.label}</span>
-            <span className="block text-3xl font-bold leading-tight tabular-nums text-slate-900 dark:text-slate-100">
-              {k.value === undefined ? (
-                <span className="inline-block h-7 w-12 animate-pulse rounded bg-slate-100 align-middle dark:bg-slate-800" />
-              ) : (
-                k.value
-              )}
-            </span>
-            <span className="block text-[11px] font-medium text-emerald-700 opacity-0 transition group-hover:opacity-100 dark:text-emerald-400">
-              {k.hint} →
-            </span>
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /* Leave Trend                                                          */
@@ -133,111 +87,6 @@ export function LeaveTrendCard({ summary, year }: { summary: LeaveSummary | unde
 /* ------------------------------------------------------------------ */
 /* Leave Utilisation                                                    */
 /* ------------------------------------------------------------------ */
-
-function EmployeePicker({
-  employees,
-  value,
-  onChange,
-}: {
-  employees: EmployeeLeaveBalance[];
-  value: string;
-  onChange: (id: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const boxRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, []);
-
-  const selected = employees.find((e) => e.employee_id === value);
-  const term = search.trim().toLowerCase();
-  const matches = employees
-    .filter((e) => `${e.employee_name} ${e.employee_code} ${e.department_name ?? ""}`.toLowerCase().includes(term))
-    .slice(0, 50);
-
-  const pick = (id: string) => {
-    onChange(id);
-    setSearch("");
-    setOpen(false);
-  };
-
-  return (
-    <div ref={boxRef} className="relative w-full sm:w-60">
-      <Icon icon="tabler:search" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-      <input
-        value={open ? search : (selected?.employee_name ?? "")}
-        onChange={(e) => {
-          setSearch(e.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") setOpen(false);
-          if (e.key === "Enter" && matches[0]) pick(matches[0].employee_id);
-        }}
-        placeholder="All employees"
-        aria-label="Search for an employee"
-        className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-8 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-600 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-300"
-      />
-      {value && !open && (
-        <button
-          type="button"
-          onClick={() => pick("")}
-          aria-label="Show all employees"
-          className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
-        >
-          <Icon icon="tabler:x" />
-        </button>
-      )}
-
-      {open && (
-        <ul className="absolute right-0 z-30 mt-1 max-h-64 w-full min-w-[240px] overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-900">
-          <li>
-            <button
-              type="button"
-              onClick={() => pick("")}
-              className={`flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/30 ${
-                !value ? "font-semibold text-emerald-800 dark:text-emerald-300" : "text-slate-700 dark:text-slate-200"
-              }`}
-            >
-              <Icon icon="tabler:users" className="text-base" />
-              All employees
-            </button>
-          </li>
-          {matches.map((e) => (
-            <li key={e.employee_id}>
-              <button
-                type="button"
-                onClick={() => pick(e.employee_id)}
-                className={`flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/30 ${
-                  e.employee_id === value ? "bg-emerald-50/70 dark:bg-emerald-950/30" : ""
-                }`}
-              >
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-[10px] font-bold text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">
-                  {initials(e.employee_name)}
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate font-medium text-slate-800 dark:text-slate-100">{e.employee_name}</span>
-                  <span className="block truncate text-[11px] text-slate-500">
-                    {e.employee_code}
-                    {e.department_name ? ` · ${e.department_name}` : ""}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
-          {matches.length === 0 && <li className="px-3 py-2 text-center text-xs text-slate-500">No one matches “{search}”</li>}
-        </ul>
-      )}
-    </div>
-  );
-}
 
 interface AsNeeded {
   id: string;

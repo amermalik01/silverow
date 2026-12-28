@@ -94,6 +94,22 @@ export const attendanceSettingsSchema = z.object({
   late_after_minutes: z.coerce.number().int().min(0).max(240, "Keep the grace period under 4 hours"),
   time_zone: z.string().trim().min(1, "Pick a time zone").max(64),
   allow_self_check_in: z.boolean(),
+  approved_networks: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1, "Give each network a name").max(60),
+        address: z
+          .string()
+          .trim()
+          .pipe(
+            z.union(
+              [z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()],
+              "Enter an IP address like 203.0.113.10, or a range like 203.0.113.0/24",
+            ),
+          ),
+      }),
+    )
+    .max(50),
 });
 
 export const attendanceFilterSchema = z

@@ -453,7 +453,7 @@ export function LeaveWidget({ slug }: { slug: string }) {
   const { data, loading, error } = useWidgetData<LeaveData>(`/api/hr/employees/dashboard/leaves?period=${period}`);
 
   const statusTiles = [
-    { label: "On Leave Today", value: data?.onLeaveToday, icon: "tabler:beach", tone: "text-sky-700 bg-sky-50 dark:bg-sky-950/40 dark:text-sky-300" },
+    { label: "On Leave Today", value: data?.onLeaveToday, icon: "tabler:clock", tone: "text-sky-700 bg-sky-50 dark:bg-sky-950/40 dark:text-sky-300" },
     { label: "Pending", value: data?.byStatus.pending, icon: "tabler:hourglass-high", tone: "text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300" },
     { label: "Approved", value: data?.byStatus.approved, icon: "tabler:circle-check", tone: "text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-300" },
     { label: "Rejected", value: data?.byStatus.rejected, icon: "tabler:circle-x", tone: "text-rose-700 bg-rose-50 dark:bg-rose-950/40 dark:text-rose-300" },
@@ -464,7 +464,7 @@ export function LeaveWidget({ slug }: { slug: string }) {
   return (
     <section className={`${cardClass} p-5`}>
       <WidgetHeader
-        icon="tabler:beach"
+        icon="tabler:clock"
         title="Leave Overview"
         subtitle={data ? `${shortDate(data.from)} – ${shortDate(data.to)}` : undefined}
         right={

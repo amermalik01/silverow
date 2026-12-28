@@ -216,6 +216,9 @@ export function DataTable<T extends object>({
   enableRowSelection = false,
   onSelectionChange,
   rowKey = "id",
+  showStatusToggle = true,
+  filters: filtersProp,
+  onFiltersChange,
 }: DataTableProps<T>) {
   /* ------------------------------------------------------------------------ */
   /* State                                                                    */
@@ -232,8 +235,31 @@ export function DataTable<T extends object>({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
-  const [filters, setFilters] = useState<FilterValue>({});
-  const [debouncedFilters, setDebouncedFilters] = useState<FilterValue>({});
+  const [filters, setFilters] = useState<FilterValue>(() => filtersProp ?? {});
+  const [debouncedFilters, setDebouncedFilters] = useState<FilterValue>(() => cleanFilters(filtersProp ?? {}));
+
+  /* Filters from outside: follow changes to them (compared by value, so the page handing
+     back what the table just told it doesn't reset anything). */
+  const filtersJson = JSON.stringify(filters);
+  const filtersJsonRef = useRef(filtersJson);
+  filtersJsonRef.current = filtersJson;
+  const propFiltersJson = filtersProp === undefined ? null : JSON.stringify(filtersProp);
+  useEffect(() => {
+    if (propFiltersJson === null || propFiltersJson === filtersJsonRef.current) return;
+    setFilters(JSON.parse(propFiltersJson) as FilterValue);
+    setPage(1);
+  }, [propFiltersJson]);
+
+  /* Filter changes made in the table go back to the page. */
+  const onFiltersChangeRef = useRef(onFiltersChange);
+  onFiltersChangeRef.current = onFiltersChange;
+  const lastToldRef = useRef(propFiltersJson ?? filtersJson);
+  useEffect(() => {
+    if (filtersJson === lastToldRef.current) return;
+    lastToldRef.current = filtersJson;
+    if (filtersJson !== propFiltersJson) onFiltersChangeRef.current?.(JSON.parse(filtersJson) as FilterValue);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtersJson]);
   const [showFilters, setShowFilters] = useState(false);
 
   const [sortBy, setSortBy] = useState<string | undefined>(undefined);
@@ -600,6 +626,7 @@ export function DataTable<T extends object>({
           )}
 
           {/* Active / Inactive */}
+          {showStatusToggle && (
           <div
             className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-950"
             role="group"
@@ -635,6 +662,7 @@ export function DataTable<T extends object>({
               );
             })}
           </div>
+          )}
 
           <button
             type="button"

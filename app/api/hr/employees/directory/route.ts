@@ -1,22 +1,41 @@
 // app/api/hr/employees/directory/route.ts
 // GET: the Employees page table, filtered, sorted and paged, within the user's HR scope.
+// `columns` is the table's own column filters as JSON: { job_title: { value: "Engineer" }, ... }
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withPermission } from "@/lib/auth/authorize";
 import { EmployeeDirectoryService } from "@/lib/services/hr/employee-directory.service";
+import { EMPLOYEE_COLUMNS } from "@/types/hr/employee-directory";
+
+const columnFilterSchema = z.object({
+  value: z.string().trim().max(100).optional(),
+  from: z.union([z.iso.date(), z.literal("")]).optional(),
+  to: z.union([z.iso.date(), z.literal("")]).optional(),
+});
+
+const columnsSchema = z
+  .string()
+  .max(4000)
+  .default("{}")
+  .transform((text, ctx): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      ctx.addIssue({ code: "custom", message: "Not valid JSON" });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.partialRecord(z.enum(EMPLOYEE_COLUMNS), columnFilterSchema));
 
 const querySchema = z.object({
   search: z.string().trim().max(100).default(""),
-  departmentId: z.union([z.string().uuid(), z.literal("")]).default(""),
-  status: z.enum(["active", "inactive", "terminated", "on_leave", ""]).default(""),
-  city: z.string().trim().max(100).default(""),
-  jobStatus: z.string().trim().max(50).default(""),
-  sort: z.enum(["code", "name", "start_date"]).default("code"),
+  columns: columnsSchema,
+  sort: z.enum(EMPLOYEE_COLUMNS).default("employee_code"),
   dir: z.enum(["asc", "desc"]).default("asc"),
   page: z.coerce.number().int().min(1).max(10000).default(1),
-  pageSize: z.coerce.number().int().min(5).max(100).default(10),
+  pageSize: z.coerce.number().int().min(5).max(100).default(20),
 });
 
 export const GET = withPermission("employees.view", async (req, _context: unknown, auth) => {

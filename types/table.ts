@@ -66,6 +66,16 @@ export interface DataTableProps<T> {
 
   onSelectionChange?: (selectedIds: Array<string | number>) => void;
   rowKey?: keyof T | string;
+
+  /** Show the Active / Inactive switch (default true). Lists without that idea hide it. */
+  showStatusToggle?: boolean;
+  /**
+   * Column filters set from outside (e.g. a status card that filters the list). When
+   * given, the table starts from them and follows every change to them.
+   */
+  filters?: FilterValue;
+  /** Told whenever the column filters change in the table, so the page can keep them. */
+  onFiltersChange?: (filters: FilterValue) => void;
 }
 export interface DataTableSelection<T> {
   enabled?: boolean;

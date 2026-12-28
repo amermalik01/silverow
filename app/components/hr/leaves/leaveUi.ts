@@ -183,3 +183,11 @@ export async function sendJson<T>(url: string, method: "POST" | "PUT" | "DELETE"
 
   return json.data as T;
 }
+
+/** Icon for a kind of leave. */
+export function leaveIcon(name: string): string {
+  if (/sick/i.test(name)) return "lucide:cross";
+  if (/unpaid/i.test(name)) return "tabler:wallet-off";
+  if (/casual|compas|compen/i.test(name)) return "tabler:umbrella";
+  return "tabler:calendar";
+}

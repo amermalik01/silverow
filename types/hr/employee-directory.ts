@@ -1,13 +1,30 @@
 // types/hr/employee-directory.ts
-// The Employees page: one row per employee in the table, plus the stats, filter choices and
-// new joiners shown around it.
+// The Employees page: one row per employee in the table, plus the stats and filter choices around it.
 
 export type EmployeeStatus = "active" | "inactive" | "terminated";
 
-/** Status filter: the stored statuses plus "on_leave" (active and on approved leave today). */
-export type EmployeeStatusFilter = EmployeeStatus | "on_leave";
+/** Columns of the Employees table (its column keys). */
+export const EMPLOYEE_COLUMNS = [
+  "employee_code",
+  "name",
+  "job_title",
+  "department_name",
+  "city",
+  "manager_name",
+  "job_status",
+  "start_date",
+  "end_date",
+  "status",
+] as const;
 
-export type EmployeeSortKey = "code" | "name" | "start_date";
+export type EmployeeColumnKey = (typeof EMPLOYEE_COLUMNS)[number];
+
+/** One of the table's column filters: text to look for, or a from / to date. */
+export interface EmployeeColumnFilter {
+  value?: string;
+  from?: string;
+  to?: string;
+}
 
 export interface EmployeeDirectoryRow {
   id: string;
@@ -20,17 +37,17 @@ export interface EmployeeDirectoryRow {
   manager_name: string | null;
   job_status: string | null;
   start_date: string | null;
+  /** Last day at the company; null while they work here. */
+  end_date: string | null;
   status: EmployeeStatus;
   on_leave_today: boolean;
 }
 
 export interface EmployeeDirectoryQuery {
   search: string;
-  departmentId: string;
-  status: EmployeeStatusFilter | "";
-  city: string;
-  jobStatus: string;
-  sort: EmployeeSortKey;
+  /** The table's column filters; dates are yyyy-MM-dd, inclusive. */
+  columns: Partial<Record<EmployeeColumnKey, EmployeeColumnFilter>>;
+  sort: EmployeeColumnKey;
   dir: "asc" | "desc";
   page: number;
   pageSize: number;
@@ -43,13 +60,6 @@ export interface EmployeeDirectoryPage {
   pageSize: number;
 }
 
-export interface EmployeeNewJoiner {
-  id: string;
-  name: string;
-  job_title: string | null;
-  start_date: string;
-}
-
 export interface EmployeeDirectorySummary {
   scope: "company" | "department" | "own";
   stats: {
@@ -60,10 +70,10 @@ export interface EmployeeDirectorySummary {
     onLeaveToday: number;
     departments: number;
   };
+  /** Choices for the employee form and the table's Employment Type filter. */
   options: {
     departments: { id: string; name: string }[];
     cities: string[];
     jobStatuses: string[];
   };
-  newJoiners: EmployeeNewJoiner[];
 }

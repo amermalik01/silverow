@@ -3,15 +3,17 @@
 "use client";
 
 import { useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { Icon } from "@iconify/react";
 import { format, parseISO } from "date-fns";
 import useSWR from "swr";
 import { toast } from "sonner";
 
+import { KpiCard } from "@/app/components/dashboard/dashboardUi";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
-import { Hint } from "@/components/ui/hint";
-import { formatClock } from "@/lib/hr/leave-days";
+import { KPI_TONE_ORDER } from "@/app/components/shared/kpiTones";
+import { MonthSwitcher } from "@/app/components/shared/MonthSwitcher";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePermissions } from "@/lib/hooks/usePermissions";
 import { useUndoRedo } from "@/lib/hooks/useUndoRedo";
 import { UndoRedoButtons } from "@/components/ui/undo-redo";
@@ -26,17 +28,21 @@ import type {
   AttendanceStatus,
   AttendanceVersion,
 } from "@/types/hr/attendance";
+import type { LeaveSettings } from "@/types/hr/leave";
 
 import { cardClass, fetchData, primaryButtonClass, secondaryButtonClass, sendJson } from "../leaves/leaveUi";
-import AttendanceDayTab from "./AttendanceDayTab";
+import AttendanceDailySummaryTab from "./AttendanceDailySummaryTab";
 import AttendanceDialog from "./AttendanceDialog";
+import { NO_FILTERS, type AttendanceFilterValues, type StatusFilter } from "./AttendanceFilters";
 import AttendanceMonthTab from "./AttendanceMonthTab";
+import AttendanceRecordsTab from "./AttendanceRecordsTab";
 import AttendanceRequestsTab from "./AttendanceRequestsTab";
-import AttendanceSettingsDialog from "./AttendanceSettingsDialog";
-import MyDayCard from "./MyDayCard";
-import { STATE_STYLES, dayState, duration, shiftDate, shiftMonth } from "./attendanceUi";
+import AttendanceSettingsTab from "./AttendanceSettingsTab";
+import { STATE_STYLES, dayState, daysOfMonth, tallyStates } from "./attendanceUi";
 
-type Tab = "day" | "month" | "requests";
+type Tab = "records" | "daily" | "monthly" | "corrections" | "settings";
+
+const DEFAULT_HOURS: LeaveSettings = { work_start: "09:00", work_end: "17:00", working_days: [1, 2, 3, 4, 5] };
 
 type Snapshot = Pick<AttendanceRecord, "status" | "check_in" | "check_out" | "break_minutes"> & { remarks: string };
 
@@ -54,21 +60,20 @@ type DialogState =
   | { record: AttendanceRecord; preset: null }
   | { record: null; preset: { employeeId: string; date: string; status?: AttendanceStatus; leave?: AttendanceDayRow["leave"] } | null };
 
-const stepButton =
-  "flex h-full w-9 items-center justify-center text-slate-500 hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-30 dark:hover:bg-slate-800";
-
 export default function AttendanceManagement() {
   const { slug } = useParams<{ slug: string }>();
   const { can, isAdmin } = usePermissions();
 
-  const [tab, setTab] = useState<Tab>("day");
+  // The HR Dashboard links here with ?month=yyyy-MM to open that month.
+  const linkedMonth = useSearchParams().get("month");
+  const startMonth = linkedMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(linkedMonth) ? linkedMonth : null;
+
+  const [tab, setTab] = useState<Tab>(startMonth ? "monthly" : "records");
   const [pickedDate, setPickedDate] = useState<string | null>(null);
-  const [pickedMonth, setPickedMonth] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [dialog, setDialog] = useState<DialogState | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [filters, setFilters] = useState<AttendanceFilterValues>(NO_FILTERS);
   const [busy, setBusy] = useState(false);
-  const [clocking, setClocking] = useState(false);
 
   const { data: options, mutate: refreshOptions } = useSWR<AttendanceOptions>(
     ["/api/hr/attendance/options", refreshKey],
@@ -76,8 +81,12 @@ export default function AttendanceManagement() {
   );
 
   const today = options?.today ?? format(new Date(), "yyyy-MM-dd");
-  const date = pickedDate ?? today;
-  const month = pickedMonth ?? date.slice(0, 7);
+
+  /** The day a month opens on: today, else its last day, or its first when it's still to come. */
+  const openingDay = (m: string) => (m === today.slice(0, 7) ? today : m > today ? `${m}-01` : daysOfMonth(m).at(-1) ?? today);
+
+  const date = pickedDate ?? (startMonth ? openingDay(startMonth) : today);
+  const month = date.slice(0, 7);
 
   const {
     data: day,
@@ -94,7 +103,7 @@ export default function AttendanceManagement() {
     isLoading: monthLoading,
     error: monthError,
   } = useSWR<AttendanceMonth, Error>(
-    options && tab === "month" ? [`/api/hr/attendance/month?month=${month}`, refreshKey] : null,
+    options && (tab === "daily" || tab === "monthly") ? [`/api/hr/attendance/month?month=${month}`, refreshKey] : null,
     ([url]: [string, number]) => fetchData<AttendanceMonth>(url),
     { keepPreviousData: true },
   );
@@ -208,222 +217,170 @@ export default function AttendanceManagement() {
     refresh();
   };
 
-  const clock = async (action: "in" | "out") => {
-    setClocking(true);
-    try {
-      const record = await sendJson<AttendanceRecord>("/api/hr/attendance/clock", "POST", { action });
-      toast.success(
-        action === "in"
-          ? `Checked in at ${formatClock(record.check_in ?? "00:00")}`
-          : `Checked out at ${formatClock(record.check_out ?? "00:00")} · worked ${duration(record.worked_minutes)}`,
-      );
-      refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not record your time");
-    } finally {
-      setClocking(false);
-    }
+  /* Figures for the day on screen */
+  const shownDay = day?.date === date ? day : undefined;
+  const tally = shownDay
+    ? tallyStates(shownDay.rows.map((r) => dayState(r.record, r.leave, shownDay.is_working_day, date, today)))
+    : undefined;
+  const dayName = date === today ? "today" : `on ${format(parseISO(date), "d MMM yyyy")}`;
+
+  const show = (status: StatusFilter) => {
+    setFilters({ ...NO_FILTERS, status });
+    setTab("records");
   };
 
-  /* KPI counts for the day on screen */
-  const states = (day?.rows ?? []).map((r) => dayState(r.record, r.leave, day?.is_working_day ?? true, date, today));
-  const count = (...match: string[]) => (day ? states.filter((s) => match.includes(s)).length : undefined);
-  const kpis = [
-    { label: "In", value: count("present", "late", "half_day"), icon: "tabler:user-check", tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40" },
-    { label: "Late", value: count("late"), icon: "tabler:clock-exclamation", tone: "bg-amber-50 text-amber-600 dark:bg-amber-950/40" },
-    { label: "Absent", value: count("absent"), icon: "tabler:user-x", tone: "bg-rose-50 text-rose-600 dark:bg-rose-950/40" },
-    { label: "On leave / holiday", value: count("leave", "on_leave", "holiday"), icon: "tabler:beach", tone: "bg-sky-50 text-sky-600 dark:bg-sky-950/40" },
-    { label: "Not marked yet", value: count("unmarked"), icon: "tabler:help-circle", tone: "bg-slate-100 text-slate-600 dark:bg-slate-800" },
+  const kpis: { label: string; value: string | undefined; icon: string; aside?: { text: string; tone?: "warn" }; hint: string; status: StatusFilter }[] = [
+    {
+      label: "Total Employees",
+      value: shownDay && String(shownDay.rows.length),
+      icon: "heroicons:user-group",
+      hint: "Show everyone",
+      status: "",
+    },
+    {
+      label: "Present",
+      value: tally && String(tally.in),
+      icon: "tabler:circle-check",
+      aside: tally?.late ? { text: `${tally.late} late`, tone: "warn" } : undefined,
+      hint: `Show who was in ${dayName}`,
+      status: "in",
+    },
+    { label: "On Leave", value: tally && String(tally.leave), icon: "tabler:clock", hint: `Show who is on leave ${dayName}`, status: "leave" },
+    { label: "Absent", value: tally && String(tally.absent), icon: "tabler:circle-x", hint: `Show who was absent ${dayName}`, status: "absent" },
   ];
 
-  const monthStart = `${month}-01`;
-  const [y, m] = month.split("-").map(Number);
-  const monthEnd = `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+  const canExport = can("hr_attendance.export");
+  const monthName = format(parseISO(`${month}-01`), "MMMM yyyy");
+  const exports = [
+    { label: monthName, from: `${month}-01`, to: daysOfMonth(month).at(-1) ?? date },
+    { label: date === today ? "Today only" : `${format(parseISO(date), "d MMM yyyy")} only`, from: date, to: date },
+  ];
 
-  const showMyDay = Boolean(options?.me && options.settings.allow_self_check_in);
+  const tabs: { key: Tab; label: string; badge?: number }[] = [
+    { key: "records", label: "Attendance Records" },
+    { key: "daily", label: "Daily Summary" },
+    { key: "monthly", label: "Monthly Summary" },
+    { key: "corrections", label: "Corrections", badge: waitingRequests },
+    ...(can("hr_attendance.edit") ? [{ key: "settings" as const, label: "Settings" }] : []),
+  ];
+
+  const openDay = (d: string) => {
+    setPickedDate(d);
+    setTab("records");
+  };
 
   return (
     <div className="space-y-4">
       <Breadcrumbs items={[{ label: "HR", href: `/${slug}/hr` }, { label: "Attendance" }]} />
 
       {/* HEADER */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Attendance</h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-            Who came in, who&apos;s late, and how many hours everyone worked.
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <Icon icon="tabler:calendar-month" className="text-[26px]" />
+          </span>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Attendance</h1>
+            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+              Manage employee attendance, working hours and attendance corrections.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(can("hr_attendance.create") || can("hr_attendance.edit")) && <UndoRedoButtons history={history} />}
-          {can("hr_attendance.edit") && options && (
-            <button type="button" onClick={() => setSettingsOpen(true)} className={secondaryButtonClass}>
-              <Icon icon="tabler:settings" className="text-base" />
-              Settings
-            </button>
-          )}
-          {can("hr_attendance.export") && (
-            <Hint label={`Download ${format(parseISO(monthStart), "MMMM yyyy")} as a spreadsheet`}>
-              <a href={`/api/hr/attendance/export?from=${monthStart}&to=${monthEnd}`} className={secondaryButtonClass}>
-                <Icon icon="tabler:file-spreadsheet" className="text-base" />
-                Export
-              </a>
-            </Hint>
-          )}
-          {can("hr_attendance.create") && options && (
+          {date !== today && (
             <button
               type="button"
-              onClick={() => setDialog({ record: null, preset: null })}
-              className={primaryButtonClass}
+              onClick={() => setPickedDate(today)}
+              className="h-10 rounded-lg px-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
             >
-              <Icon icon="tabler:plus" className="text-base" />
-              Mark attendance
+              Back to today
             </button>
+          )}
+          <MonthSwitcher month={month} onChange={(m) => setPickedDate(openingDay(m))} className="h-10 min-w-[190px]" />
+          {(can("hr_attendance.create") || can("hr_attendance.edit")) && <UndoRedoButtons history={history} />}
+          {can("hr_attendance.create") && options && (
+            <button type="button" onClick={() => setDialog({ record: null, preset: null })} className={primaryButtonClass}>
+              <Icon icon="tabler:plus" className="text-base" />
+              Add Attendance
+            </button>
+          )}
+          {canExport && (
+            <DropdownMenu>
+              <DropdownMenuTrigger className={secondaryButtonClass}>
+                <Icon icon="tabler:download" className="text-base" />
+                Export
+                <Icon icon="tabler:chevron-down" className="text-base" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {exports.map((x) => (
+                  <DropdownMenuItem key={x.label} asChild>
+                    <a href={`/api/hr/attendance/export?from=${x.from}&to=${x.to}`}>
+                      <Icon icon="tabler:file-spreadsheet" className="text-base text-emerald-700" />
+                      {x.label}
+                    </a>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
       </div>
 
-      {showMyDay && options?.me && (
-        <MyDayCard me={options.me} options={options} onClock={(a) => void clock(a)} clocking={clocking} />
-      )}
-
-      {/* KPI CARDS */}
-      <div className="-mb-1 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-slate-500">
-        <Icon icon="tabler:calendar-stats" className="text-sm text-emerald-700" />
-        {date === today ? "Today" : format(parseISO(date), "EEEE d MMMM")} at a glance
-      </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        {kpis.map((k) => (
-          <div key={k.label} className={`${cardClass} flex items-center gap-3 p-4`}>
-            <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${k.tone}`}>
-              <Icon icon={k.icon} className="text-2xl" />
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-xs font-medium text-slate-500 dark:text-slate-400">{k.label}</span>
-              <span className="block text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                {k.value === undefined ? (
-                  <span className="inline-block h-6 w-10 animate-pulse rounded bg-slate-100 align-middle dark:bg-slate-800" />
-                ) : (
-                  k.value
-                )}
-              </span>
-            </span>
-          </div>
+      {/* STAT CARDS */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {kpis.map((k, index) => (
+          <KpiCard
+            key={k.label}
+            tone={KPI_TONE_ORDER[index % KPI_TONE_ORDER.length]}
+            icon={k.icon}
+            label={k.label}
+            value={k.value ?? "—"}
+            aside={k.aside}
+            title={k.hint}
+            onClick={() => show(k.status)}
+            loading={k.value === undefined && !dayError}
+          />
         ))}
       </div>
 
-      {/* MAIN */}
+      {/* TABS */}
       <section className={`${cardClass} min-w-0`}>
-        <div className="flex flex-col gap-2 border-b border-slate-100 px-4 pt-3 sm:flex-row sm:items-end sm:justify-between dark:border-slate-800">
-          <div className="flex gap-1">
-            {(
-              [
-                { key: "day", label: "Daily register", icon: "tabler:list-check" },
-                { key: "month", label: "Monthly sheet", icon: "tabler:calendar-month" },
-                { key: "requests", label: "Change requests", icon: "tabler:clock-edit" },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => {
-                  setTab(t.key);
-                  if (t.key === "month") setPickedMonth(date.slice(0, 7));
-                }}
-                className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 pb-2.5 text-sm font-semibold transition ${
-                  tab === t.key
-                    ? "border-emerald-700 text-emerald-800 dark:border-emerald-400 dark:text-emerald-300"
-                    : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                }`}
-              >
-                <Icon icon={t.icon} className="text-lg" />
-                {t.label}
-                {t.key === "requests" && waitingRequests > 0 && (
-                  <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
-                    {waitingRequests}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-
-          <div className={`flex items-center gap-2 pb-2.5 ${tab === "requests" ? "hidden" : ""}`}>
-            {tab === "day" && date !== today && (
-              <button
-                type="button"
-                onClick={() => setPickedDate(null)}
-                className="h-9 rounded-lg px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
-              >
-                Back to today
-              </button>
-            )}
-            <div className="inline-flex h-9 items-center overflow-hidden rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900">
-              <Hint label={tab === "day" ? "Previous day" : "Previous month"}>
-                <button
-                  type="button"
-                  aria-label="Previous"
-                  onClick={() => (tab === "day" ? setPickedDate(shiftDate(date, -1)) : setPickedMonth(shiftMonth(month, -1)))}
-                  className={stepButton}
-                >
-                  <Icon icon="tabler:chevron-left" />
-                </button>
-              </Hint>
-              <span className="flex min-w-[170px] items-center justify-center gap-1.5 px-2 text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-                <Icon icon="tabler:calendar" className="text-emerald-700" />
-                {tab === "day"
-                  ? date === today
-                    ? `Today · ${format(parseISO(date), "EEE d MMM")}`
-                    : format(parseISO(date), "EEE d MMM yyyy")
-                  : format(parseISO(`${month}-01`), "MMMM yyyy")}
-              </span>
-              <Hint label={tab === "day" ? "Next day" : "Next month"}>
-                <button
-                  type="button"
-                  aria-label="Next"
-                  onClick={() => (tab === "day" ? setPickedDate(shiftDate(date, 1)) : setPickedMonth(shiftMonth(month, 1)))}
-                  className={stepButton}
-                >
-                  <Icon icon="tabler:chevron-right" />
-                </button>
-              </Hint>
-            </div>
-          </div>
+        <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-slate-200 px-2 dark:border-slate-800">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              aria-current={tab === t.key ? "page" : undefined}
+              onClick={() => setTab(t.key)}
+              className={`flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-3 text-sm font-semibold transition ${
+                tab === t.key
+                  ? "border-emerald-700 text-emerald-800 dark:border-emerald-400 dark:text-emerald-300"
+                  : "border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+              }`}
+            >
+              {t.label}
+              {Boolean(t.badge) && (
+                <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">{t.badge}</span>
+              )}
+            </button>
+          ))}
         </div>
 
-        {tab === "day" && day && !day.is_working_day && (
-          <div className="mx-4 mt-4 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-            <Icon icon="tabler:moon" className="shrink-0 text-lg" />
-            {format(parseISO(date), "EEEE")} is a day off. Only mark people who came in.
-          </div>
-        )}
-        {tab === "day" && date > today && (
-          <div className="mx-4 mt-4 flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
-            <Icon icon="tabler:calendar-time" className="shrink-0 text-lg" />
-            This day hasn&apos;t happened yet. You can plan leave or a holiday for it.
-          </div>
-        )}
-
-        {tab === "requests" ? (
-          <AttendanceRequestsTab
-            rows={changeRequests}
-            loading={requestsLoading}
-            error={requestsError?.message ?? null}
-            canApprove={can("hr_attendance.approve")}
-            myEmployeeId={options?.myEmployeeId ?? null}
-            isAdmin={isAdmin}
-            onDecided={refresh}
-          />
-        ) : tab === "day" ? (
-          <AttendanceDayTab
+        {tab === "records" && (
+          <AttendanceRecordsTab
             key={date}
             day={day}
-            loading={dayLoading}
-            error={dayError?.message ?? null}
+            date={date}
             today={today}
+            loading={dayLoading || !options}
+            error={dayError?.message ?? null}
+            filters={filters}
             canCreate={can("hr_attendance.create")}
             canEdit={can("hr_attendance.edit")}
             busy={busy}
+            onFilter={setFilters}
+            onDate={setPickedDate}
             onMark={(row, status) =>
               setDialog({
                 record: null,
@@ -433,16 +390,46 @@ export default function AttendanceManagement() {
             onQuick={quickMark}
             onEdit={(record) => setDialog({ record, preset: null })}
           />
-        ) : (
+        )}
+        {tab === "daily" && (
+          <AttendanceDailySummaryTab
+            data={monthData}
+            month={month}
+            error={monthError?.message ?? null}
+            today={today}
+            workHours={options?.workHours ?? DEFAULT_HOURS}
+            onOpenDay={openDay}
+          />
+        )}
+        {tab === "monthly" && (
           <AttendanceMonthTab
             data={monthData}
             loading={monthLoading}
             error={monthError?.message ?? null}
             today={today}
-            workHours={options?.workHours ?? { work_start: "09:00", work_end: "17:00", working_days: [1, 2, 3, 4, 5] }}
-            onOpenDay={(d) => {
-              setPickedDate(d);
-              setTab("day");
+            workHours={options?.workHours ?? DEFAULT_HOURS}
+            onOpenDay={openDay}
+          />
+        )}
+        {tab === "corrections" && (
+          <AttendanceRequestsTab
+            rows={changeRequests}
+            loading={requestsLoading}
+            error={requestsError?.message ?? null}
+            canApprove={can("hr_attendance.approve")}
+            myEmployeeId={options?.myEmployeeId ?? null}
+            isAdmin={isAdmin}
+            onDecided={refresh}
+          />
+        )}
+        {tab === "settings" && options && (
+          <AttendanceSettingsTab
+            settings={options.settings}
+            workHours={options.workHours}
+            network={options.network}
+            onSaved={() => {
+              void refreshOptions();
+              refresh();
             }}
           />
         )}
@@ -456,18 +443,6 @@ export default function AttendanceManagement() {
           preset={dialog.preset}
           onClose={() => setDialog(null)}
           onSaved={saved}
-        />
-      )}
-
-      {settingsOpen && options && (
-        <AttendanceSettingsDialog
-          settings={options.settings}
-          workHours={options.workHours}
-          onClose={() => setSettingsOpen(false)}
-          onSaved={() => {
-            void refreshOptions();
-            refresh();
-          }}
         />
       )}
     </div>

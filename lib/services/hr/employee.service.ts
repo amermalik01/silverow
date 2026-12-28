@@ -4,6 +4,8 @@ import { pool } from "@/lib/db";
 import { PermissionCacheService } from "@/lib/services/auth/permission-cache.service";
 import { insertUser, UserService } from "@/lib/services/auth/user.service";
 import type { EmployeeLoginInput } from "@/lib/validations/user.schema";
+import type { EmployeeBenefitData } from "@/lib/validations/hr/employee-benefit.schema";
+import { EmployeeBenefitService } from "./employee-benefit.service";
 
 import {
   EmployeePayload,
@@ -11,6 +13,13 @@ import {
   EmployeeAddress,
 } from "@/types/hr/employee";
 import { PoolClient } from "pg";
+
+/** Postgres DATE column type. */
+const DATE_TYPE_ID = 1082;
+
+/** A DATE read by pg (local midnight) back to YYYY-MM-DD. */
+const toDateOnly = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 export class EmployeeService {
   private static validateEmployeePayload(payload: EmployeePayload) {
@@ -29,6 +38,45 @@ export class EmployeeService {
     }
   }
 
+
+  /** General tab fields kept outside the main insert/update: location, contract, probation, System Access. */
+  private static async saveProfileFields(
+    client: PoolClient,
+    companyId: string,
+    id: string,
+    emp: EmployeePayload["employee"],
+  ) {
+    const result = await client.query(
+      `
+      UPDATE employees SET
+        city = $3,
+        nationality = $4,
+        contract_type = $5,
+        probation_months = $6,
+        attendance_tracking = COALESCE($7, attendance_tracking),
+        leave_eligible = COALESCE($8, leave_eligible),
+        payroll_enabled = COALESCE($9, payroll_enabled),
+        photo_url = CASE WHEN $10::boolean THEN NULL ELSE photo_url END,
+        termination_date = $11
+      WHERE id = $1 AND company_id = $2
+      RETURNING *
+      `,
+      [
+        id,
+        companyId,
+        emp.city?.trim() || null,
+        emp.nationality || null,
+        emp.contract_type || null,
+        emp.probation_months ?? null,
+        emp.attendance_tracking ?? null,
+        emp.leave_eligible ?? null,
+        emp.payroll_enabled ?? null,
+        emp.photo_url === "",
+        emp.termination_date || null,
+      ],
+    );
+    return result.rows[0];
+  }
   static async list(
     companyId: string,
     filters?: {
@@ -243,7 +291,18 @@ export class EmployeeService {
       [id, companyId],
     );
 
-    return result.rows[0] || null;
+    const row = result.rows[0];
+    if (!row) return null;
+
+    // Plain dates (hire_date, date_of_birth…) go out as YYYY-MM-DD, not a UTC timestamp
+    // that shows the day before for anyone ahead of UTC.
+    for (const field of result.fields) {
+      const value = row[field.name];
+      if (field.dataTypeID === DATE_TYPE_ID && value instanceof Date) {
+        row[field.name] = toDateOnly(value);
+      }
+    }
+    return row;
   }
 
   /**
@@ -254,6 +313,7 @@ export class EmployeeService {
     companyId: string,
     payload: EmployeePayload,
     login: EmployeeLoginInput | null = null,
+    benefits: EmployeeBenefitData[] = [],
   ) {
     this.validateEmployeePayload(payload);
     const client = await pool.connect();
@@ -402,7 +462,9 @@ export class EmployeeService {
         ],
       );
 
-      const employee = employeeResult.rows[0];
+      // Fields of the General tab not in the insert above, and benefits added before saving.
+      const employee = await this.saveProfileFields(client, companyId, employeeResult.rows[0].id, emp);
+      await EmployeeBenefitService.addMany(client, companyId, employee.id, null, benefits);
 
       if (login?.enable_login) {
         const name =
@@ -591,6 +653,7 @@ export class EmployeeService {
           "Target update employee execution path failed or resource not found.",
         );
       }
+      await this.saveProfileFields(client, companyId, id, emp);
 
       await client.query(
         `DELETE FROM employee_contacts WHERE employee_id = $1`,
