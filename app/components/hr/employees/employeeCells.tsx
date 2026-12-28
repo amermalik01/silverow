@@ -51,14 +51,9 @@ function formatDate(value: string | null): string {
 const iconLink =
   "flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-emerald-50 hover:text-emerald-800 dark:hover:bg-slate-800 dark:hover:text-emerald-300";
 
-function WithIcon({ icon, text }: { icon: string; text: string | null }) {
-  if (!text) return <>—</>;
-  return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <Icon icon={icon} className="shrink-0 text-base text-emerald-700 dark:text-emerald-400" />
-      <span className="truncate">{text}</span>
-    </span>
-  );
+/** Empty cell, like the Prospects list. */
+function Dash() {
+  return <span className="text-slate-400">—</span>;
 }
 
 export function renderEmployeeCell(
@@ -95,16 +90,16 @@ export function renderEmployeeCell(
       );
 
     case "job_title":
-      return row.job_title ?? "—";
+      return row.job_title ? <span className="text-black dark:text-slate-300">{row.job_title}</span> : <Dash />;
 
     case "department_name":
-      return <WithIcon icon="tabler:briefcase" text={row.department_name} />;
+      return row.department_name ? <span className="text-slate-600 dark:text-slate-400">{row.department_name}</span> : <Dash />;
 
     case "city":
-      return <WithIcon icon="tabler:map-pin" text={row.city} />;
+      return row.city ? <span className="text-slate-600 dark:text-slate-400">{row.city}</span> : <Dash />;
 
     case "manager_name":
-      return row.manager_name ?? "—";
+      return row.manager_name ? <span className="text-black dark:text-slate-300">{row.manager_name}</span> : <Dash />;
 
     case "job_status":
       return row.job_status ? (
@@ -116,16 +111,16 @@ export function renderEmployeeCell(
       );
 
     case "start_date":
-      return <span className="whitespace-nowrap tabular-nums">{formatDate(row.start_date)}</span>;
+      return <span className="whitespace-nowrap tabular-nums text-slate-600 dark:text-slate-400">{formatDate(row.start_date)}</span>;
 
     case "end_date":
-      return <span className="whitespace-nowrap tabular-nums">{formatDate(row.end_date)}</span>;
+      return <span className="whitespace-nowrap tabular-nums text-slate-600 dark:text-slate-400">{formatDate(row.end_date)}</span>;
 
     case "status": {
       const chip = row.on_leave_today ? STATUS_CHIP.on_leave : (STATUS_CHIP[row.status] ?? STATUS_CHIP.inactive);
       return (
         <span
-          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${chip.className}`}
+          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${chip.className}`}
         >
           <span className={`h-1.5 w-1.5 rounded-full ${chip.dot}`} />
           {chip.label}

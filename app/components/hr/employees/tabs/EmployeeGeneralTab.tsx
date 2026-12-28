@@ -1,7 +1,8 @@
 // app/components/hr/employees/tabs/EmployeeGeneralTab.tsx
 //
 // General tab of the employee record: Basic Information, Employment Details, Job & Reporting,
-// Compensation, Documents and Access & Other. Read-only until the record is in edit mode.
+// and Access & Other beside Login & Access. Pay is on the Salary tab and files on the Attachments
+// tab. Read-only until the record is in edit mode.
 
 "use client";
 
@@ -12,14 +13,10 @@ import type { Employee } from "@/types/hr/employee";
 import {
   AccessSection,
   BasicInfoSection,
-  CompensationSection,
-  DocumentsSection,
   EmploymentSection,
   JobSection,
   type EmployeeErrors,
 } from "../profile/EmployeeFormSections";
-import EmployeeDocumentList from "../profile/EmployeeDocumentList";
-import { ProfileCard } from "../profile/profileUi";
 import { useEmployeeLookups } from "../profile/useEmployeeLookups";
 
 type Props = {
@@ -31,9 +28,6 @@ type Props = {
   /** Photo picked but not uploaded yet (uploaded when the record is saved). */
   photoPreview?: string | null;
   onPhotoPick?: (file: File | null, problem?: string) => void;
-  /** Documents picked but not uploaded yet (uploaded when the record is saved). */
-  documents?: File[];
-  onDocumentsChange?: (files: File[]) => void;
   /** While adding, System Access follows the Login tab. */
   login?: { enabled: boolean; onChange?: (next: boolean) => void };
   /** The employee's Login card (existing employees only). */
@@ -48,8 +42,6 @@ export default function EmployeeGeneralTab({
   errors = {},
   photoPreview,
   onPhotoPick,
-  documents = [],
-  onDocumentsChange,
   login,
   loginSlot,
 }: Props) {
@@ -70,32 +62,11 @@ export default function EmployeeGeneralTab({
         <JobSection {...section} lookups={lookups} />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <CompensationSection {...section} />
-
-        {!isReadonly && onDocumentsChange ? (
-          <div className="space-y-3">
-            <DocumentsSection files={documents} onFilesChange={onDocumentsChange} />
-            {employee.id && (
-              <ProfileCard title="Already on file" icon="tabler:paperclip">
-                <EmployeeDocumentList employeeId={employee.id} emptyText="None yet." />
-              </ProfileCard>
-            )}
-          </div>
-        ) : (
-          <ProfileCard title="Documents" icon="tabler:paperclip">
-            {employee.id ? (
-              <EmployeeDocumentList employeeId={employee.id} emptyText="No documents yet." />
-            ) : (
-              <p className="text-sm text-slate-500">No documents yet.</p>
-            )}
-          </ProfileCard>
-        )}
+      {/* Access & Other beside Login & Access (Compensation is on the Salary tab, files on Attachments) */}
+      <div className={`grid grid-cols-1 items-stretch gap-4 ${loginSlot ? "lg:grid-cols-2" : ""}`}>
+        <AccessSection {...section} login={login} />
+        {loginSlot}
       </div>
-
-      <AccessSection {...section} login={login} />
-
-      {loginSlot}
     </div>
   );
 }

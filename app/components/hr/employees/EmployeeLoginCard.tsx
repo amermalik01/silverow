@@ -15,6 +15,15 @@ import UserLoginModal from "@/app/components/setup/system/users/UserLoginModal";
 import { LoginStatusBadge, RoleChips } from "@/app/components/setup/system/users/UserList";
 import { fetchRoles, formatLastSignIn, readError, smallButton } from "@/app/components/setup/system/users/loginUi";
 import { cn } from "@/lib/utils";
+
+import {
+  lookCardClass,
+  lookCardDescriptionClass,
+  lookCardHeaderClass,
+  lookCardIconClass,
+  lookCardTitleClass,
+  lookIcon,
+} from "./employeeLook";
 import type { RbacRole, RbacUser } from "@/types/rbac";
 
 export type LoginCan = { view: boolean; create: boolean; edit: boolean; admin: boolean };
@@ -110,15 +119,14 @@ export default function EmployeeLoginCard({
   const active = login?.status === "active";
 
   return (
-    <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
-      <div className="mb-3.5 flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Icon icon="tabler:lock-access" className="shrink-0 text-2xl text-emerald-800 dark:text-emerald-400" />
-          <div>
-            <h3 className="text-sm font-semibold text-black dark:text-slate-100">Login &amp; Access</h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Sign-in account and roles. Managed in Users &amp; Access.
-            </p>
+    <section className={`${lookCardClass} h-full`}>
+      {/* Title bar like the other General tab cards (Access & Other beside it) */}
+      <div className={lookCardHeaderClass}>
+        <div className="flex min-w-0 items-center gap-2">
+          <Icon icon={lookIcon("tabler:lock-access")} className={lookCardIconClass} />
+          <div className="min-w-0">
+            <h3 className={lookCardTitleClass}>Login &amp; Access</h3>
+            <p className={lookCardDescriptionClass}>Sign-in account and roles. Managed in Users &amp; Access.</p>
           </div>
         </div>
         {can.view && (
@@ -131,6 +139,8 @@ export default function EmployeeLoginCard({
           </Link>
         )}
       </div>
+
+      <div className="p-5">
 
       {loading ? (
         <div className="space-y-2">
@@ -204,6 +214,7 @@ export default function EmployeeLoginCard({
           )}
         </div>
       )}
+      </div>
 
       {(modal === "edit" || modal === "create") && (
         <UserLoginModal

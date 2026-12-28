@@ -306,7 +306,7 @@ export default function FaCategorySetup() {
               </div>
 
               <div>
-                <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Depreciation defaults</h4>
+                <h4 className="mb-2 text-xs font-bold tracking-wide text-slate-500">Depreciation defaults</h4>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
                   <Field label="Method">
                     <FaSelect
@@ -353,7 +353,7 @@ export default function FaCategorySetup() {
               </div>
 
               <div>
-                <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">G/L accounts</h4>
+                <h4 className="mb-2 text-xs font-bold tracking-wide text-slate-500">G/L accounts</h4>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {ACCOUNTS.map((a) => {
                     const v = draft.accounts[a.key];

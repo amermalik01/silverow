@@ -439,7 +439,7 @@ function GroupRows({
   return (
     <>
       <tr className="bg-slate-50 dark:bg-slate-900/60">
-        <td colSpan={colCount} className="px-3 py-2 pl-5 text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+        <td colSpan={colCount} className="px-3 py-2 pl-5 text-[11px] font-bold tracking-wide text-slate-700 dark:text-slate-200">
           {group.name}
         </td>
       </tr>

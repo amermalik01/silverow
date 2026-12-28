@@ -610,7 +610,7 @@ export default function ProfitAndLossReport() {
 
       <ReportHeroBar
         slug={slug}
-        icon="tabler:report-money"
+        icon="tabler:building-bank"
         title="Profit and Loss Statement"
         subtitle="Revenue, cost of sales, gross profit, operating expenses and net profit for a period."
         canExport={hasData}
@@ -731,7 +731,7 @@ export default function ProfitAndLossReport() {
 
       <ReportResultsModal
         open={resultsOpen && hasData}
-        icon="tabler:report-money"
+        icon="tabler:building-bank"
         title="Profit and Loss Statement"
         subtitle={subtitleText}
         onClose={() => setResultsOpen(false)}

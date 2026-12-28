@@ -184,10 +184,10 @@ export default function BankAccountsTab() {
                 <input type="text" value={current.account_no || ""} onChange={(e) => set("account_no", e.target.value)} className={`${inputClass} font-mono ${errors.account_no ? errorInputClass : ""}`} />
               </FieldRow>
               <FieldRow label="Swift Code / BIC">
-                <input type="text" value={current.swift_code || ""} onChange={(e) => set("swift_code", e.target.value.toUpperCase())} className={`${inputClass} font-mono uppercase`} />
+                <input type="text" value={current.swift_code || ""} onChange={(e) => set("swift_code", e.target.value.toUpperCase())} className={`${inputClass} font-mono `} />
               </FieldRow>
               <FieldRow label="IBAN">
-                <input type="text" value={current.iban || ""} onChange={(e) => set("iban", e.target.value.toUpperCase())} className={`${inputClass} font-mono uppercase`} />
+                <input type="text" value={current.iban || ""} onChange={(e) => set("iban", e.target.value.toUpperCase())} className={`${inputClass} font-mono `} />
               </FieldRow>
               <FieldRow label="Currency">
                 <CurrencyDropdown
@@ -224,7 +224,7 @@ export default function BankAccountsTab() {
                 </FieldRow>
                 <FieldRow label="Postcode / Country">
                   <div className="grid grid-cols-2 gap-2">
-                    <input type="text" placeholder="Postcode" value={current.postal_code || ""} onChange={(e) => set("postal_code", e.target.value)} className={`${inputClass} uppercase`} />
+                    <input type="text" placeholder="Postcode" value={current.postal_code || ""} onChange={(e) => set("postal_code", e.target.value)} className={`${inputClass}`} />
                     <MasterDropdown
                       type="Country"
                       value={current.country_code || "GB"}

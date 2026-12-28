@@ -313,7 +313,7 @@ export default function CustomerStatementReport() {
                 {/* Statement header: customer / our details */}
                 <div className="grid gap-3 border-b border-emerald-100 px-5 py-4 text-xs sm:grid-cols-2 dark:border-emerald-900/40">
                   <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-900/40">
-                    <p className="mb-1 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                    <p className="mb-1 flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-slate-500">
                       <Icon icon="tabler:user" className="h-3.5 w-3.5" />
                       Customer
                     </p>
@@ -325,7 +325,7 @@ export default function CustomerStatementReport() {
                     {bank?.payment_terms && <p className="mt-1 text-slate-600 dark:text-slate-300">Payment terms: {bank.payment_terms}</p>}
                   </div>
                   <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/20">
-                    <p className="mb-1 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                    <p className="mb-1 flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-emerald-700 dark:text-emerald-400">
                       <Icon icon="tabler:building-bank" className="h-3.5 w-3.5" />
                       {companyName || "Our details"}
                     </p>
@@ -411,7 +411,7 @@ export default function CustomerStatementReport() {
                 {/* Ageing summary */}
                 {stmt.ageing_summary?.length > 0 && (
                   <div className="space-y-3 border-t border-emerald-100 px-5 py-4 dark:border-emerald-900/40">
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Ageing summary</p>
+                    <p className="text-[11px] font-bold tracking-wide text-slate-500">Ageing summary</p>
                     {stmt.ageing_summary.map((a) => (
                       <div key={a.currency_code} className="space-y-2">
                         <div className="flex items-center gap-3">

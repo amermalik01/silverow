@@ -202,7 +202,7 @@ function ColorPopover({
 
       {open && (
         <div className="absolute left-0 top-full z-30 mt-1.5 w-[184px] rounded-xl border border-slate-200 bg-white p-2.5 shadow-lg dark:border-slate-700 dark:bg-slate-900">
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <p className="mb-2 text-[10px] font-semibold tracking-wider text-slate-500 dark:text-slate-400">
             {label}
           </p>
 

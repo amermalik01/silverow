@@ -11,6 +11,7 @@ import type { MigrationExecuteResponse, MigrationRow } from "@/lib/migration/mig
 
 import MigrationPreview, { type PreviewRow } from "./MigrationPreview";
 import MigrationResult from "./MigrationResult";
+import Link from "next/link";
 
 type Props = {
   purchaseOrder: { id?: string; order_no?: string; supplier_name?: string };
@@ -123,18 +124,18 @@ export default function MigrationUploader({ purchaseOrder, onCompleted, onCancel
         {/* Steps */}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_2fr]">
           <div className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Step 1</p>
+            <p className="text-xs font-semibold tracking-wide text-slate-500">Step 1</p>
             <p className="mt-1 font-semibold text-slate-900 dark:text-slate-100">Download the template</p>
             <p className="mt-1 text-xs text-slate-500">
               It lists your warehouses, location codes and VAT rates, and explains each column. Item lines need an Item Code and a Warehouse; G/L lines an account and a unit cost.
             </p>
-            <a
+            <Link
               href="/api/migration/templates"
               className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               <Icon icon="tabler:file-download" className="text-emerald-700" />
               Download Template
-            </a>
+            </Link>
           </div>
 
           <div

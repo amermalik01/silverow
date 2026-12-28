@@ -7,6 +7,7 @@ import type { Employee } from "@/types/hr/employee";
 import { DatePicker } from "@/components/ui/date-picker";
 import { format, parseISO } from "date-fns";
 import {
+  fieldRowClass,
   FormField,
   SelectField,
   Section,
@@ -62,7 +63,7 @@ export default function EmployeePersonalTab({
               placeholder="e.g. QQ123456C"
             />
             <SelectField
-              label="Ethnic Origin"
+              label="Ethnicity"
               value={employee.ethnic_origin}
               onChange={(value) => updateText("ethnic_origin", value)}
               disabled={isReadonly}
@@ -88,7 +89,7 @@ export default function EmployeePersonalTab({
               disabled={isReadonly}
               placeholder="Name on bank account"
             />
-            <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
+            <div className={fieldRowClass}>
               <label className={labelClass}>Sort Code & Acc No.</label>
               <div className="sm:col-span-2 grid grid-cols-2 gap-2">
                 <input
@@ -145,7 +146,7 @@ export default function EmployeePersonalTab({
         {/* Right Column: Identity, Licences, & Emergency Contacts */}
         <div className="space-y-4">
           <Section title="Identity & Identification">
-            <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
+            <div className={fieldRowClass}>
               <label className={labelClass}>Gender & Marital</label>
               <div className="sm:col-span-2 grid grid-cols-2 gap-2">
                 <select

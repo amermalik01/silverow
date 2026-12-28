@@ -244,7 +244,7 @@ export default function LeaveRequestsTab({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[860px] text-sm">
             <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/70 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/50">
+              <tr className="border-b border-slate-100 bg-slate-50/70 text-left text-xs font-semibold tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/50">
                 <th className="px-4 py-2.5">Employee</th>
                 <th className="px-4 py-2.5">Leave type</th>
                 <th className="px-4 py-2.5">Dates</th>

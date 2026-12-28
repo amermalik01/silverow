@@ -31,8 +31,9 @@ import type {
   FilterValue,
 } from "@/types/table";
 
-import { cardClass, fetchData, primaryButtonClass } from "../leaves/leaveUi";
+import { fetchData } from "../leaves/leaveUi";
 import { jobStatusLabel, renderEmployeeCell } from "./employeeCells";
+import { lookCardClass, lookPageButtonClass } from "./employeeLook";
 
 type Props = { slug: string };
 
@@ -68,6 +69,7 @@ export default function EmployeeList({ slug }: Props) {
 
   const [filters, setFilters] = useState<FilterValue>(() => filtersFromLink(new URLSearchParams(searchParams)));
   const [tableError, setTableError] = useState("");
+  const [totalRecords, setTotalRecords] = useState<number | null>(null);
 
   const { data: summary } = useSWR<EmployeeDirectorySummary, Error>(
     "/api/hr/employees/directory/summary",
@@ -97,6 +99,7 @@ export default function EmployeeList({ slug }: Props) {
       try {
         const list = await fetchData<EmployeeDirectoryPage>(`/api/hr/employees/directory?${query}`);
         setTableError("");
+        setTotalRecords(list.total);
         return { data: list.rows, totalRecords: list.total };
       } catch (err) {
         setTableError(err instanceof Error ? err.message : "Could not load employees");
@@ -179,28 +182,32 @@ export default function EmployeeList({ slug }: Props) {
     { label: "Departments", value: stats?.departments, icon: "tabler:stack-2" },
   ];
 
+  /* The status chosen from a stat card (or the link), shown as a chip above the table */
+  const statusValue = filters.status?.value;
+  const statusChip = statusValue
+    ? (EMPLOYEE_STATUS_OPTIONS.find((o) => o.value === statusValue)?.label ??
+      (statusValue === "on_leave" ? "On Leave" : String(statusValue)))
+    : null;
+
   return (
     <div className="space-y-4">
       <Breadcrumbs items={[{ label: "HR" }, { label: "Employees" }]} />
 
-      {/* HEADER */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
-            <Icon icon="tabler:id-badge-2" className="text-[26px]" />
-          </span>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Employees</h1>
-            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-              Manage employee records, departments and employment details.
-            </p>
-          </div>
+      {/* HEADER (Prospects look) */}
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-3xl">Employees List</h1>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Manage employee records, departments and employment details.
+          </p>
         </div>
         {can("employees.create") && (
-          <Link href={`/${slug}/hr/employees/new`} className={primaryButtonClass}>
-            <Icon icon="tabler:user-plus" className="text-lg" />
-            Add Employee
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={`/${slug}/hr/employees/new`} className={lookPageButtonClass}>
+              <Icon icon="tabler:plus" className="text-base" />
+              Add Employee
+            </Link>
+          </div>
         )}
       </div>
 
@@ -230,7 +237,37 @@ export default function EmployeeList({ slug }: Props) {
       )}
 
       {/* TABLE */}
-      <section className={`${cardClass} min-w-0`}>
+      <section className={`${lookCardClass} min-w-0`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+          <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
+            <Icon icon="tabler:users" className="text-xl text-emerald-700 dark:text-emerald-400" />
+            Employees
+            {totalRecords !== null && (
+              <span className="font-semibold text-slate-500">({totalRecords.toLocaleString("en-GB")})</span>
+            )}
+          </h3>
+
+          {statusChip && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 py-0.5 pl-2.5 pr-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+              Status: {statusChip}
+              <button
+                type="button"
+                onClick={() =>
+                  setFilters((current) => {
+                    const next = { ...current };
+                    delete next.status;
+                    return next;
+                  })
+                }
+                title="Remove filter"
+                className="rounded-full p-0.5 hover:bg-emerald-100 dark:hover:bg-emerald-900"
+              >
+                <Icon icon="tabler:x" className="h-3 w-3" />
+              </button>
+            </span>
+          )}
+        </div>
+
         <DataTable<EmployeeDirectoryRow>
           moduleKey={MODULE_KEY}
           fetchApi={fetchEmployees}

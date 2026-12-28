@@ -341,7 +341,7 @@ export default function InventorySystemSetup() {
           {closing && (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full min-w-[640px] text-sm">
-                <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800/50">
+                <thead className="bg-slate-50 text-left text-xs tracking-wide text-slate-500 dark:bg-slate-800/50">
                   <tr>
                     <th className="px-3 py-2">Inventory account</th>
                     <th className="px-3 py-2">Change account</th>

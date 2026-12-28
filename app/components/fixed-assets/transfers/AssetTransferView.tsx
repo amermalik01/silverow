@@ -266,9 +266,9 @@ export default function AssetTransferView({ slug }: { slug: string }) {
 
             {/* FROM → TO */}
             <div className="mt-5 grid grid-cols-[1fr_auto_1fr] items-end gap-x-3 gap-y-3">
-              <span className="text-xs font-bold uppercase tracking-wide text-slate-500">From (current)</span>
+              <span className="text-xs font-bold tracking-wide text-slate-500">From (current)</span>
               <span />
-              <span className="text-xs font-bold uppercase tracking-wide text-emerald-700">To</span>
+              <span className="text-xs font-bold tracking-wide text-emerald-700">To</span>
 
               {(
                 [

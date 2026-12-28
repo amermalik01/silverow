@@ -171,7 +171,7 @@ export default function AdditionalAddressTab() {
               </FieldRow>
               <FieldRow label="Postcode / Country">
                 <div className="grid grid-cols-2 gap-2">
-                  <input type="text" placeholder="Postcode" value={current.postal_code || ""} onChange={(e) => set("postal_code", e.target.value)} className={`${inputClass} uppercase`} />
+                  <input type="text" placeholder="Postcode" value={current.postal_code || ""} onChange={(e) => set("postal_code", e.target.value)} className={`${inputClass}`} />
                   <MasterDropdown
                     type="Country"
                     value={current.country_code || "GB"}

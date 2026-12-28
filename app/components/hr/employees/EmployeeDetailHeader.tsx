@@ -258,7 +258,7 @@ export default function EmployeeDetailHeader({
 
                 {jobTitle && (
                   <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
-                    <Icon icon="tabler:briefcase" className="h-3.5 w-3.5" />
+                    <Icon icon="lucide:briefcase" className="h-3.5 w-3.5" />
                     {jobTitle}
                   </span>
                 )}

@@ -5,17 +5,49 @@
 
 "use client";
 
+import { createContext, useContext, type ReactNode } from "react";
 import { Icon } from "@iconify/react";
 import { format, parseISO } from "date-fns";
 
 import { DatePicker } from "@/components/ui/date-picker";
 import type { Employee } from "@/types/hr/employee";
 
-import { cardClass, inputClass, selectClass } from "../../leaves/leaveUi";
+import {
+  cardClass as baseCardClass,
+  inputClass as baseInputClass,
+  selectClass as baseSelectClass,
+} from "../../leaves/leaveUi";
+import {
+  lookCardClass,
+  lookCardHeaderClass,
+  lookCardIconClass,
+  lookCardTitleClass,
+  lookIcon,
+  lookInputClass,
+  lookLabelAboveClass,
+  lookSelectClass,
+} from "../employeeLook";
 
-export { cardClass, inputClass, selectClass };
+/* The employee record uses the Prospects look (employeeLook.ts). The Employee Portal shares
+   TextField / SelectField / DateField and keeps its own look: only fields inside
+   <EmployeeFormLook> take the Prospects one. */
+const LookContext = createContext(false);
 
-export const labelClass = "mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300";
+export function EmployeeFormLook({ children }: { children: ReactNode }) {
+  return <LookContext.Provider value={true}>{children}</LookContext.Provider>;
+}
+
+const useLook = () => useContext(LookContext);
+
+/** Classes of the employee record (Prospects look). */
+export const cardClass = lookCardClass;
+export const inputClass = lookInputClass;
+export const selectClass = lookSelectClass;
+export const labelClass = lookLabelAboveClass;
+
+/** The look the Employee Portal keeps. */
+const baseLabelClass = "mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300";
+export { baseCardClass };
 
 /* ---------- Option lists ---------- */
 
@@ -201,22 +233,23 @@ export function ProfileCard({
   className?: string;
 }) {
   return (
-    <section className={`${cardClass} p-4 sm:p-5 ${className}`}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">
-          <Icon icon={icon} className="shrink-0 text-2xl text-emerald-700 dark:text-emerald-400" />
+    <section className={`${cardClass} ${className}`}>
+      <div className={lookCardHeaderClass}>
+        <h2 className={lookCardTitleClass}>
+          <Icon icon={lookIcon(icon)} className={lookCardIconClass} />
           {title}
         </h2>
         {actions}
       </div>
-      {children}
+      <div className="p-5">{children}</div>
     </section>
   );
 }
 
 function FieldLabel({ label, required, htmlFor }: { label: string; required?: boolean; htmlFor?: string }) {
+  const look = useLook();
   return (
-    <label htmlFor={htmlFor} className={labelClass}>
+    <label htmlFor={htmlFor} className={look ? labelClass : baseLabelClass}>
       {label}
       {required && <span className="ml-0.5 text-rose-500">*</span>}
     </label>
@@ -251,6 +284,7 @@ export function TextField({
   error?: string;
   prefix?: string;
 }) {
+  const look = useLook();
   return (
     <div className="min-w-0">
       <FieldLabel label={label} required={required} htmlFor={id} />
@@ -268,7 +302,7 @@ export function TextField({
           disabled={readonly}
           placeholder={readonly ? "" : placeholder}
           aria-invalid={Boolean(error)}
-          className={`${inputClass} ${prefix ? "pl-7" : ""} ${type === "number" ? "tabular-nums" : ""} ${
+          className={`${look ? inputClass : baseInputClass} ${prefix ? "pl-7" : ""} ${type === "number" ? "tabular-nums" : ""} ${
             error ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500" : ""
           }`}
         />
@@ -299,6 +333,7 @@ export function SelectField({
   placeholder?: string;
   error?: string;
 }) {
+  const look = useLook();
   return (
     <div className="min-w-0">
       <FieldLabel label={label} required={required} htmlFor={id} />
@@ -309,7 +344,7 @@ export function SelectField({
           onChange={(e) => onChange(e.target.value)}
           disabled={readonly}
           aria-invalid={Boolean(error)}
-          className={`${selectClass} appearance-none truncate ${error ? "border-rose-400" : ""}`}
+          className={`${look ? selectClass : baseSelectClass} appearance-none truncate ${error ? "border-rose-400" : ""}`}
         >
           <option value="">{placeholder}</option>
           {options.map((o) => (
@@ -320,7 +355,7 @@ export function SelectField({
         </select>
         <Icon
           icon="tabler:chevron-down"
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500"
+          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-slate-500 ${look ? "right-2.5" : "right-3"}`}
         />
       </div>
       <FieldError message={error} />
@@ -345,6 +380,7 @@ export function DateField({
   required?: boolean;
   error?: string;
 }) {
+  const look = useLook();
   return (
     <div className="min-w-0">
       <FieldLabel label={label} required={required} htmlFor={id} />
@@ -355,7 +391,7 @@ export function DateField({
         disabled={readonly}
         placeholder="dd/mm/yyyy"
         containerClassName="w-full"
-        className={`!h-10 rounded-lg !px-3 !text-sm dark:!border-slate-700 dark:!bg-slate-950 dark:!text-slate-100 ${
+        className={`${look ? "!h-8 rounded-md" : "!h-10 rounded-lg"} !px-3 !text-sm dark:!border-slate-700 dark:!bg-slate-950 dark:!text-slate-100 ${
           error ? "!border-rose-400" : ""
         }`}
       />

@@ -1016,7 +1016,7 @@ export default function FinanceTab({
                     updateField("bank_swift_bic", e.target.value)
                   }
                   disabled={isReadonly}
-                  className={`${getInputClass("finance.bank_swift_bic")} uppercase`}
+                  className={`${getInputClass("finance.bank_swift_bic")}`}
                 />
               </div>
             </div>
@@ -1031,7 +1031,7 @@ export default function FinanceTab({
                   value={account.bank_iban || ""}
                   onChange={(e) => updateField("bank_iban", e.target.value)}
                   disabled={isReadonly}
-                  className={`${getInputClass("finance.bank_iban")} uppercase`}
+                  className={`${getInputClass("finance.bank_iban")}`}
                 />
               </div>
             </div>

@@ -399,7 +399,7 @@ export default function CustomerDepotSalesAnalysisReport() {
                         {b.locations.map((l) => (
                           <Fragment key={l.key}>
                             <tr className="bg-slate-50 dark:bg-slate-900/60">
-                              <td colSpan={6} className="px-3 py-2 pl-5 text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+                              <td colSpan={6} className="px-3 py-2 pl-5 text-[11px] font-bold tracking-wide text-slate-700 dark:text-slate-200">
                                 {l.name}
                                 {l.city && <span className="ml-1.5 font-normal normal-case text-slate-400">· {l.city}</span>}
                                 <span className="ml-2 font-semibold normal-case text-emerald-700 dark:text-emerald-400">{fmtPct(pct(l.net, b.net))} of customer sales</span>

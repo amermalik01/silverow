@@ -281,7 +281,7 @@ export default function GeneralTab({
                   placeholder="Postcode"
                   value={profile?.postal_code || ""}
                   onChange={handleChange}
-                  className={`${inputClass} uppercase`}
+                  className={`${inputClass} `}
                 />
                 <MasterDropdown
                   type="Country"

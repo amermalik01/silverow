@@ -7,6 +7,7 @@ import type { Employee } from "@/types/hr/employee";
 import { DatePicker } from "@/components/ui/date-picker";
 import { format, parseISO } from "date-fns";
 import {
+  fieldRowClass,
   FormField,
   Section,
   inputClass,
@@ -86,7 +87,7 @@ export default function EmployeeSalaryTab({
         {/* Left Column: Salary & Holidays */}
         <div className="space-y-4">
           <Section title="Compensation & Remuneration">
-            <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
+            <div className={fieldRowClass}>
               <label className={labelClass}>
                 Salary <span className="ml-1 text-red-500">*</span>
               </label>
@@ -106,7 +107,7 @@ export default function EmployeeSalaryTab({
                     updateText("salary_currency", e.target.value)
                   }
                   disabled={isReadonly}
-                  className={`${inputClass} col-span-1 uppercase`}
+                  className={`${inputClass} col-span-1`}
                 />
 
                 <SelectField
@@ -125,7 +126,7 @@ export default function EmployeeSalaryTab({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
+            <div className={fieldRowClass}>
               <label className={labelClass}>Commission</label>
               <div className="sm:col-span-2 flex items-center gap-2">
                 <input
@@ -142,7 +143,7 @@ export default function EmployeeSalaryTab({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
+            <div className={fieldRowClass}>
               <label className={labelClass}>
                 Commission Effective Date{" "}
                 <span className="ml-1 text-red-500">*</span>
@@ -210,7 +211,7 @@ export default function EmployeeSalaryTab({
               disabled={isReadonly}
             />
 
-            <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
+            <div className={fieldRowClass}>
               <label className={labelClass}>
                 Entitled Holidays <span className="ml-1 text-red-500">*</span>
               </label>
@@ -236,7 +237,7 @@ export default function EmployeeSalaryTab({
         {/* Right Column: Employee & Employer Pensions */}
         <div className="space-y-4">
           <Section title="Employee Pension Contribution">
-            <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
+            <div className={fieldRowClass}>
               <label className={labelClass}>Percentage</label>
               <div className="sm:col-span-2 flex items-center gap-2">
                 <input
@@ -283,7 +284,7 @@ export default function EmployeeSalaryTab({
           </Section>
 
           <Section title="Employer Pension Contribution">
-            <div className="grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]">
+            <div className={fieldRowClass}>
               <label className={labelClass}>Percentage</label>
               <div className="sm:col-span-2 flex items-center gap-2">
                 <input

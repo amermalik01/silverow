@@ -211,7 +211,7 @@ export function LeaveUtilisationCard({ summary, year }: { summary: LeaveSummary 
 
             {asNeeded.size > 0 && (
               <div className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-900/60">
-                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Taken as needed</div>
+                <div className="mb-1 text-[11px] font-semibold tracking-wide text-slate-500">Taken as needed</div>
                 {[...asNeeded.values()].map((t) => (
                   <div key={t.id} className="flex items-center justify-between gap-3 py-0.5 text-xs">
                     <span className="flex min-w-0 items-center gap-1.5 text-slate-600 dark:text-slate-300">

@@ -25,9 +25,10 @@ import EmployeeAccessTab, { type EmployeeAccessState } from "./tabs/EmployeeAcce
 import EmployeeLoginCard, { type LoginCan } from "./EmployeeLoginCard";
 import EmployeeBenefitsPanel from "./profile/EmployeeBenefitsPanel";
 import { NEW_EMPLOYEE_DEFAULTS, validateGeneral } from "./profile/EmployeeFormSections";
-import { employeeFullName } from "./profile/profileUi";
+import { EmployeeFormLook, employeeFullName } from "./profile/profileUi";
 import { GeneralConfirmModal } from "@/app/components/shared/modals/GeneralConfirmModal";
-import { useAttachmentUpload } from "@/app/components/shared/AttachmentPicker";
+import NotesTab from "@/app/components/shared/NotesTab";
+import AttachmentsTab from "@/app/components/shared/AttachmentsTab";
 import { usePermissions } from "@/lib/hooks/usePermissions";
 import { useUploadThing } from "@/lib/uploadthing";
 import type { EmployeeBenefitInput } from "@/types/hr/employee-profile";
@@ -57,6 +58,8 @@ const ALL_TABS = [
   { id: "salary", label: "Salary, Holidays & Pensions", icon: "tabler:cash" },
   { id: "benefits", label: "Benefits", icon: "tabler:gift" },
   { id: "access", label: "Login", icon: "tabler:lock-access" },
+  { id: "notes", label: "Notes", icon: "tabler:notes" },
+  { id: "attachments", label: "Attachments", icon: "tabler:paperclip" },
 ] as const;
 
 type TabId = (typeof ALL_TABS)[number]["id"];
@@ -72,7 +75,7 @@ const ERROR_TAB: Record<string, TabId> = {
   termination_date: "general",
   job_title: "general",
   department_id: "general",
-  basic_salary: "general",
+  basic_salary: "salary",
   photo: "general",
   access_email: "access",
   access_password: "access",
@@ -129,7 +132,12 @@ export default function EmployeeRecord({
 
   /* The Login tab is only for creating a new employee, by people who may create logins */
   const canCreateLogin = permsReady && can("hr_roles.create");
-  const tabs = ALL_TABS.filter((tab) => tab.id !== "access" || (isNew && canCreateLogin));
+  /* Login is set up while adding; notes and attachments need a saved employee (as in Parties). */
+  const tabs = ALL_TABS.filter((tab) => {
+    if (tab.id === "access") return isNew && canCreateLogin;
+    if (tab.id === "notes" || tab.id === "attachments") return !isNew;
+    return true;
+  });
 
   const blockLogin = async () => {
     if (!login?.user) return;
@@ -162,10 +170,8 @@ export default function EmployeeRecord({
   /* Picked on the General / Benefits tabs, sent once the record is saved */
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const [documents, setDocuments] = useState<File[]>([]);
   const [draftBenefits, setDraftBenefits] = useState<EmployeeBenefitInput[]>([]);
 
-  const { upload } = useAttachmentUpload();
   const { startUpload: startPhotoUpload } = useUploadThing("employeePhoto");
 
   /* Free the photo preview when it changes or the page closes */
@@ -188,7 +194,8 @@ export default function EmployeeRecord({
     if (!file) setEmployee((prev) => ({ ...prev, photo_url: "" }));
   };
 
-  /** Photo and documents go up after the record is saved; a failed upload doesn't undo the save. */
+  /** The photo goes up after the record is saved; a failed upload doesn't undo the save.
+      (Files are added on the Attachments tab once the employee is saved.) */
   const uploadExtras = async (employeeId: string): Promise<{ problems: string[]; photoUrl?: string }> => {
     const problems: string[] = [];
     let photoUrl: string | undefined;
@@ -203,17 +210,8 @@ export default function EmployeeRecord({
       }
     }
 
-    if (documents.length) {
-      try {
-        await upload("employee", employeeId, documents);
-      } catch {
-        problems.push(documents.length === 1 ? "the document" : "the documents");
-      }
-    }
-
     setPhotoFile(null);
     setPhotoPreview(null);
-    setDocuments([]);
     return { problems, photoUrl };
   };
 
@@ -406,7 +404,6 @@ export default function EmployeeRecord({
     setFormErrors({});
     setPhotoFile(null);
     setPhotoPreview(null);
-    setDocuments([]);
 
     if (isNew) {
       router.back();
@@ -478,9 +475,11 @@ export default function EmployeeRecord({
         onClose={() => router.push(`/${slug}/hr/employees`)}
       />
 
+      <EmployeeFormLook>
+      {/* Tab area: same container and tab headings as the Items form; cards in the Prospects look */}
       <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         {Object.keys(formErrors).length > 0 && (
-          <div className="mb-4 p-4 text-xs bg-red-50 border border-red-200 text-red-700 rounded-lg dark:bg-red-950/30 dark:text-red-400 dark:border-red-900">
+          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-400">
             <p className="font-semibold mb-1">
               Please fix the following before saving:
             </p>
@@ -492,6 +491,7 @@ export default function EmployeeRecord({
           </div>
         )}
 
+        {/* Tab headings: same design as the Items form tabs */}
         <div className="flex flex-wrap gap-1 border-b border-slate-200 pb-px dark:border-slate-800">
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
@@ -532,8 +532,6 @@ export default function EmployeeRecord({
               errors={formErrors}
               photoPreview={photoPreview}
               onPhotoPick={pickPhoto}
-              documents={documents}
-              onDocumentsChange={setDocuments}
               login={
                 isNew
                   ? {
@@ -609,8 +607,29 @@ export default function EmployeeRecord({
               isReadonly={effectiveReadonly}
             />
           )}
+
+          {/* Shared with Parties (customers, suppliers, CRM) */}
+          {activeTab === "notes" && !isNew && (
+            <NotesTab
+              module="employee"
+              recordId={id}
+              readonly={effectiveReadonly}
+              errors={formErrors}
+              onRequestEdit={isReadonlyProp ? undefined : () => setIsEditing(true)}
+            />
+          )}
+
+          {activeTab === "attachments" && !isNew && (
+            <AttachmentsTab
+              module="employee"
+              recordId={id}
+              readonly={effectiveReadonly}
+              onRequestEdit={isReadonlyProp ? undefined : () => setIsEditing(true)}
+            />
+          )}
         </div>
       </div>
+      </EmployeeFormLook>
 
       <GeneralConfirmModal
         isOpen={askBlockLogin}

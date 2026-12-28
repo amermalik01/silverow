@@ -305,11 +305,11 @@ export default function EmployeeBenefitsPanel({
         </div>
       </ProfileCard>
 
-      {isDraft ? (
+      {/* {isDraft ? (
         <p className="px-1 text-sm text-slate-500">Notes about benefits can be added once the employee is created.</p>
       ) : (
         <BenefitNotes base={base} canEdit={canEdit} />
-      )}
+      )} */}
 
       {dialogOpen && (
         <BenefitDialog

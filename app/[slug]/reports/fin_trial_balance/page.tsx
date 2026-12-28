@@ -333,7 +333,7 @@ export default function TrialBalanceReport() {
                 <td className="min-w-[220px] px-3 py-2">
                   <span
                     style={{ paddingLeft: detailed ? `${Math.min(r.level, 6) * 14}px` : undefined }}
-                    className={heading ? "font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200" : total ? "font-bold" : ""}
+                    className={heading ? "font-bold tracking-wide text-slate-700 dark:text-slate-200" : total ? "font-bold" : ""}
                   >
                     {r.accountName}
                   </span>

@@ -239,7 +239,7 @@ export default function LeaveCalendarTab({
       )}
 
       <div className="overflow-hidden rounded-xl border border-slate-200 shadow-sm dark:border-slate-800">
-        <div className="grid grid-cols-7 border-b border-emerald-100 bg-emerald-50 text-center text-xs font-bold uppercase tracking-wide text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+        <div className="grid grid-cols-7 border-b border-emerald-100 bg-emerald-50 text-center text-xs font-bold tracking-wide text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
           {WEEKDAYS.map((d, i) => (
             <div key={d} className={`py-2.5 ${settings.working_days.includes(i + 1) ? "" : "text-emerald-700/60 dark:text-emerald-400/60"}`}>
               {d}
@@ -266,7 +266,7 @@ export default function LeaveCalendarTab({
                 } ${inMonth ? "" : "opacity-40"}`}
               >
                 <div className="mb-1 flex items-center justify-between">
-                  <span className="text-[10px] font-semibold uppercase text-emerald-700 dark:text-emerald-400">
+                  <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
                     {today ? "Today" : ""}
                   </span>
                   <span

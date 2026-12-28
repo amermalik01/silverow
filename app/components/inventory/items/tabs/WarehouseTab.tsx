@@ -393,7 +393,7 @@ export default function WarehouseTab({
                           e.target.value.toUpperCase(),
                         )
                       }
-                      className={`${getInputClass(false, ro)} col-span-2 uppercase`}
+                      className={`${getInputClass(false, ro)} col-span-2`}
                     />
                     <div className="col-span-3">
                       <NumericTextInput

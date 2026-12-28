@@ -7,29 +7,43 @@ import { format, parseISO } from "date-fns";
 
 import { DatePicker } from "@/components/ui/date-picker";
 
-/* Shared look for the employee record tabs — same theme as the parties /
-   items tabs (emerald cards, medium-width label + field rows). */
+import {
+  lookCardClass,
+  lookCardDescriptionClass,
+  lookCardHeaderClass,
+  lookCardIconClass,
+  lookCardTitleClass,
+  lookFieldIconClass,
+  lookIcon,
+  lookIconInputClass,
+  lookInputClass,
+  lookLabelClass,
+  lookPrimaryButtonClass,
+  lookSecondaryButtonClass,
+} from "../employeeLook";
 
-export const cardClass =
-  "rounded-xl border border-slate-200/90 dark:border-slate-800/90 bg-white dark:bg-[#11161D] p-4 shadow-2xs transition-colors";
+/* Shared look for the employee record tabs: the Prospects look (employeeLook.ts) —
+   cards with a title bar, h-8 fields, labels beside the fields, lucide icons. */
 
-export const inputClass =
-  "w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-black outline-none transition-colors duration-150 placeholder:text-slate-400 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100/80 disabled:text-black dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-emerald-500 dark:focus:ring-emerald-500 dark:disabled:border-slate-800 dark:disabled:bg-slate-900/70 dark:disabled:text-slate-300";
+export const cardClass = `${lookCardClass} p-5`;
 
-export const labelClass = "text-sm font-medium text-black dark:text-slate-400";
+export const inputClass = lookInputClass;
 
-/** Label + field row (label 1/3, field 2/3), capped at a medium width. */
+export const labelClass = lookLabelClass;
+
+/**
+ * Label + field row: a fixed label column (like Prospects) and the field across the other two
+ * columns (fields use `sm:col-span-2`), capped at a medium width.
+ */
 export const fieldRowClass =
-  "grid grid-cols-1 items-start gap-1.5 sm:grid-cols-3 sm:items-center sm:gap-3 max-w-[520px]";
+  "grid grid-cols-1 items-start gap-1 sm:grid-cols-[140px_minmax(0,1fr)_minmax(0,1fr)] sm:items-center sm:gap-x-3 max-w-[560px]";
 
 export const checkboxClass =
   "h-4 w-4 rounded border-slate-300 accent-emerald-700 disabled:cursor-not-allowed";
 
-export const primaryButtonClass =
-  "inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-semibold px-3 py-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
+export const primaryButtonClass = lookPrimaryButtonClass;
 
-export const secondaryButtonClass =
-  "inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-semibold px-3 py-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
+export const secondaryButtonClass = lookSecondaryButtonClass;
 
 /** Icon for each section title used across the employee tabs. */
 const SECTION_ICONS: Record<string, string> = {
@@ -45,7 +59,7 @@ const SECTION_ICONS: Record<string, string> = {
   "Identity & Identification": "tabler:id",
   "Next Of Kin / Emergency Contact Details": "tabler:heart-handshake",
   "Compensation & Remuneration": "tabler:cash",
-  "Employee Pension Contribution": "tabler:pig-money",
+  "Employee Pension Contribution": "tabler:building-bank",
   "Employer Pension Contribution": "tabler:building-community",
   "Company Car": "tabler:car",
   "Fuel Card": "tabler:gas-station",
@@ -56,7 +70,7 @@ const SECTION_ICONS: Record<string, string> = {
 };
 
 export const sectionIcon = (title: string) =>
-  SECTION_ICONS[title] || "tabler:forms";
+  lookIcon(SECTION_ICONS[title] || "tabler:forms");
 
 export function Section({
   title,
@@ -72,27 +86,18 @@ export function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className={cardClass}>
-      <div className="mb-3.5 flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Icon
-            icon={icon || sectionIcon(title)}
-            className="shrink-0 text-2xl text-emerald-800 dark:text-emerald-400"
-          />
-          <div>
-            <h3 className="text-sm font-semibold text-black dark:text-slate-100">
-              {title}
-            </h3>
-            {description && (
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {description}
-              </p>
-            )}
+    <section className={lookCardClass}>
+      <div className={lookCardHeaderClass}>
+        <div className="flex min-w-0 items-center gap-2">
+          <Icon icon={icon ? lookIcon(icon) : sectionIcon(title)} className={lookCardIconClass} />
+          <div className="min-w-0">
+            <h3 className={lookCardTitleClass}>{title}</h3>
+            {description && <p className={lookCardDescriptionClass}>{description}</p>}
           </div>
         </div>
         {actions}
       </div>
-      <div className="grid grid-cols-1 items-start gap-y-3">{children}</div>
+      <div className="grid grid-cols-1 items-start gap-y-2.5 p-5">{children}</div>
     </section>
   );
 }
@@ -108,6 +113,8 @@ export type FieldProps = {
   min?: number;
   max?: number;
   step?: number;
+  /** Icon inside the field, on the left (like the Prospects email and phone fields). */
+  icon?: string;
 };
 
 export function FormField({
@@ -121,6 +128,7 @@ export function FormField({
   min,
   max,
   step,
+  icon,
 }: FieldProps) {
   return (
     <div className={fieldRowClass}>
@@ -139,18 +147,21 @@ export function FormField({
             className={inputClass}
           />
         ) : (
-          <input
-            type={type}
-            value={value ?? ""}
-            onChange={(event) => onChange(event.target.value)}
-            disabled={disabled}
-            required={required}
-            placeholder={placeholder}
-            min={min}
-            max={max}
-            step={step}
-            className={`${inputClass} ${type === "number" ? "tabular-nums" : ""}`}
-          />
+          <div className="relative">
+            {icon && <Icon icon={icon} className={lookFieldIconClass} />}
+            <input
+              type={type}
+              value={value ?? ""}
+              onChange={(event) => onChange(event.target.value)}
+              disabled={disabled}
+              required={required}
+              placeholder={disabled ? "" : placeholder}
+              min={min}
+              max={max}
+              step={step}
+              className={`${icon ? lookIconInputClass : inputClass} ${type === "number" ? "tabular-nums" : ""}`}
+            />
+          </div>
         )}
       </div>
     </div>

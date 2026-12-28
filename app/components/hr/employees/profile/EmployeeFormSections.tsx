@@ -21,7 +21,6 @@ import {
   EmployeeAvatar,
   FieldError,
   GENDER_OPTIONS,
-  NATIONALITY_OPTIONS,
   PAY_FREQUENCY_OPTIONS,
   PROBATION_OPTIONS,
   ProfileCard,
@@ -37,6 +36,7 @@ import {
   splitPhone,
   type Option,
 } from "./profileUi";
+import CountrySelect from "./CountrySelect";
 
 export type EmployeeErrors = Partial<Record<keyof Employee | "photo" | "documents", string>>;
 
@@ -212,10 +212,10 @@ export function BasicInfoSection({
                     </option>
                   ))}
                 </select>
-                <Icon
+                {/* <Icon
                   icon="tabler:chevron-down"
                   className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-slate-500"
-                />
+                /> */}
               </div>
               <input
                 id="emp-phone"
@@ -245,14 +245,19 @@ export function BasicInfoSection({
             options={GENDER_OPTIONS}
             readonly={readonly}
           />
-          <SelectField
-            id="emp-nationality"
-            label="Nationality"
-            value={employee.nationality}
-            onChange={(v) => onChange({ nationality: v || undefined })}
-            options={NATIONALITY_OPTIONS}
-            readonly={readonly}
-          />
+          <div className="min-w-0">
+            <label htmlFor="emp-nationality" className={labelClass}>
+              Nationality
+            </label>
+            {/* Same country list as the Parties module */}
+            <CountrySelect
+              id="emp-nationality"
+              value={employee.nationality}
+              onChange={(v) => onChange({ nationality: v || undefined })}
+              disabled={readonly}
+              placeholder="Select country"
+            />
+          </div>
         </div>
       </div>
     </ProfileCard>
@@ -609,8 +614,8 @@ export function AccessSection({
   login?: { enabled: boolean; onChange?: (next: boolean) => void };
 }) {
   return (
-    <ProfileCard title="Access & Other" icon="tabler:settings">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <ProfileCard title="Access & Other" icon="tabler:settings" className="h-full">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Toggle
           label="System Access (Silvin)"
           hint={

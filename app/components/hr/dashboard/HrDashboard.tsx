@@ -650,7 +650,7 @@ export default function HrDashboard() {
                     <li key={`${ev.kind}-${ev.id}`} className="flex items-center gap-3 py-2.5">
                       <span className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-lg bg-emerald-50 leading-none text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
                         <span className="text-base font-bold">{format(d, "dd")}</span>
-                        <span className="text-[10px] font-semibold uppercase">{format(d, "MMM")}</span>
+                        <span className="text-[10px] font-semibold">{format(d, "MMM")}</span>
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100">

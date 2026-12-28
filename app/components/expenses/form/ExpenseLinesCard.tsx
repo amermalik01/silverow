@@ -74,7 +74,7 @@ export default function ExpenseLinesCard({
       </div>
 
       <div
-        className={`hidden border-y border-slate-100 bg-slate-50/70 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 ${LINE_GRID}`}
+        className={`hidden border-y border-slate-100 bg-slate-50/70 px-4 py-2.5 text-xs font-semibold tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 ${LINE_GRID}`}
       >
         <span>#</span>
         <span>Date</span>
