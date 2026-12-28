@@ -6,7 +6,7 @@ import { Icon } from "@iconify/react";
 
 import SelectWithAddModal from "@/app/components/common/SelectWithAddModal";
 import NumericTextInput from "@/components/ui/NumericTextInput";
-import { ItemFormData, ItemLookupOption } from "@/types/inventory";
+import { ItemFormData, ItemLookupOption, ItemTrackingType } from "@/types/inventory";
 import {
   cardClass,
   errorTextClass,
@@ -37,7 +37,16 @@ type Props = {
   errors: Record<string, string>;
   isReadonly?: boolean;
   effectiveReadonly?: boolean;
+  /** The item has stock on hand: its tracking type can't change. */
+  trackingLocked?: boolean;
 };
+
+const TRACKING_OPTIONS: { value: ItemTrackingType; label: string; hint: string }[] = [
+  { value: "NONE", label: "None", hint: "No batch or serial number needed" },
+  { value: "BATCH", label: "Batch", hint: "Every receipt needs a batch number" },
+  { value: "SERIAL", label: "Serial", hint: "One serial number per unit" },
+  { value: "BATCH_SERIAL", label: "Batch + Serial", hint: "A batch number and one serial number per unit" },
+];
 
 const nameOf = (list: ItemLookupOption[], id?: string | null) =>
   list.find((x) => x.id === id)?.name || "—";
@@ -56,8 +65,12 @@ export default function GeneralTab({
   setAutoCode,
   errors,
   effectiveReadonly = false,
+  trackingLocked = false,
 }: Props) {
   const ro = effectiveReadonly;
+  const isService = Number(item.item_type) === 2;
+  const tracking = isService ? "NONE" : item.tracking_type || "NONE";
+  const trackingDisabled = ro || isService || trackingLocked;
 
   const volume =
     Number(item.height) > 0 && Number(item.width) > 0 && Number(item.length) > 0
@@ -275,6 +288,43 @@ export default function GeneralTab({
                   }
                   className={`${getInputClass(false, ro)} tabular-nums`}
                 />
+              </div>
+            </div>
+
+            <div className={fieldRowClass}>
+              <label className={fieldLabelClass}>Tracking</label>
+              <div className={fieldInputClass}>
+                <select
+                  disabled={trackingDisabled}
+                  value={tracking}
+                  onChange={(e) =>
+                    setItem((prev) => ({
+                      ...prev,
+                      tracking_type: e.target.value as ItemTrackingType,
+                    }))
+                  }
+                  title={
+                    isService
+                      ? "Service items are not stock tracked"
+                      : trackingLocked
+                        ? "The item has stock on hand: the tracking type can't change until it is out of stock"
+                        : TRACKING_OPTIONS.find((o) => o.value === tracking)?.hint
+                  }
+                  className={getInputClass(false, trackingDisabled)}
+                >
+                  {TRACKING_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                {!ro && !isService && (
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    {trackingLocked
+                      ? "Locked while the item has stock on hand."
+                      : TRACKING_OPTIONS.find((o) => o.value === tracking)?.hint}
+                  </p>
+                )}
               </div>
             </div>
           </div>

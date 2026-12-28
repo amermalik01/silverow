@@ -49,6 +49,7 @@ export type ItemFormData = {
   min_purchase_qty?: string;
   max_purchase_qty?: string;
   costing_method: InventoryCostingMethod;
+  tracking_type?: ItemTrackingType;
 
   // VAT Product Posting Group
   vat_product_group_id?: string;
@@ -221,6 +222,9 @@ export type StockForm = {
   serial_no: string;
   expiry_date: string;
 };
+
+/** Batch / serial tracking of an item (items.tracking_type). */
+export type ItemTrackingType = "NONE" | "BATCH" | "SERIAL" | "BATCH_SERIAL";
 
 export type InventoryCostingMethod =
   | "FIFO"

@@ -2,8 +2,6 @@
 
 import type { ItemLookupRecord } from "../../../shared/modals/ItemLookupModal";
 
-// import type { StockAllocationRecord } from "../../../shared/modals/StockAllocationModal";
-
 export type ItemJournalTransactionType = "Positive Entry" | "Negative Entry";
 
 export type StockStatus = "allocated" | "partial" | "unallocated" | "overallocated";
@@ -25,6 +23,8 @@ export type ItemJournalLineRow = {
   item_id: string;
   item_no: string;
   item_description: string;
+  /** Batch / serial tracking of the item (positive entries must follow it). */
+  tracking_type?: "NONE" | "BATCH" | "SERIAL" | "BATCH_SERIAL";
 
   warehouse_id: string;
   warehouse_code: string;
@@ -127,4 +127,61 @@ export type ItemJournalAllocationRecord = {
   available_quantity?: number;
 
   unit_cost?: number;
+};
+
+/* ------------------------------------------------------------------ *
+ * Stock allocation record types (moved here from the retired
+ * shared/modals/StockAllocationModal.tsx; the item journal now uses the
+ * PO / SO allocation modals).
+ * ------------------------------------------------------------------ */
+
+export type StockAllocationRecord = {
+  id?: string | null;
+  source_allocation_id?: string | null;
+  inbound_entry_id?: string | null;
+
+  location_id: string;
+  location_name: string;
+
+  expiry_date?: string;
+  date_received?: string;
+  prod_date?: string;
+
+  batch_no?: string;
+  bin_code?: string;
+  sequence_no?: string;
+  serial_no?: string;
+
+  quantity: number;
+  available_quantity?: number;
+  unit_cost?: number;
+};
+
+export type StockSequenceRecord = {
+  location_id: string;
+  location_name: string;
+  batch_no: string;
+  sequence_no: string;
+  serial_no: string;
+  date_received: string;
+  prod_date: string;
+  expiry_date: string;
+  available_quantity: number;
+  unit_cost?: number;
+};
+
+export type AvailableStockRecord = {
+  id: string;
+  source_allocation_id: string;
+  inbound_entry_id: string | null;
+  location_id: string;
+  location_name: string;
+  date_received: string;
+  prod_date: string;
+  expiry_date: string;
+  batch_no: string;
+  bin_code: string;
+  serial_no: string;
+  available_quantity: number;
+  unit_cost: number;
 };

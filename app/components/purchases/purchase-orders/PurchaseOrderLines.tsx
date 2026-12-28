@@ -44,6 +44,7 @@ import PurchaseOrderLineRow, {
   type VatPostingOption,
 } from "./PurchaseOrderLineRow";
 import { cachedJson } from "./utils/poCache";
+import type { ItemTrackingType } from "./utils/purchaseOrder.stock-validation";
 
 type Props = {
   lines: PurchaseOrderLineUI[];
@@ -382,6 +383,7 @@ function PurchaseOrderLines({
       warehouse: { id: string; code: string; name: string } | null;
       unit_cost: number;
       vat_percent: number;
+      tracking_type?: string;
     };
     let defaults: Record<string, Defaults> = {};
     try {
@@ -423,6 +425,8 @@ function PurchaseOrderLines({
         warehouse_id: d?.warehouse?.id,
         warehouse_code: d?.warehouse?.code,
         warehouse_name: d?.warehouse?.name,
+
+        tracking_type: (d?.tracking_type as ItemTrackingType | undefined) ?? "NONE",
 
         allocations: [],
         initialAllocations: [],

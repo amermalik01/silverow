@@ -2,6 +2,7 @@
 
 import { PoolClient } from "pg";
 import { pool } from "@/lib/db";
+import { assertInboundTracking } from "@/lib/services/inventory/item-tracking.service";
 import { FetchParams, FetchResponse } from "@/types/table";
 // import { getCompanyId } from "@/lib/auth/getCompanyId";
 import { PurchaseOrderPayloadSchema } from "@/lib/validations/purchase-order.schema";
@@ -406,6 +407,7 @@ export class PurchaseOrderService {
         
         i.item_code,
         i.name AS item_name,        
+        COALESCE(i.tracking_type, 'NONE') AS tracking_type,
 
         gl.code AS account_code,
         gl.name AS account_name,        
@@ -2040,6 +2042,20 @@ export class PurchaseOrderService {
     if (allocations.length > 0 && !warehouseId) {
       throw new Error("A warehouse is required for stock allocations");
     }
+
+    // Batch / serial rules of the item (items.tracking_type)
+    await assertInboundTracking(
+      client,
+      companyId,
+      allocations.map((allocation, index) => ({
+        itemId,
+        quantity: Number(allocation.quantity),
+        batchNo: allocation.batch_no,
+        serialNo: getTrackingCode(allocation),
+        label: `Allocation ${index + 1}`,
+      })),
+      { checkInStock: true },
+    );
 
     // 7. Delete only the previously verified draft reservations.
     if (existingAllocationsResult.rows.length > 0) {

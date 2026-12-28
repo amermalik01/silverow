@@ -4,6 +4,7 @@ import { StockReservationService } from "@/lib/services/inventory/stock-reservat
 import { PoolClient } from "pg";
 
 import { pool } from "@/lib/db";
+import { assertInboundTracking } from "@/lib/services/inventory/item-tracking.service";
 import { ensureJournalNotesColumn } from "@/lib/services/journal.service";
 
 import { ItemJournalValidationService } from "./item-journal-validation.service";
@@ -466,6 +467,23 @@ export class ItemJournalService {
     lines: ItemJournalLineInput[],
     journalId?: string | null,
   ): Promise<void> {
+    // Batch / serial rules of each item (items.tracking_type)
+    await assertInboundTracking(
+      client,
+      companyId,
+      lines.flatMap((line, index) =>
+        line.transaction_type !== "Positive Entry" || !line.item_id
+          ? []
+          : (line.allocations ?? []).map((a) => ({
+              itemId: String(line.item_id),
+              quantity: Number(a.quantity || 0),
+              batchNo: a.batch_no,
+              serialNo: a.serial_no || a.bin_code,
+              label: `Line ${index + 1}`,
+            })),
+      ),
+    );
+
     const seen = new Map<string, number>();
     const wanted: { item: string; serial: string; lineNo: number }[] = [];
     lines.forEach((line, index) => {
@@ -545,6 +563,7 @@ export class ItemJournalService {
         l.*,
         i.item_code,
         i.name AS item_name,
+        COALESCE(i.tracking_type, 'NONE') AS tracking_type,
         a.code AS account_code,
         a.name AS account_name
       FROM journal_entry_lines l
@@ -578,7 +597,7 @@ export class ItemJournalService {
 
         ia.batch_no,
         ia.bin_code,
-        ia.bin_code AS serial_no,
+        COALESCE(NULLIF(BTRIM(ia.serial_no), ''), ia.bin_code) AS serial_no,
 
         -- ia.expiry_date,
 

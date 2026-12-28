@@ -103,6 +103,8 @@ export type ItemDefaults = {
   warehouse: { id: string; code: string; name: string } | null;
   unit_cost: number;
   vat_percent: number;
+  /** Batch / serial tracking of the item (the allocation modal enforces it). */
+  tracking_type: string;
 };
 
 /** Warehouse, unit cost and VAT % for items being added to an order — one round trip. */
@@ -122,7 +124,7 @@ export async function purchaseItemDefaults(
   const productGroups = [...new Set(items.map((i) => i.vat_product_group_id).filter((g): g is string => Boolean(g && UUID.test(g))))];
   const business = input.vatBusinessGroupId && UUID.test(input.vatBusinessGroupId) ? input.vatBusinessGroupId : null;
 
-  const [itemWarehouses, companyWarehouse, prices, vat] = await Promise.all([
+  const [itemWarehouses, companyWarehouse, prices, vat, tracking] = await Promise.all([
     pool.query(
       `SELECT DISTINCT ON (iw.item_id) iw.item_id::text AS item_id, w.id::text AS id, w.code, w.name
          FROM item_warehouses iw
@@ -152,7 +154,12 @@ export async function purchaseItemDefaults(
           [companyId, business, productGroups],
         )
       : Promise.resolve({ rows: [] as { product_group: string; vat_rate: number }[] }),
+    pool.query<{ id: string; tracking_type: string | null }>(
+      `SELECT id::text AS id, tracking_type FROM items WHERE company_id = $1 AND id = ANY($2::uuid[])`,
+      [companyId, ids],
+    ),
   ]);
+  const trackingByItem = new Map(tracking.rows.map((r) => [r.id, r.tracking_type || "NONE"]));
 
   type Wh = { id: string; code: string; name: string };
   const warehouseByItem = new Map<string, Wh>(
@@ -172,6 +179,7 @@ export async function purchaseItemDefaults(
       warehouse: warehouseByItem.get(i.item_id) ?? fallback,
       unit_cost: prices[i.item_id] ?? 0,
       vat_percent: i.vat_product_group_id ? (vatByGroup.get(i.vat_product_group_id) ?? 0) : 0,
+      tracking_type: trackingByItem.get(i.item_id) ?? "NONE",
     };
   }
   return out;

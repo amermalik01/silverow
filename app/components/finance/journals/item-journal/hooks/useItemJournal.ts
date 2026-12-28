@@ -42,7 +42,7 @@ import type {
   StockSequenceRecord,
   AvailableStockRecord,
   StockAllocationRecord,
-} from "@/app/components/shared/modals/StockAllocationModal";
+} from "../types";
 
 export function useItemJournal(
   {
@@ -92,7 +92,9 @@ export function useItemJournal(
   const loadItemDefaults = useCallback(
     async (
       itemIds: string[],
-    ): Promise<Record<string, { default_warehouse: { id: string; code: string; name: string } | null }>> => {
+    ): Promise<
+      Record<string, { default_warehouse: { id: string; code: string; name: string } | null; tracking_type?: string }>
+    > => {
       const ids = Array.from(new Set(itemIds.filter(Boolean)));
       if (!ids.length) return {};
       ids.forEach((id) => requestedStock.current.add(id));
@@ -108,6 +110,7 @@ export function useItemJournal(
           string,
           {
             default_warehouse: { id: string; code: string; name: string } | null;
+            tracking_type?: string;
             stock: Record<string, { on_hand: number }>;
           }
         >;
@@ -706,6 +709,9 @@ export function useItemJournal(
 
               location_id: getString("location_id"),
               location_name: getString("location_name"),
+              tracking_type: (["BATCH", "SERIAL", "BATCH_SERIAL"].includes(getString("tracking_type"))
+                ? getString("tracking_type")
+                : "NONE") as ItemJournalLineRow["tracking_type"],
               quantity,
               uom: getString("uom") || getString("uom_name") || "Pcs",
               cost_per_unit: cost,
@@ -903,6 +909,7 @@ export function useItemJournal(
     (
       item: ItemLookupRecord,
       defaultWarehouse: { id?: string; code?: string; name?: string } | null,
+      trackingType?: string,
     ): ItemJournalLineRow => {
       const unitCost = Number(item.standard_cost || 0);
       const warehouseId = defaultWarehouse?.id || "";
@@ -911,6 +918,9 @@ export function useItemJournal(
         item_id: String(item.id || ""),
         item_no: item.item_code || "",
         item_description: item.description || item.name || "",
+        tracking_type: (["BATCH", "SERIAL", "BATCH_SERIAL"].includes(String(trackingType))
+          ? trackingType
+          : "NONE") as ItemJournalLineRow["tracking_type"],
         cost_per_unit: Number.isFinite(unitCost) ? unitCost : 0,
         uom: item.base_uom_name || "Pcs",
         warehouse_id: warehouseId,
@@ -1404,6 +1414,9 @@ export function useItemJournal(
             warehouse_name: getString("warehouse_name"),
             location_id: getString("location_id"),
             location_name: getString("location_name"),
+            tracking_type: (["BATCH", "SERIAL", "BATCH_SERIAL"].includes(getString("tracking_type"))
+              ? getString("tracking_type")
+              : "NONE") as ItemJournalLineRow["tracking_type"],
             quantity,
             uom: getString("uom") || getString("uom_name") || "Pcs",
             cost_per_unit: cost,
@@ -1779,7 +1792,7 @@ export function useItemJournal(
         show("Loading item information...");
 
         const defaults = await loadItemDefaults(items.map((item) => String(item.id || "")));
-        const newLines = items.map((item) => buildItemLineFrom(item, defaults[String(item.id)]?.default_warehouse ?? null));
+        const newLines = items.map((item) => buildItemLineFrom(item, defaults[String(item.id)]?.default_warehouse ?? null, defaults[String(item.id)]?.tracking_type));
 
         if (itemActiveModal !== null) {
           const targetIndex = itemActiveModal.index;
@@ -2392,432 +2405,3 @@ export function useItemJournal(
   //   show,
   //   hide,
   // });
-
-/*
-"use client";
-
-import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
-import { toast } from "sonner";
-
-import { useLoader } from "@/app/context/LoaderContext";
-
-import type {
-  ItemJournalFormProps,
-  ItemJournalLineRow,
-  JournalMetadata,
-  ApiResponse,
-} from "../types";
-
-import { createInitialRow, today } from "../utils";
-
-import { useJournalMasterData } from "./useJournalMasterData";
-import { useJournalModals } from "./useJournalModals";
-import { useJournalLines } from "./useJournalLines";
-import { useStockAllocation } from "./useStockAllocation";
-import { useJournalPersistence } from "./useJournalPersistence";
-
-import type { ItemLookupRecord } from "@/app/components/shared/modals/ItemLookupModal";
-import type { GLAccountLookupRecord } from "@/app/components/shared/modals/GLAccountLookupModal";
-import type { WarehouseLookupRecord } from "@/app/components/shared/modals/WarehouseLookupModal";
-import type { LocationOption } from "../types";
-
-export function useItemJournal({
-  journalId,
-  apiBase,
-  redirectPath,
-  readOnly = false,
-}: ItemJournalFormProps) {
-  const router = useRouter();
-  const { show, hide } = useLoader();
-
-  const [loading, setLoading] = useState(false);
-  const [isPosted, setIsPosted] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [isEditing, setIsEditing] = useState(!journalId);
-  const [currentJournalId, setCurrentJournalId] = useState<string | null>(
-    journalId || null,
-  );
-
-  const [metadata, setMetadata] = useState<JournalMetadata>({
-    entry_no: "",
-    entry_date: today(),
-  });
-
-  const [lines, setLines] = useState<ItemJournalLineRow[]>(() => [
-    createInitialRow(today()),
-  ]);
-
-  const formDisabled = readOnly || isPosted || !isEditing || loading;
-
-  const getApiMessage = useCallback(
-    async (response: Response, fallback: string): Promise<string> => {
-      try {
-        const payload: ApiResponse = await response.json();
-        return payload.message || payload.error || fallback;
-      } catch {
-        return fallback;
-      }
-    },
-    [],
-  );
-
-  const masterData = useJournalMasterData({ getApiMessage });
-  const modals = useJournalModals();
-
-  const buildItemLine = useCallback(
-    async (item: ItemLookupRecord): Promise<ItemJournalLineRow> => {
-      let warehouse: {
-        id?: string;
-        code?: string;
-        name?: string;
-      } | null = null;
-
-      try {
-        const response = await fetch(
-          `/api/lookups/default-warehouse?item_id=${encodeURIComponent(String(item.id))}`,
-        );
-
-        if (response.ok) {
-          const payload = await response.json();
-          warehouse = payload?.data ?? payload;
-        }
-      } catch (error) {
-        console.error("Failed to fetch default warehouse:", error);
-      }
-
-      return createInitialRow(metadata.entry_date, {
-        item_id: String(item.id || ""),
-        item_no: item.item_code || "",
-        item_description: item.description || item.name || "",
-        cost_per_unit: Number(item.standard_cost || 0),
-        uom: item.base_uom_name || "Pcs",
-        warehouse_id: warehouse?.id || "",
-        warehouse_code: warehouse?.code || "",
-        warehouse_name: warehouse?.name || "",
-        allocations: [],
-        initialAllocations: [],
-      });
-    },
-    [metadata.entry_date],
-  );
-
-  const journalLines = useJournalLines({
-    lines,
-    setLines,
-    metadata,
-    setMetadata,
-    formDisabled,
-    buildItemLine,
-  });
-
-  const stockAllocation = useStockAllocation({
-    lines,
-    setLines,
-    formDisabled,
-    fetchStockSequences: masterData.fetchStockSequences,
-    fetchAvailableStock: masterData.fetchAvailableStock,
-    normalizeAllocation: masterData.normalizeAllocation,
-    show,
-    hide,
-  });
-
-  const persistence = useJournalPersistence({
-    journalId,
-    apiBase,
-    redirectPath,
-    readOnly,
-    loading,
-    setLoading,
-    setErrorMsg,
-    setIsPosted,
-    setIsEditing,
-    setCurrentJournalId,
-    metadata,
-    setMetadata,
-    lines,
-    setLines,
-    getApiMessage,
-    normalizeAllocation: masterData.normalizeAllocation,
-    show,
-    hide,
-  });
-
-  const handleMultipleItemSelect = useCallback(
-    async (items: ItemLookupRecord[]) => {
-      if (!items.length) {
-        modals.setItemActiveModal(null);
-        return;
-      }
-
-      if (formDisabled) return;
-
-      try {
-        show("Loading item information...");
-
-        const newLines = await Promise.all(items.map(buildItemLine));
-        const targetIndex = modals.itemActiveModal?.index;
-
-        if (targetIndex !== undefined) {
-          setLines((previous) =>
-            previous.map((line, index) =>
-              index === targetIndex ? newLines[0] : line,
-            ),
-          );
-        } else {
-          setLines((previous) => [...previous, ...newLines]);
-        }
-
-        const ids = Array.from(
-          new Set(newLines.map((line) => line.warehouse_id).filter(Boolean)),
-        );
-
-        await Promise.all(
-          ids.map((id) => masterData.fetchLocationsForWarehouse(id)),
-        );
-
-        toast.success(
-          items.length === 1
-            ? "Item selected."
-            : `${items.length} items selected.`,
-        );
-      } catch (error) {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "Failed to load selected item.",
-        );
-      } finally {
-        hide();
-        modals.setItemActiveModal(null);
-      }
-    },
-    [
-      formDisabled,
-      show,
-      hide,
-      buildItemLine,
-      modals,
-      masterData.fetchLocationsForWarehouse,
-    ],
-  );
-
-  const handleWarehouseSelect = useCallback(
-    async (warehouse: WarehouseLookupRecord) => {
-      const index = modals.warehouseIndex;
-      if (index === null || formDisabled) return;
-
-      const warehouseId = String(warehouse.id || "");
-
-      setLines((previous) =>
-        previous.map((line, i) =>
-          i !== index
-            ? line
-            : {
-                ...line,
-                warehouse_id: warehouseId,
-                warehouse_code: warehouse.code || "",
-                warehouse_name: warehouse.name || "",
-                location_id: "",
-                location_name: "",
-                allocations: [],
-                initialAllocations: [],
-                stock_status: "unallocated",
-                is_allocated: false,
-              },
-        ),
-      );
-
-      if (warehouseId) {
-        await masterData.fetchLocationsForWarehouse(warehouseId);
-      }
-
-      modals.closeWarehouseModal();
-    },
-    [modals, formDisabled, masterData.fetchLocationsForWarehouse],
-  );
-
-  const handleLocationSelect = useCallback(
-    (index: number, location: LocationOption) => {
-      if (formDisabled) return;
-
-      setLines((previous) =>
-        previous.map((line, i) =>
-          i !== index
-            ? line
-            : {
-                ...line,
-                location_id: String(location.id || ""),
-                location_name: location.title || "",
-                allocations: [],
-                initialAllocations: [],
-                stock_status: "unallocated",
-                is_allocated: false,
-              },
-        ),
-      );
-
-      modals.closeLocationModal();
-    },
-    [formDisabled, modals],
-  );
-
-  const handleModalSelection = useCallback(
-    (record: GLAccountLookupRecord) => {
-      const index = modals.activeModal?.index;
-      if (index === undefined || index === null || formDisabled) return;
-
-      const code = record.code || "";
-      const name = record.name || "";
-
-      setLines((previous) =>
-        previous.map((line, i) =>
-          i !== index
-            ? line
-            : {
-                ...line,
-                balancing_account_id: String(record.id || ""),
-                balancing_display_name:
-                  code && name ? `${code} - ${name}` : name || code,
-              },
-        ),
-      );
-
-      modals.closeGLModal();
-    },
-    [modals, formDisabled],
-  );
-
-  const openLocationModal = useCallback(
-    async (index: number) => {
-      if (formDisabled) return;
-
-      const line = lines[index];
-      if (!line) return;
-
-      if (!line.warehouse_id) {
-        toast.error("Please select a warehouse first.");
-        return;
-      }
-
-      if (!masterData.locationsByWarehouse[line.warehouse_id]) {
-        await masterData.fetchLocationsForWarehouse(line.warehouse_id);
-      }
-
-      modals.openLocationModal(index);
-    },
-    [formDisabled, lines, masterData, modals],
-  );
-
-  const handleCancel = useCallback(() => {
-    stockAllocation.resetAllocation();
-    modals.closeAllModals();
-    router.push(redirectPath);
-  }, [stockAllocation, modals, router, redirectPath]);
-
-  const handleEdit = useCallback(() => {
-    if (readOnly || isPosted) return;
-    setIsEditing(true);
-  }, [readOnly, isPosted]);
-
-  const handleSave = useCallback(() => persistence.saveDraft(), [persistence]);
-
-  const handlePost = useCallback(
-    () => persistence.postJournal(),
-    [persistence],
-  );
-
-  const handleSaveOrPost = persistence.handleSaveOrPost;
-
-  return {
-    loading,
-    isPosted,
-    errorMsg,
-    isEditing,
-    setIsEditing,
-    setErrorMsg,
-    metadata,
-    lines,
-    locationsByWarehouse: masterData.locationsByWarehouse,
-    warehouses: masterData.warehouses,
-    existingSequences: stockAllocation.existingSequences,
-    availableStock: stockAllocation.availableStock,
-    currentJournalId,
-    formDisabled,
-
-    activeAllocationLine: stockAllocation.activeAllocationLine,
-    isAllocationModalOpen: stockAllocation.isAllocationModalOpen,
-    itemActiveModal: modals.itemActiveModal,
-    activeModal: modals.activeModal,
-    warehouseIndex: modals.warehouseIndex,
-    locationIndex: modals.locationIndex,
-    activeAllocationLineId: stockAllocation.activeAllocationLineId,
-
-    setItemActiveModal: modals.setItemActiveModal,
-    setActiveModal: modals.setActiveModal,
-    setWarehouseIndex: modals.setWarehouseIndex,
-    setLocationIndex: modals.setLocationIndex,
-    setIsAllocationModalOpen: stockAllocation.setIsAllocationModalOpen,
-    setActiveAllocationLineId: stockAllocation.setActiveAllocationLineId,
-
-    handleLineChange: journalLines.handleLineChange,
-    addLineRow: journalLines.addLineRow,
-    removeLineRow: journalLines.removeLineRow,
-    handleMetadataChange: journalLines.handleMetadataChange,
-    setMetadata,
-
-    handleMultipleItemSelect,
-    handleWarehouseSelect,
-    handleLocationSelect,
-    handleModalSelection,
-
-    handleOpenAllocation: stockAllocation.handleOpenAllocation,
-    handleSaveAllocations: stockAllocation.handleSaveAllocations,
-    handleCloseAllocation: stockAllocation.handleCloseAllocation,
-
-    openItemModal: (index: number) => {
-      if (!formDisabled) modals.openItemModal(index);
-    },
-    closeItemModal: modals.closeItemModal,
-
-    openWarehouseModal: (index: number) => {
-      if (!formDisabled) modals.openWarehouseModal(index);
-    },
-    closeWarehouseModal: modals.closeWarehouseModal,
-
-    openLocationModal,
-    closeLocationModal: modals.closeLocationModal,
-
-    openGLModal: (index: number) => {
-      if (!formDisabled) modals.openGLModal(index);
-    },
-    closeGLModal: modals.closeGLModal,
-
-    validateBeforeSave: persistence.validateBeforeSave,
-    saveDraft: persistence.saveDraft,
-    postJournal: persistence.postJournal,
-    handleSaveOrPost,
-    handleSave,
-    handlePost,
-    handlePostJournal: handlePost,
-
-    saveJournal: persistence.saveDraft,
-    refreshJournal: async () => {
-      toast.error(
-        "Connect your existing refresh implementation to useJournalPersistence before calling refreshJournal.",
-      );
-    },
-
-    handleEdit,
-    handleCancel,
-    closeAllModals: () => {
-      stockAllocation.resetAllocation();
-      modals.closeAllModals();
-    },
-
-    fetchLocationsForWarehouse: masterData.fetchLocationsForWarehouse,
-    fetchStockSequences: masterData.fetchStockSequences,
-  };
-}
-
-*/

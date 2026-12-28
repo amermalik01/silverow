@@ -204,11 +204,13 @@ async function handlePOST(req: Request) {
             width, length, minimum_sales_price, standard_sales_price,
             standard_purchase_price, standard_cost, costing_method, inventory_posting_group_id,
             inventory_gl_id, cogs_gl_id, sales_gl_id, purchase_gl_id,vat_product_group_id,
+            tracking_type,
             created_at, updated_at
           ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
             $11, $12, $13, $14, $15, $16, $17, $18,
-            $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, NOW(), NOW()
+            $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30,
+            COALESCE($31, 'NONE'), NOW(), NOW()
           ) RETURNING *;
         `;
 
@@ -248,6 +250,7 @@ async function handlePOST(req: Request) {
           toCleanOrNull(validatedItem.sales_gl_id),
           toCleanOrNull(validatedItem.purchase_gl_id),
           toCleanOrNull(validatedItem.vat_product_group_id),
+          validatedItem.tracking_type ?? null,
         ];
 
         const itemResult = await client.query(itemInsertQuery, itemValues);

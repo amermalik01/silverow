@@ -9,6 +9,13 @@ export const InventoryCostingMethodSchema = z.enum([
   "STANDARD",
 ]);
 
+export const ItemTrackingTypeSchema = z.enum([
+  "NONE",
+  "BATCH",
+  "SERIAL",
+  "BATCH_SERIAL",
+]);
+
 export const ItemSchema = z.object({
   item_code: z.string().optional().nullable(),
   barcode: z.string().optional().nullable(),
@@ -41,6 +48,9 @@ export const ItemSchema = z.object({
   // costing_method: z.number().default(1),
 
   costing_method: InventoryCostingMethodSchema.default("FIFO"),
+
+  // Batch / serial tracking. Optional: an update without it keeps the item's current type.
+  tracking_type: ItemTrackingTypeSchema.optional(),
 
   // VAT Product Posting Group
   vat_product_group_id: z.string().optional().nullable(),

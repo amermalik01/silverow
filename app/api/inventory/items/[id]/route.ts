@@ -169,6 +169,7 @@ async function handlePUT(req: Request, { params }: Props) {
           sales_gl_id = $27,
           purchase_gl_id = $28,
           vat_product_group_id = $29,
+          tracking_type = COALESCE($32, tracking_type),
           updated_at = NOW()
         WHERE id = $30 AND company_id = $31
         RETURNING *;
@@ -212,6 +213,7 @@ async function handlePUT(req: Request, { params }: Props) {
         toCleanOrNull(validatedItem.vat_product_group_id),
         id,
         companyId,
+        validatedItem.tracking_type ?? null,
       ];
 
       const itemResult = await client.query(itemUpdateQuery, itemValues);

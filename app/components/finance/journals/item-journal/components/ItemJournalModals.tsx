@@ -181,6 +181,7 @@ export default function ItemJournalModals({
           warehouseId={line.warehouse_id || ""}
           warehouseName={line.warehouse_name || ""}
           uomName={line.uom || ""}
+          trackingType={line.tracking_type ?? "NONE"}
           initialAllocations={initialPo}
         />
       )}

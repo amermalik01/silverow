@@ -24,6 +24,7 @@ import {
   ItemLookupOption,
   ItemWarehouseDraft,
   InventoryCostingMethod,
+  ItemTrackingType,
 } from "@/types/inventory";
 import Breadcrumbs from "../../layout/shared/breadcrumb/BreadcrumbComp";
 import { toast } from "sonner";
@@ -60,6 +61,7 @@ const defaultItemForm: ItemFormData = {
   standard_cost: "",
   // costing_method: 1,
   costing_method: "FIFO",
+  tracking_type: "NONE",
 
   inventory_posting_group_id: "",
   inventory_gl_id: "",
@@ -254,6 +256,10 @@ export default function ItemRecord({
               ? itemData.costing_method
               : "FIFO") as InventoryCostingMethod,
 
+            tracking_type: (["NONE", "BATCH", "SERIAL", "BATCH_SERIAL"].includes(itemData.tracking_type)
+              ? itemData.tracking_type
+              : "NONE") as ItemTrackingType,
+
             // If no VAT group exists on item, default to "Standard"
             vat_product_group_id:
               itemData.vat_product_group_id || standardVatGroup?.id || "",
@@ -436,6 +442,8 @@ export default function ItemRecord({
           cogs_gl_id: item.cogs_gl_id || null,
           sales_gl_id: item.sales_gl_id || null,
           purchase_gl_id: item.purchase_gl_id || null,
+
+          tracking_type: Number(item.item_type) === 2 ? "NONE" : item.tracking_type || "NONE",
         },
         warehouses,
         priceOffers,
@@ -581,6 +589,7 @@ export default function ItemRecord({
               errors={formErrors}
               isReadonly={isReadonlyProp}
               effectiveReadonly={effectiveReadonly}
+              trackingLocked={Boolean(id) && Number(stockMetrics.totalStock || 0) > 0}
             />
           )}
           {/* Purchase tab: purchase settings + supplier price offers below */}

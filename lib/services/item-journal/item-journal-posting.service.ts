@@ -515,6 +515,10 @@ export class ItemJournalPostingService {
         );
       }
 
+      // Draft lines are saved without a GL entry number: they take theirs now, in line
+      // order, from the company's counter (scripts/sql/2026-12-24_item_tracking_and_gl_entry_no.sql)
+      await client.query(`SELECT public.assign_journal_line_entry_nos($1::uuid, $2::uuid)`, [companyId, journalId]);
+
       await client.query("COMMIT");
 
       return {

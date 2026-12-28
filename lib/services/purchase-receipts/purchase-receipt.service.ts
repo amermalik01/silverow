@@ -9,6 +9,7 @@ import { GLPostingService } from "@/lib/services/gl/gl-posting.service";
 import { AccountResolutionService } from "@/lib/services/gl/account-resolution.service";
 import { GLValidationService } from "@/lib/services/gl/gl-validation.service";
 import { UnifiedInventoryEngineService } from "@/lib/services/inventory/unified-inventory-engine.service";
+import { assertInboundTracking } from "@/lib/services/inventory/item-tracking.service";
 
 import {
   roundMoney,
@@ -401,6 +402,22 @@ export class PurchaseReceiptService {
     // Only selected lines are posted.
     const plans = this.buildReceiptPlans(selectedLines, savedAllocations);
     // const plans = this.buildReceiptPlans(poLines, savedAllocations);
+
+    // Batch / serial rules of each item (an allocation saved before the item was made
+    // tracked, or by an import, is caught here)
+    await assertInboundTracking(
+      client,
+      companyId,
+      plans.flatMap((plan) =>
+        plan.allocations.map((allocation) => ({
+          itemId: allocation.itemId,
+          quantity: allocation.quantity,
+          batchNo: allocation.batchNo,
+          serialNo: allocation.serialNo || allocation.binCode,
+        })),
+      ),
+      { checkInStock: true },
+    );
 
     /*
      * 6. Validate company inventory configuration.
