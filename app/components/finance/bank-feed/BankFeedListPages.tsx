@@ -171,17 +171,17 @@ export function AccountsPage() {
       <ModuleHeading
         icon="tabler:building-bank"
         title="Bank Feed Accounts"
-        subtitle="Bank and credit card accounts, their G/L account and the column layout of their statements."
+        subtitle="Company bank and credit card accounts set up for Bank Feed. The accounts themselves are kept in Setup › Company › Bank Accounts."
         actions={
           <>
-            <Link href={`/${slug}/finance/bank-feed/imports`} className={secondaryButtonClass}>
-              <Icon icon="tabler:file-import" className="text-base" />
-              Imports
+            <Link href={`/${slug}/setup/system/company?tab=bank-accounts`} className={secondaryButtonClass}>
+              <Icon icon="tabler:building-bank" className="text-base" />
+              Company bank accounts
             </Link>
             {can("bank_feed.create") && (
               <Link href={`/${slug}/finance/bank-feed/accounts/new`} className={primaryButtonClass}>
                 <Icon icon="tabler:plus" className="text-base" />
-                New account
+                Set up an account
               </Link>
             )}
           </>

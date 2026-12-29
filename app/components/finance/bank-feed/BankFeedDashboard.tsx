@@ -290,11 +290,11 @@ export default function BankFeedDashboard() {
             <div className="h-28 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" />
           ) : !data.accounts.length ? (
             <div className="flex flex-col items-center gap-2 py-6 text-center">
-              <p className="text-sm text-slate-500">Add a bank or credit card account to start importing statements.</p>
+              <p className="text-sm text-slate-500">Set up a company bank or credit card account to start importing statements.</p>
               {can("bank_feed.create") && (
                 <Link href={`${base}/accounts/new`} className={primaryButtonClass}>
                   <Icon icon="tabler:plus" className="text-base" />
-                  Add an account
+                  Set up an account
                 </Link>
               )}
             </div>

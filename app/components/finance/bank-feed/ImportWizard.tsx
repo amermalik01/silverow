@@ -160,9 +160,9 @@ export default function ImportWizard() {
             </select>
             {loaded && !active.length && (
               <p className="mt-2 text-xs text-slate-500">
-                No accounts yet.{" "}
+                No bank account is set up for Bank Feed yet.{" "}
                 <Link href={`/${slug}/finance/bank-feed/accounts/new`} className="font-semibold text-emerald-700 underline">
-                  Add one
+                  Set one up
                 </Link>
               </p>
             )}

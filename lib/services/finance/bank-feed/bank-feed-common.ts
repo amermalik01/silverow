@@ -95,15 +95,23 @@ export async function getSettings(db: Db, companyId: string): Promise<BankFeedSe
   };
 }
 
+/**
+ * Feed setups with their company bank account's name, type, G/L account and currency
+ * (view bank_feed_account_details). Write to bank_feed_accounts, read from this.
+ */
+export const FEED_ACCOUNTS = "bank_feed_account_details";
+
 /** The feed account, checked to belong to the company. */
 export async function loadAccount(db: Db, companyId: string, accountId: string, lock = false) {
-  const { rows } = await db.query(
-    `SELECT * FROM bank_feed_accounts WHERE id::text = $1 AND company_id = $2 ${lock ? "FOR UPDATE" : ""}`,
-    [accountId, companyId],
-  );
+  if (lock) await db.query(`SELECT id FROM bank_feed_accounts WHERE id::text = $1 AND company_id = $2 FOR UPDATE`, [accountId, companyId]);
+  const { rows } = await db.query(`SELECT * FROM ${FEED_ACCOUNTS} WHERE id::text = $1 AND company_id = $2`, [accountId, companyId]);
   if (!rows[0]) throw new BankFeedError("Bank feed account not found.", 404);
+  if (!rows[0].gl_account_id) {
+    throw new BankFeedError("Its bank account has no G/L account: set it in Setup › Company › Bank Accounts.", 409);
+  }
   return rows[0] as {
     id: string;
+    bank_account_id: string;
     name: string;
     gl_account_id: string;
     currency: string;

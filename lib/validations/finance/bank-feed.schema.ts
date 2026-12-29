@@ -45,14 +45,9 @@ export const importTemplateSchema = z
 
 /* ------------------------------------------------------------------ accounts */
 
+/** Feed setup of a company bank account (its details are kept in Setup › Company › Bank Accounts). */
 export const accountSchema = z.object({
-  name: z.string().trim().min(1, "Enter the account name").max(120),
-  account_type: z.enum(["bank", "credit_card"]).default("bank"),
-  gl_account_id: id,
-  bank_account_id: optionalId.optional().transform((v) => v ?? null),
-  bank_name: optionalText(120),
-  account_mask: optionalText(40),
-  currency: z.string().trim().toUpperCase().length(3, "Use a 3-letter currency code").default("GBP"),
+  bank_account_id: z.string().trim().min(1, "Choose the bank account").max(64),
   opening_balance: money.default(0),
   opening_balance_date: optionalDate.optional().transform((v) => v ?? null),
   is_active: z.boolean().default(true),

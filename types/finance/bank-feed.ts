@@ -16,7 +16,8 @@ export type FeedAccount = {
   account_type: "bank" | "credit_card";
   gl_account_id: string;
   gl_account_label: string;
-  bank_account_id: string | null;
+  /** Setup › Company › Bank Accounts: name, type, bank, number, currency and G/L account come from it. */
+  bank_account_id: string;
   bank_name: string | null;
   account_mask: string | null;
   currency: string;
@@ -35,6 +36,20 @@ export type FeedAccount = {
   is_active: boolean;
   notes: string | null;
   created_at: string;
+};
+
+/** A company bank account (Setup › Company › Bank Accounts) and its feed setup, if any. */
+export type BankAccountOption = {
+  id: string;
+  name: string;
+  bank_name: string | null;
+  account_mask: string | null;
+  sort_code: string | null;
+  account_type: "bank" | "credit_card";
+  currency: string;
+  gl_account_id: string | null;
+  gl_account_label: string | null;
+  feed_account_id: string | null;
 };
 
 export type FeedAccountPage = { rows: FeedAccount[]; total: number };

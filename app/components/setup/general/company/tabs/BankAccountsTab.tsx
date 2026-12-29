@@ -1,10 +1,17 @@
 // app/components/setup/general/company/tabs/BankAccountsTab.tsx
+//
+// The company's bank and credit card accounts: the one place they are kept. Each links to its
+// G/L account; parties, orders, payments, journals and Bank Feed use these records.
 
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
 import { Icon } from "@iconify/react";
 import { toast } from "sonner";
+
+import GLAccountLookupModal from "@/app/components/shared/modals/GLAccountLookupModal";
 
 import MasterDropdown from "@/app/components/common/MasterDropdown";
 import CurrencyDropdown from "@/app/components/common/CurrencyDropdown";
@@ -35,6 +42,18 @@ interface BankAccount {
   iban: string;
   currency: string;
   gl_no: string;
+  /** "bank" or "credit_card" */
+  account_type: string;
+  /** G/L account (chart_of_accounts.id) */
+  account_id: string | null;
+  gl_account_code?: string | null;
+  gl_account_name?: string | null;
+  // Bank Feed setup (read only)
+  feed_account_id?: string | null;
+  feed_active?: boolean | null;
+  feed_last_import?: string | null;
+  feed_reconciled_date?: string | null;
+  feed_unmatched?: number | null;
   bank_name: string;
   address_line1: string;
   address_line2: string;
@@ -61,7 +80,14 @@ const REQUIRED: Record<RequiredKey, string> = {
 const maskAccount = (value?: string) =>
   value && value.length > 4 ? `•••• ${value.slice(-4)}` : value || "—";
 
+const TYPE_LABEL: Record<string, { label: string; icon: string }> = {
+  bank: { label: "Bank account", icon: "tabler:building-bank" },
+  credit_card: { label: "Credit card", icon: "tabler:credit-card" },
+};
+
 export default function BankAccountsTab() {
+  const { slug } = useParams<{ slug: string }>();
+  const [glLookup, setGlLookup] = useState(false);
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
   const [mode, setMode] = useState<"list" | "form">("list");
   const [current, setCurrent] = useState<Partial<BankAccount>>({});
@@ -101,7 +127,7 @@ export default function BankAccountsTab() {
   };
 
   const openForm = (bank?: BankAccount) => {
-    setCurrent(bank ? { ...bank } : { currency: "GBP", country_code: "GB" });
+    setCurrent(bank ? { ...bank, account_type: bank.account_type || "bank" } : { currency: "GBP", country_code: "GB", account_type: "bank", account_id: null });
     setErrors({});
     setMode("form");
   };
@@ -162,7 +188,7 @@ export default function BankAccountsTab() {
       <form onSubmit={handleSubmit} className="space-y-4">
         <FormHeader
           title={current.id ? "Edit Bank Account" : "Add Bank Account"}
-          subtitle="Shown on invoices and used for payments."
+          subtitle="Shown on invoices, used for payments and journals, and imported by Bank Feed."
           onBack={() => setMode("list")}
           saving={saving}
         />
@@ -171,6 +197,12 @@ export default function BankAccountsTab() {
           <section className={cardClass}>
             <SectionTitle icon="tabler:credit-card" title="Account Details" />
             <div className="space-y-3">
+              <FieldRow label="Account Type">
+                <select value={current.account_type || "bank"} onChange={(e) => set("account_type", e.target.value)} className={inputClass}>
+                  <option value="bank">Bank account</option>
+                  <option value="credit_card">Credit card</option>
+                </select>
+              </FieldRow>
               <FieldRow label="Account Name" required error={errors.account_name}>
                 <input type="text" value={current.account_name || ""} onChange={(e) => set("account_name", e.target.value)} className={`${inputClass} ${errors.account_name ? errorInputClass : ""}`} />
               </FieldRow>
@@ -197,8 +229,33 @@ export default function BankAccountsTab() {
                   className={inputClass}
                 />
               </FieldRow>
-              <FieldRow label="G/L No.">
-                <input type="text" value={current.gl_no || ""} onChange={(e) => set("gl_no", e.target.value)} className={inputClass} />
+              <FieldRow label="G/L Account">
+                <div className="flex min-w-0 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setGlLookup(true)}
+                    className={`${inputClass} flex items-center gap-2 text-left ${current.account_id ? "" : "text-slate-400"}`}
+                  >
+                    <Icon icon="lucide:book-open" className="shrink-0 text-base text-emerald-600" />
+                    <span className="truncate">
+                      {current.account_id
+                        ? `${current.gl_account_code ?? current.gl_no ?? ""} · ${current.gl_account_name ?? ""}`
+                        : current.gl_no
+                          ? `${current.gl_no} (not linked: choose the account)`
+                          : "Choose the G/L account"}
+                    </span>
+                  </button>
+                  {current.account_id && (
+                    <button
+                      type="button"
+                      aria-label="Clear the G/L account"
+                      onClick={() => setCurrent((prev) => ({ ...prev, account_id: null, gl_account_code: null, gl_account_name: null, gl_no: "" }))}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-300 text-slate-500 hover:text-rose-600 dark:border-slate-700"
+                    >
+                      <Icon icon="tabler:x" />
+                    </button>
+                  )}
+                </div>
               </FieldRow>
             </div>
           </section>
@@ -260,6 +317,44 @@ export default function BankAccountsTab() {
             </section>
           </div>
         </div>
+        {glLookup && (
+          <GLAccountLookupModal
+            open
+            onClose={() => setGlLookup(false)}
+            onSelect={(a) => {
+              setCurrent((prev) => ({ ...prev, account_id: a.id, gl_account_code: a.code, gl_account_name: a.name, gl_no: a.code }));
+              setGlLookup(false);
+            }}
+          />
+        )}
+        {current.id && (
+          <section className={cardClass}>
+            <SectionTitle icon="tabler:arrows-exchange" title="Bank Feed" />
+            {current.feed_account_id ? (
+              <div className="flex flex-wrap items-center gap-3 text-sm text-slate-700 dark:text-slate-300">
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                  {current.feed_active ? "Set up" : "Set up · inactive"}
+                </span>
+                <span>Last import {current.feed_last_import ?? "never"}</span>
+                <span>· reconciled to {current.feed_reconciled_date ?? "never"}</span>
+                {(current.feed_unmatched ?? 0) > 0 && <span className="text-amber-700">· {current.feed_unmatched} to match</span>}
+                <Link href={`/${slug}/finance/bank-feed/accounts/${current.feed_account_id}`} className="ml-auto font-semibold text-emerald-700 hover:underline">
+                  Open in Bank Feed
+                </Link>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600 dark:text-slate-400">
+                Not set up: import this account&apos;s statements to match and reconcile them.
+                <Link
+                  href={`/${slug}/finance/bank-feed/accounts/new?bank=${current.id}`}
+                  className="ml-auto font-semibold text-emerald-700 hover:underline"
+                >
+                  Set up Bank Feed
+                </Link>
+              </div>
+            )}
+          </section>
+        )}
       </form>
     );
   }
@@ -286,14 +381,17 @@ export default function BankAccountsTab() {
       ) : (
         <div className={tableWrapClass}>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] border-collapse text-left text-sm">
+            <table className="w-full min-w-[1080px] border-collapse text-left text-sm">
               <thead>
                 <tr className={tableHeadRowClass}>
                   <th className="px-4 py-2.5">Account</th>
+                  <th className="px-3 py-2.5">Type</th>
                   <th className="px-3 py-2.5">Bank</th>
                   <th className="px-3 py-2.5">Currency</th>
+                  <th className="px-3 py-2.5">G/L Account</th>
                   <th className="px-3 py-2.5">Sort Code</th>
                   <th className="px-3 py-2.5">Account No.</th>
+                  <th className="px-3 py-2.5">Bank Feed</th>
                   <th className="w-24 px-4 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
@@ -303,7 +401,7 @@ export default function BankAccountsTab() {
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-2.5">
                         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
-                          <Icon icon="tabler:building-bank" className="h-4 w-4" />
+                          <Icon icon={(TYPE_LABEL[bank.account_type] ?? TYPE_LABEL.bank).icon} className="h-4 w-4" />
                         </span>
                         <div className="min-w-0">
                           <p className="truncate font-semibold text-black dark:text-slate-100">
@@ -315,14 +413,41 @@ export default function BankAccountsTab() {
                         </div>
                       </div>
                     </td>
+                    <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300">{(TYPE_LABEL[bank.account_type] ?? TYPE_LABEL.bank).label}</td>
                     <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300">{bank.bank_name}</td>
                     <td className="px-3 py-2.5">
                       <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-400">
                         {bank.currency || "—"}
                       </span>
                     </td>
+                    <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300">
+                      {bank.account_id ? (
+                        <span>
+                          <span className="font-mono text-xs">{bank.gl_account_code}</span> {bank.gl_account_name}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-amber-700" title="Choose the G/L account in the form">
+                          {bank.gl_no ? `${bank.gl_no} · not linked` : "Not set"}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-2.5 font-mono text-slate-700 dark:text-slate-300">{bank.sort_code || "—"}</td>
                     <td className="px-3 py-2.5 font-mono text-slate-700 dark:text-slate-300">{maskAccount(bank.account_no)}</td>
+                    <td className="px-3 py-2.5">
+                      {bank.feed_account_id ? (
+                        <Link
+                          href={`/${slug}/finance/bank-feed/accounts/${bank.feed_account_id}`}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"
+                        >
+                          <Icon icon="tabler:circle-check" />
+                          {(bank.feed_unmatched ?? 0) > 0 ? `${bank.feed_unmatched} to match` : "Set up"}
+                        </Link>
+                      ) : (
+                        <Link href={`/${slug}/finance/bank-feed/accounts/new?bank=${bank.id}`} className="text-xs text-slate-500 hover:text-emerald-700 hover:underline">
+                          Set up
+                        </Link>
+                      )}
+                    </td>
                     <td className="px-4 py-2.5">
                       <div className="flex justify-end gap-1">
                         <button type="button" onClick={() => openForm(bank)} className={iconButtonClass} title="Edit">

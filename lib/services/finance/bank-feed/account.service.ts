@@ -1,20 +1,21 @@
 // lib/services/finance/bank-feed/account.service.ts
 //
-// Feed accounts: a bank or credit card account, the G/L account its money is posted to, and
-// the column layout (import template) of its statement exports.
+// Feed setups: a company bank or credit card account (Setup › Company › Bank Accounts, where its
+// name, number, currency and G/L account are kept) set up for Bank Feed, with the column layout
+// (import template) of its statement exports and where its first reconciliation starts.
 
 import { pool } from "@/lib/db";
 import type { AccountInput, TableQueryInput } from "@/lib/validations/finance/bank-feed.schema";
-import type { FeedAccount, FeedAccountPage, ImportTemplate } from "@/types/finance/bank-feed";
+import type { BankAccountOption, FeedAccount, FeedAccountPage, ImportTemplate } from "@/types/finance/bank-feed";
 
 import {
   BankFeedError,
   type BankFeedUser,
+  FEED_ACCOUNTS,
   type ColumnSql,
   columnWhere,
   ensureCompanyBankFeed,
   limitOffset,
-  loadAccount,
   num,
   numOrNull,
 } from "./bank-feed-common";
@@ -61,7 +62,7 @@ export const ACCOUNT_SELECT = `
          COALESCE(lb.balance, 0) AS ledger_balance,
          COALESCE(lc.unmatched, 0) AS unmatched_count,
          COALESCE(lc.proposed, 0) AS proposed_count
-    FROM bank_feed_accounts a
+    FROM bank_feed_account_details a
     LEFT JOIN chart_of_accounts c ON c.id = a.gl_account_id AND c.company_id = a.company_id
     LEFT JOIN LATERAL (
       SELECT ROUND(SUM(COALESCE(g.debit, 0) - COALESCE(g.credit, 0))::numeric, 2) AS balance
@@ -77,9 +78,9 @@ export const toAccount = (r: Record<string, unknown>): FeedAccount => ({
   id: String(r.id),
   name: String(r.name),
   account_type: r.account_type === "credit_card" ? "credit_card" : "bank",
-  gl_account_id: String(r.gl_account_id),
+  gl_account_id: r.gl_account_id ? String(r.gl_account_id) : "",
   gl_account_label: String(r.gl_account_label ?? ""),
-  bank_account_id: (r.bank_account_id as string) ?? null,
+  bank_account_id: String(r.bank_account_id),
   bank_name: (r.bank_name as string) ?? null,
   account_mask: (r.account_mask as string) ?? null,
   currency: String(r.currency ?? "GBP"),
@@ -100,14 +101,32 @@ export const toAccount = (r: Record<string, unknown>): FeedAccount => ({
   created_at: r.created_at ? new Date(r.created_at as string).toISOString() : "",
 });
 
-async function assertGlAccount(companyId: string, glAccountId: string, exceptId?: string) {
-  const { rows } = await pool.query(`SELECT id FROM chart_of_accounts WHERE id = $1 AND company_id = $2`, [glAccountId, companyId]);
-  if (!rows.length) throw new BankFeedError("Choose a G/L account of this company.");
-  const used = await pool.query(
-    `SELECT name FROM bank_feed_accounts WHERE company_id = $1 AND gl_account_id = $2 AND ($3::uuid IS NULL OR id <> $3::uuid)`,
-    [companyId, glAccountId, exceptId ?? null],
+/**
+ * The company bank account to set up a feed for: of this company, with a G/L account, not set
+ * up yet, and no other feed setup on the same G/L account (bank lines are matched by it).
+ */
+async function assertBankAccount(companyId: string, bankAccountId: string, exceptId?: string) {
+  const { rows } = await pool.query(
+    `SELECT id, account_id, COALESCE(NULLIF(preferred_name, ''), account_name) AS name FROM bank_accounts WHERE id::text = $1 AND company_id = $2`,
+    [bankAccountId, companyId],
   );
-  if (used.rows.length) throw new BankFeedError(`That G/L account is already used by the feed account "${used.rows[0].name}".`, 409);
+  const bank = rows[0];
+  if (!bank) throw new BankFeedError("Choose a bank account of this company (Setup › Company › Bank Accounts).");
+  if (!bank.account_id) throw new BankFeedError(`Set the G/L account of "${bank.name}" in Setup › Company › Bank Accounts first.`);
+  const used = await pool.query(
+    `SELECT name, bank_account_id::text AS bank_account_id FROM ${FEED_ACCOUNTS}
+      WHERE company_id = $1 AND ($3::uuid IS NULL OR id <> $3::uuid)
+        AND (bank_account_id::text = $2 OR gl_account_id = $4)`,
+    [companyId, bankAccountId, exceptId ?? null, bank.account_id],
+  );
+  if (used.rows.length) {
+    throw new BankFeedError(
+      used.rows[0].bank_account_id === bankAccountId
+        ? `"${bank.name}" is already set up for Bank Feed.`
+        : `"${used.rows[0].name}" is set up for Bank Feed on the same G/L account: give each bank account its own G/L account.`,
+      409,
+    );
+  }
 }
 
 export class BankFeedAccountService {
@@ -148,21 +167,14 @@ export class BankFeedAccountService {
 
   static async create(user: BankFeedUser, input: AccountInput): Promise<string> {
     await ensureCompanyBankFeed(user.companyId);
-    await assertGlAccount(user.companyId, input.gl_account_id);
+    await assertBankAccount(user.companyId, input.bank_account_id);
     const { rows } = await pool.query<{ id: string }>(
-      `INSERT INTO bank_feed_accounts (company_id, name, account_type, gl_account_id, bank_account_id, bank_name, account_mask, currency,
-                                       opening_balance, opening_balance_date, is_active, notes, import_template, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14)
+      `INSERT INTO bank_feed_accounts (company_id, bank_account_id, opening_balance, opening_balance_date, is_active, notes, import_template, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
        RETURNING id`,
       [
         user.companyId,
-        input.name,
-        input.account_type,
-        input.gl_account_id,
         input.bank_account_id,
-        input.bank_name,
-        input.account_mask,
-        input.currency,
         input.opening_balance,
         input.opening_balance_date,
         input.is_active,
@@ -174,56 +186,40 @@ export class BankFeedAccountService {
     return rows[0].id;
   }
 
+  /** The bank account itself is changed in Setup › Company › Bank Accounts; this is the feed setup only. */
   static async update(user: BankFeedUser, id: string, input: AccountInput): Promise<void> {
-    const current = await loadAccount(pool, user.companyId, id);
-    if (current.gl_account_id !== input.gl_account_id) {
-      const used = await pool.query(
-        `SELECT 1 FROM bank_feed_matches m JOIN bank_statement_lines l ON l.id = m.line_id
-          WHERE l.company_id = $1 AND l.account_id = $2
-         UNION ALL
-         SELECT 1 FROM bank_reconciliations r WHERE r.company_id = $1 AND r.account_id = $2
-         LIMIT 1`,
-        [user.companyId, id],
-      );
-      if (used.rows.length) {
-        throw new BankFeedError("The G/L account can't change once bank lines are matched or reconciled against it.", 409);
-      }
-      await assertGlAccount(user.companyId, input.gl_account_id, id);
+    const { rows } = await pool.query(
+      `SELECT bank_account_id::text AS bank_account_id, opening_balance, to_char(opening_balance_date, 'YYYY-MM-DD') AS opening_day
+         FROM bank_feed_accounts WHERE id::text = $1 AND company_id = $2`,
+      [id, user.companyId],
+    );
+    const current = rows[0];
+    if (!current) throw new BankFeedError("Bank feed account not found.", 404);
+    if (current.bank_account_id !== input.bank_account_id) {
+      throw new BankFeedError("The bank account of a feed setup can't change: set up the other bank account instead.", 409);
     }
     const finalised = await pool.query(`SELECT 1 FROM bank_reconciliations WHERE company_id = $1 AND account_id = $2 AND status = 'finalised' LIMIT 1`, [
       user.companyId,
       id,
     ]);
-    const openingChanged =
-      Math.round(num(current.opening_balance) * 100) !== Math.round(input.opening_balance * 100) ||
-      String(current.opening_balance_date ?? "").slice(0, 10) !== String(input.opening_balance_date ?? "");
-    if (finalised.rows.length && openingChanged) {
-      // Kept as it is: the first reconciliation started from it
-      input.opening_balance = num(current.opening_balance);
-    }
+    // Kept once reconciled: the first reconciliation started from it
+    const keepOpening = finalised.rows.length > 0;
     await pool.query(
       `UPDATE bank_feed_accounts
-          SET name = $3, account_type = $4, gl_account_id = $5, bank_account_id = $6, bank_name = $7, account_mask = $8, currency = $9,
-              opening_balance = $10, opening_balance_date = CASE WHEN $14 THEN opening_balance_date ELSE $11::date END,
-              is_active = $12, notes = $13,
-              import_template = CASE WHEN $15 THEN $16::jsonb ELSE import_template END,
+          SET opening_balance = CASE WHEN $3 THEN opening_balance ELSE $4 END,
+              opening_balance_date = CASE WHEN $3 THEN opening_balance_date ELSE $5::date END,
+              is_active = $6, notes = $7,
+              import_template = CASE WHEN $8 THEN $9::jsonb ELSE import_template END,
               updated_at = now()
         WHERE id = $1 AND company_id = $2`,
       [
         id,
         user.companyId,
-        input.name,
-        input.account_type,
-        input.gl_account_id,
-        input.bank_account_id,
-        input.bank_name,
-        input.account_mask,
-        input.currency,
+        keepOpening,
         input.opening_balance,
         input.opening_balance_date,
         input.is_active,
         input.notes,
-        finalised.rows.length > 0,
         input.import_template !== undefined,
         input.import_template ? JSON.stringify(input.import_template) : null,
       ],
@@ -231,35 +227,39 @@ export class BankFeedAccountService {
   }
 
   static async saveTemplate(user: BankFeedUser, id: string, template: ImportTemplate): Promise<void> {
-    await loadAccount(pool, user.companyId, id);
-    await pool.query(`UPDATE bank_feed_accounts SET import_template = $3::jsonb, updated_at = now() WHERE id = $1 AND company_id = $2`, [
+    const res = await pool.query(`UPDATE bank_feed_accounts SET import_template = $3::jsonb, updated_at = now() WHERE id::text = $1 AND company_id = $2`, [
       id,
       user.companyId,
       JSON.stringify(template),
     ]);
+    if (!res.rowCount) throw new BankFeedError("Bank feed account not found.", 404);
   }
 
   static async remove(user: BankFeedUser, id: string): Promise<void> {
-    await loadAccount(pool, user.companyId, id);
+    const found = await pool.query(`SELECT 1 FROM bank_feed_accounts WHERE id::text = $1 AND company_id = $2`, [id, user.companyId]);
+    if (!found.rows.length) throw new BankFeedError("Bank feed account not found.", 404);
     const used = await pool.query(`SELECT 1 FROM bank_statement_imports WHERE company_id = $1 AND account_id = $2 LIMIT 1`, [user.companyId, id]);
     if (used.rows.length) throw new BankFeedError("The account has statement imports: make it inactive instead.", 409);
     await pool.query(`DELETE FROM bank_feed_accounts WHERE id = $1 AND company_id = $2`, [id, user.companyId]);
   }
 
-  /** Setup › Company › Bank Accounts records, to link (optional). */
-  static async bankAccounts(user: BankFeedUser): Promise<{ id: string; label: string; currency: string | null }[]> {
-    try {
-      const { rows } = await pool.query(
-        `SELECT id::text AS id,
-                concat_ws(' · ', COALESCE(NULLIF(preferred_name, ''), account_name), NULLIF(bank_name, ''),
-                          CASE WHEN COALESCE(account_no, '') <> '' THEN '****' || right(account_no, 4) END) AS label,
-                currency::text AS currency
-           FROM bank_accounts WHERE company_id = $1 ORDER BY 2`,
-        [user.companyId],
-      );
-      return rows;
-    } catch {
-      return [];
-    }
+  /** Setup › Company › Bank Accounts records, with their G/L account and feed setup (the picker of a new feed setup). */
+  static async bankAccounts(user: BankFeedUser): Promise<BankAccountOption[]> {
+    const { rows } = await pool.query(
+      `SELECT b.id::text AS id, COALESCE(NULLIF(b.preferred_name, ''), b.account_name) AS name, b.bank_name,
+              CASE WHEN COALESCE(b.account_no, '') NOT IN ('', '-') THEN '****' || right(b.account_no, 4) END AS account_mask,
+              b.sort_code, COALESCE(NULLIF(b.account_type, ''), 'bank') AS account_type,
+              CASE WHEN length(btrim(COALESCE(b.currency, ''))) = 3 THEN upper(btrim(b.currency)) ELSE 'GBP' END AS currency,
+              b.account_id::text AS gl_account_id,
+              CASE WHEN c.id IS NULL THEN NULL ELSE c.code || ' - ' || c.name END AS gl_account_label,
+              f.id::text AS feed_account_id
+         FROM bank_accounts b
+         LEFT JOIN chart_of_accounts c ON c.id = b.account_id AND c.company_id = b.company_id
+         LEFT JOIN bank_feed_accounts f ON f.bank_account_id = b.id AND f.company_id = b.company_id
+        WHERE b.company_id = $1
+        ORDER BY 2`,
+      [user.companyId],
+    );
+    return rows as BankAccountOption[];
   }
 }

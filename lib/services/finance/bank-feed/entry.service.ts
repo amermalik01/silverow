@@ -28,7 +28,7 @@ const ENTRY_SELECT = `
          a.name AS account_name, a.currency, to_char(l.txn_date, 'YYYY-MM-DD') AS txn_day, l.amount AS line_amount, l.description AS line_description
     FROM bank_feed_entries e
     JOIN bank_statement_lines l ON l.id = e.line_id AND l.company_id = e.company_id
-    JOIN bank_feed_accounts a ON a.id = l.account_id AND a.company_id = l.company_id
+    JOIN bank_feed_account_details a ON a.id = l.account_id AND a.company_id = l.company_id
     LEFT JOIN chart_of_accounts c ON c.id = e.gl_account_id AND c.company_id = e.company_id
     LEFT JOIN parties p ON p.id = e.party_id AND p.company_id = e.company_id
     LEFT JOIN journal_entries j ON j.id::text = e.journal_id AND j.company_id = e.company_id
@@ -120,13 +120,14 @@ export class BankFeedEntryService {
       await client.query("BEGIN");
       const { rows } = await client.query(
         `SELECT l.id, l.amount, l.status, a.gl_account_id, a.currency, a.name AS account_name
-           FROM bank_statement_lines l JOIN bank_feed_accounts a ON a.id = l.account_id AND a.company_id = l.company_id
+           FROM bank_statement_lines l JOIN bank_feed_account_details a ON a.id = l.account_id AND a.company_id = l.company_id
           WHERE l.company_id = $1 AND l.id::text = $2 FOR UPDATE OF l`,
         [user.companyId, lineId],
       );
       const line = rows[0];
       if (!line) throw new BankFeedError("Bank line not found.", 404);
       if (line.status !== "unmatched") throw new BankFeedError(`The line is ${line.status}: an entry can only be made for an unmatched line.`, 409);
+      if (!line.gl_account_id) throw new BankFeedError("The bank account has no G/L account: set it in Setup › Company › Bank Accounts.", 409);
       const amount = num(line.amount);
       if (input.kind === "receipt" && amount < 0) throw new BankFeedError("Money went out on this line: make a payment or a journal, not a receipt.");
       if (input.kind === "payment" && amount > 0) throw new BankFeedError("Money came in on this line: make a receipt or a journal, not a payment.");
@@ -208,7 +209,7 @@ export class BankFeedEntryService {
               l.reference AS line_reference, a.gl_account_id AS bank_gl_account_id
          FROM bank_feed_entries e
          JOIN bank_statement_lines l ON l.id = e.line_id AND l.company_id = e.company_id
-         JOIN bank_feed_accounts a ON a.id = l.account_id AND a.company_id = l.company_id
+         JOIN bank_feed_account_details a ON a.id = l.account_id AND a.company_id = l.company_id
         WHERE e.company_id = $1 AND e.id::text = $2`,
       [user.companyId, id],
     );

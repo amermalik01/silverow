@@ -64,7 +64,7 @@ const IMPORT_SELECT = `
          to_char(i.statement_from, 'YYYY-MM-DD') AS from_day, to_char(i.statement_to, 'YYYY-MM-DD') AS to_day,
          u.name AS created_by_name, COALESCE(mc.matched, 0) AS matched_count
     FROM bank_statement_imports i
-    JOIN bank_feed_accounts a ON a.id = i.account_id AND a.company_id = i.company_id
+    JOIN bank_feed_account_details a ON a.id = i.account_id AND a.company_id = i.company_id
     LEFT JOIN users u ON u.id = i.created_by
     LEFT JOIN LATERAL (
       SELECT COUNT(*) FILTER (WHERE l.status IN ('matched', 'reconciled'))::int AS matched
@@ -137,7 +137,7 @@ export class BankFeedImportService {
     const [rows, count] = await Promise.all([
       pool.query(`${IMPORT_SELECT} ${filter} ORDER BY ${sort} ${q.dir === "asc" ? "ASC" : "DESC"} NULLS LAST, i.created_at DESC ${limitOffset(q)}`, params),
       pool.query<{ total: number }>(
-        `SELECT COUNT(*)::int AS total FROM bank_statement_imports i JOIN bank_feed_accounts a ON a.id = i.account_id
+        `SELECT COUNT(*)::int AS total FROM bank_statement_imports i JOIN bank_feed_account_details a ON a.id = i.account_id
            LEFT JOIN users u ON u.id = i.created_by
            LEFT JOIN LATERAL (SELECT COUNT(*) FILTER (WHERE l.status IN ('matched', 'reconciled'))::int AS matched
                                 FROM bank_statement_lines l WHERE l.import_id = i.id) mc ON true

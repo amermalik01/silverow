@@ -54,7 +54,7 @@ const COLUMN_SQL: ColumnSql = {
 
 const LINE_FROM = `
     FROM bank_statement_lines l
-    JOIN bank_feed_accounts a ON a.id = l.account_id AND a.company_id = l.company_id
+    JOIN bank_feed_account_details a ON a.id = l.account_id AND a.company_id = l.company_id
     JOIN bank_statement_imports i ON i.id = l.import_id AND i.company_id = l.company_id`;
 
 const LINE_SELECT = `
@@ -223,13 +223,14 @@ export class BankFeedLineService {
       await client.query("BEGIN");
       const { rows: lr } = await client.query(
         `SELECT l.id, l.amount, l.status, a.gl_account_id FROM bank_statement_lines l
-           JOIN bank_feed_accounts a ON a.id = l.account_id AND a.company_id = l.company_id
+           JOIN bank_feed_account_details a ON a.id = l.account_id AND a.company_id = l.company_id
           WHERE l.company_id = $1 AND l.id::text = $2 FOR UPDATE OF l`,
         [user.companyId, id],
       );
       const line = lr[0];
       if (!line) throw new BankFeedError("Bank line not found.", 404);
       if (line.status !== "unmatched") throw new BankFeedError(`The line is ${line.status}: only unmatched lines can be matched.`, 409);
+      if (!line.gl_account_id) throw new BankFeedError("The bank account has no G/L account: set it in Setup › Company › Bank Accounts.", 409);
 
       const ids = [...new Set(glEntryIds)];
       const { rows } = await client.query(

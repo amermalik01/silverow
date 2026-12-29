@@ -59,7 +59,7 @@ const COLUMN_SQL: ColumnSql = {
 
 const REC_FROM = `
     FROM bank_reconciliations r
-    JOIN bank_feed_accounts a ON a.id = r.account_id AND a.company_id = r.company_id
+    JOIN bank_feed_account_details a ON a.id = r.account_id AND a.company_id = r.company_id
     LEFT JOIN LATERAL (SELECT COUNT(*)::int AS n FROM bank_reconciliation_items i WHERE i.reconciliation_id = r.id) ic ON true`;
 
 const REC_SELECT = `
@@ -98,7 +98,7 @@ async function lockRec(db: Db, companyId: string, id: string) {
   const { rows } = await db.query(
     `SELECT r.*, to_char(r.statement_date, 'YYYY-MM-DD') AS statement_day, a.gl_account_id,
             to_char(a.opening_balance_date, 'YYYY-MM-DD') AS opening_day
-       FROM bank_reconciliations r JOIN bank_feed_accounts a ON a.id = r.account_id AND a.company_id = r.company_id
+       FROM bank_reconciliations r JOIN bank_feed_account_details a ON a.id = r.account_id AND a.company_id = r.company_id
       WHERE r.company_id = $1 AND r.id::text = $2 FOR UPDATE OF r`,
     [companyId, id],
   );
@@ -228,7 +228,7 @@ export class BankFeedReconciliationService {
     if (!rows.length) throw new BankFeedError("Reconciliation not found.", 404);
     const rec = toRec(rows[0]);
     const account = await pool.query(
-      `SELECT gl_account_id, to_char(opening_balance_date, 'YYYY-MM-DD') AS opening_day FROM bank_feed_accounts WHERE id = $1 AND company_id = $2`,
+      `SELECT gl_account_id, to_char(opening_balance_date, 'YYYY-MM-DD') AS opening_day FROM bank_feed_account_details WHERE id = $1 AND company_id = $2`,
       [rec.account_id, user.companyId],
     );
     const gl = String(account.rows[0]?.gl_account_id);

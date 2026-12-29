@@ -1,26 +1,25 @@
 // app/components/finance/bank-feed/AccountRecord.tsx
-// Add / change a bank feed account: the bank or card account, its G/L account, where the first
-// reconciliation starts, and the column layout of its statement exports. Notes and attachments
-// as on the other records.
+// Bank Feed setup of a company bank or credit card account. The account itself (name, number,
+// currency, type, G/L account) is kept in Setup › Company › Bank Accounts and shown here read
+// only; this keeps where the first reconciliation starts and the column layout of its statement
+// exports. Notes and attachments as on the other records.
 
 "use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@iconify/react";
 import { toast } from "sonner";
 import useSWR from "swr";
 
-import AccountPicker from "@/app/components/hr/payroll/AccountPicker";
 import { EmployeeFormLook } from "@/app/components/hr/employees/profile/profileUi";
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 import AttachmentsTab from "@/app/components/shared/AttachmentsTab";
 import NotesTab from "@/app/components/shared/NotesTab";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { usePermissions } from "@/lib/hooks/usePermissions";
-import type { FeedAccount, ImportTemplate } from "@/types/finance/bank-feed";
-import type { PayrollAccountRef } from "@/types/hr/payroll";
+import type { BankAccountOption, FeedAccount, ImportTemplate } from "@/types/finance/bank-feed";
 
 import TemplateEditor, { BLANK_TEMPLATE } from "./TemplateEditor";
 import {
@@ -30,7 +29,6 @@ import {
   RecordHeader,
   RecordTabs,
   Section,
-  SelectField,
   SwitchPill,
   errorText,
   fetchData,
@@ -45,73 +43,44 @@ import {
 } from "./bankFeedUi";
 
 type Form = {
-  name: string;
-  account_type: "bank" | "credit_card";
   bank_account_id: string;
-  bank_name: string;
-  account_mask: string;
-  currency: string;
   opening_balance: number;
   opening_balance_date: string;
   is_active: boolean;
   notes: string;
 };
 
-const BLANK: Form = {
-  name: "",
-  account_type: "bank",
-  bank_account_id: "",
-  bank_name: "",
-  account_mask: "",
-  currency: "GBP",
-  opening_balance: 0,
-  opening_balance_date: "",
-  is_active: true,
-  notes: "",
-};
+const BLANK: Form = { bank_account_id: "", opening_balance: 0, opening_balance_date: "", is_active: true, notes: "" };
 
 type Tab = "general" | "template" | "notes" | "attachments";
 
 const NO_ERRORS: Record<string, string> = {};
 
-const splitLabel = (label: string, id: string): PayrollAccountRef => {
-  const [code, ...rest] = label.split(" - ");
-  return { id, code, name: rest.join(" - ") };
-};
-
 export default function AccountRecord({ id }: { id?: string }) {
   const { slug } = useParams<{ slug: string }>();
   const router = useRouter();
+  const search = useSearchParams();
   const confirm = useConfirm();
   const { can } = usePermissions();
   const isNew = !id;
   const { data, error: loadError, mutate } = useSWR<FeedAccount, Error>(id ? `${BANK_FEED_API}/accounts/${id}` : null, fetchData<FeedAccount>);
-  const { data: bankAccounts } = useSWR<{ id: string; label: string; currency: string | null }[], Error>(
-    `${BANK_FEED_API}/accounts/bank-accounts`,
-    fetchData<{ id: string; label: string; currency: string | null }[]>,
-  );
-  const [form, setForm] = useState<Form>(BLANK);
-  const [gl, setGl] = useState<PayrollAccountRef | null>(null);
+  const { data: bankAccounts } = useSWR<BankAccountOption[], Error>(`${BANK_FEED_API}/accounts/bank-accounts`, fetchData<BankAccountOption[]>);
+  const [form, setForm] = useState<Form>(() => ({ ...BLANK, bank_account_id: search.get("bank") ?? "" }));
   const [template, setTemplate] = useState<ImportTemplate | null>(null);
   const [editing, setEditing] = useState(isNew);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("general");
+  const companyBanks = `/${slug}/setup/system/company?tab=bank-accounts`;
 
   const load = (a: FeedAccount) => {
     setForm({
-      name: a.name,
-      account_type: a.account_type,
-      bank_account_id: a.bank_account_id ?? "",
-      bank_name: a.bank_name ?? "",
-      account_mask: a.account_mask ?? "",
-      currency: a.currency,
+      bank_account_id: a.bank_account_id,
       opening_balance: a.opening_balance,
       opening_balance_date: a.opening_balance_date ?? "",
       is_active: a.is_active,
       notes: a.notes ?? "",
     });
-    setGl(a.gl_account_label ? splitLabel(a.gl_account_label, a.gl_account_id) : { id: a.gl_account_id, code: "", name: "" });
     setTemplate(a.import_template);
   };
   useEffect(() => {
@@ -121,20 +90,17 @@ export default function AccountRecord({ id }: { id?: string }) {
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
   const ro = !editing;
   const locked = Boolean(data?.reconciled_date);
+  const bank = bankAccounts?.find((b) => b.id === form.bank_account_id);
+  const choices = (bankAccounts ?? []).filter((b) => !b.feed_account_id || b.id === form.bank_account_id);
+  const title = data?.name ?? bank?.name;
 
   const save = async () => {
-    if (!form.name.trim()) return setError("Enter the account name.");
-    if (!gl) return setError("Choose the G/L account the bank's money is posted to.");
+    if (!form.bank_account_id) return setError("Choose the bank account.");
+    if (bank && !bank.gl_account_id) return setError(`Set the G/L account of ${bank.name} in Setup › Company › Bank Accounts first.`);
     setSaving(true);
     setError("");
     try {
-      const body = {
-        ...form,
-        gl_account_id: gl.id,
-        bank_account_id: form.bank_account_id || null,
-        opening_balance_date: form.opening_balance_date || null,
-        import_template: template,
-      };
+      const body = { ...form, opening_balance_date: form.opening_balance_date || null, import_template: template };
       const saved = await sendJson<FeedAccount>(isNew ? `${BANK_FEED_API}/accounts` : `${BANK_FEED_API}/accounts/${id}`, isNew ? "POST" : "PUT", body);
       toast.success(`${saved.name} saved`);
       if (isNew) router.replace(`/${slug}/finance/bank-feed/accounts/${saved.id}`);
@@ -152,13 +118,19 @@ export default function AccountRecord({ id }: { id?: string }) {
 
   const remove = async () => {
     if (!data) return;
-    if (!(await confirm({ title: `Delete ${data.name}?`, description: "Only an account without statement imports can be deleted.", confirmLabel: "Delete", tone: "danger" }))) return;
+    const ok = await confirm({
+      title: `Remove ${data.name} from Bank Feed?`,
+      description: "Only a feed setup without statement imports can be removed. The bank account itself stays in Setup › Company › Bank Accounts.",
+      confirmLabel: "Remove",
+      tone: "danger",
+    });
+    if (!ok) return;
     try {
       await sendJson(`${BANK_FEED_API}/accounts/${id}`, "DELETE");
-      toast.success(`${data.name} deleted`);
+      toast.success(`${data.name} removed from Bank Feed`);
       router.push(`/${slug}/finance/bank-feed/accounts`);
     } catch (err) {
-      toast.error(errorText(err, "Could not delete the account"));
+      toast.error(errorText(err, "Could not remove the account"));
     }
   };
 
@@ -180,12 +152,12 @@ export default function AccountRecord({ id }: { id?: string }) {
           { label: "Finance" },
           { label: "Bank Feed", href: `/${slug}/finance/bank-feed` },
           { label: "Accounts", href: `/${slug}/finance/bank-feed/accounts` },
-          { label: isNew ? "New" : (data?.name ?? "Account") },
+          { label: isNew ? "Set up" : (data?.name ?? "Account") },
         ]}
       />
       <RecordHeader
-        icon={form.account_type === "credit_card" ? "tabler:credit-card" : "tabler:building-bank"}
-        title={isNew ? "New Bank Feed Account" : form.name || "Account"}
+        icon={(data?.account_type ?? bank?.account_type) === "credit_card" ? "tabler:credit-card" : "tabler:building-bank"}
+        title={isNew ? (bank ? `Set Up ${bank.name}` : "Set Up a Bank Account") : title || "Account"}
         subtitle={
           !isNew && data ? (
             <>
@@ -193,7 +165,7 @@ export default function AccountRecord({ id }: { id?: string }) {
               {data.account_mask && <>· <span className="font-mono">{data.account_mask}</span></>}·<span>{data.currency}</span>
             </>
           ) : (
-            <span>A bank or credit card account whose statements you import.</span>
+            <span>Choose a company bank or credit card account to import its statements.</span>
           )
         }
         chip={
@@ -237,7 +209,7 @@ export default function AccountRecord({ id }: { id?: string }) {
               {can("bank_feed.delete") && (
                 <button type="button" onClick={() => void remove()} className={outlineButton}>
                   <Icon icon="tabler:trash" className="text-rose-600" />
-                  Delete
+                  Remove
                 </button>
               )}
               <button type="button" onClick={() => router.push(`/${slug}/finance/bank-feed/accounts`)} className={outlineButton}>
@@ -273,48 +245,58 @@ export default function AccountRecord({ id }: { id?: string }) {
           <RecordTabs tabs={tabs} active={tab} onChange={setTab}>
             {tab === "general" && (
               <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-                <Section title="Account" icon="tabler:building-bank">
-                  <FormField label="Name" required value={form.name} onChange={(v) => set({ name: v })} disabled={ro} placeholder="Barclays current account" />
-                  <SelectField
-                    label="Type"
-                    value={form.account_type}
-                    onChange={(v) => set({ account_type: (v || "bank") as Form["account_type"] })}
-                    disabled={ro}
-                    options={[
-                      { value: "bank", label: "Bank account" },
-                      { value: "credit_card", label: "Credit card" },
-                    ]}
-                  />
-                  <FormField label="Bank" value={form.bank_name} onChange={(v) => set({ bank_name: v })} disabled={ro} placeholder="Barclays" />
-                  <FormField label="Number" value={form.account_mask} onChange={(v) => set({ account_mask: v })} disabled={ro} placeholder="****1234" />
-                  <FormField label="Currency" value={form.currency} onChange={(v) => set({ currency: v.toUpperCase().slice(0, 3) })} disabled={ro} />
+                <Section
+                  title="Bank Account"
+                  icon="tabler:building-bank"
+                  description="Kept in Setup › Company › Bank Accounts, with the parties, orders and journals that use it."
+                  actions={
+                    <Link href={companyBanks} className={outlineButton}>
+                      <Icon icon="tabler:external-link" />
+                      {isNew ? "Add a bank account" : "Change it there"}
+                    </Link>
+                  }
+                >
+                  {isNew ? (
+                    <div className={fieldRowClass}>
+                      <label className={labelClass}>
+                        Bank Account<span className="ml-1 text-red-500">*</span>
+                      </label>
+                      <select value={form.bank_account_id} onChange={(e) => set({ bank_account_id: e.target.value })} className={`${inputClass} sm:col-span-2`}>
+                        <option value="">{bankAccounts && !choices.length ? "Every bank account is set up already" : "Choose…"}</option>
+                        {choices.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                            {b.account_mask ? ` ${b.account_mask}` : ""}
+                            {b.account_type === "credit_card" ? " (card)" : ""}
+                            {b.gl_account_id ? "" : " · no G/L account"}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                  {[
+                    { label: "Name", value: data?.name ?? bank?.name },
+                    { label: "Type", value: (data?.account_type ?? bank?.account_type) === "credit_card" ? "Credit card" : (data ?? bank) ? "Bank account" : undefined },
+                    { label: "Bank", value: data?.bank_name ?? bank?.bank_name },
+                    { label: "Number", value: data?.account_mask ?? bank?.account_mask },
+                    { label: "Currency", value: data?.currency ?? bank?.currency },
+                    { label: "G/L Account", value: (data?.gl_account_label || bank?.gl_account_label) ?? undefined, warn: Boolean(bank && !bank.gl_account_id) },
+                  ].map((r) => (
+                    <div key={r.label} className={fieldRowClass}>
+                      <span className={labelClass}>{r.label}</span>
+                      <span className={`text-sm sm:col-span-2 ${r.warn ? "font-medium text-amber-700" : "text-slate-800 dark:text-slate-200"}`}>
+                        {r.warn ? "Not set: choose it in Setup › Company › Bank Accounts" : r.value || "—"}
+                      </span>
+                    </div>
+                  ))}
                   <div className={fieldRowClass}>
-                    <label className={labelClass}>Active</label>
+                    <label className={labelClass}>Bank Feed</label>
                     <div className="sm:col-span-2">
                       <SwitchPill checked={form.is_active} disabled={ro} onChange={(v) => set({ is_active: v })} label={form.is_active ? "Statements can be imported" : "Inactive"} />
                     </div>
                   </div>
                 </Section>
                 <div className="space-y-4">
-                  <Section title="Accounting" icon="tabler:book" description="Bank lines are matched to the entries posted on this G/L account.">
-                    <AccountPicker label="G/L Account" value={gl} onChange={setGl} disabled={ro} required />
-                    <div className={fieldRowClass}>
-                      <label className={labelClass}>Company Bank Account</label>
-                      <select
-                        value={form.bank_account_id}
-                        onChange={(e) => set({ bank_account_id: e.target.value })}
-                        disabled={ro}
-                        className={`${inputClass} sm:col-span-2`}
-                      >
-                        <option value="">Not linked</option>
-                        {(bankAccounts ?? []).map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </Section>
                   <Section
                     title="First Reconciliation"
                     icon="tabler:flag"
