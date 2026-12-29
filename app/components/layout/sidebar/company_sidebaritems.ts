@@ -138,6 +138,19 @@ export const getCompanySidebarItems = (slug: string): MenuItem[] => [
             // icon: "solar:box-linear",
             url: `/${slug}/finance/item-journal`,
           },
+          {
+            id: "Bank Feed",
+            name: "Bank Feed",
+            children: [
+              { id: "Bank Feed Dashboard", name: "Dashboard", url: `/${slug}/finance/bank-feed` },
+              { id: "Bank Feed Transactions", name: "Transactions", url: `/${slug}/finance/bank-feed/transactions` },
+              { id: "Bank Feed Approvals", name: "Approvals", url: `/${slug}/finance/bank-feed/approvals` },
+              { id: "Bank Feed Imports", name: "Statement Imports", url: `/${slug}/finance/bank-feed/imports` },
+              { id: "Bank Feed Reconciliations", name: "Reconciliations", url: `/${slug}/finance/bank-feed/reconciliations` },
+              { id: "Bank Feed Accounts", name: "Accounts", url: `/${slug}/finance/bank-feed/accounts` },
+              { id: "Bank Feed Settings", name: "Settings", url: `/${slug}/finance/bank-feed/settings` },
+            ],
+          },
         ],
       },
 

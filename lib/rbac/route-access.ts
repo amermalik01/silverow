@@ -18,6 +18,7 @@ const ROUTE_RULES: Record<string, RouteRequirement> = {
   "/finance/customer-journal": "customer_journal.view",
   "/finance/supplier-journal": "supplier_journal.view",
   "/finance/item-journal": "item_journal.view",
+  "/finance/bank-feed": "bank_feed.view",
   "/finance": "finance.view",
 
   "/sales/prospects": "prospect.view",
@@ -87,6 +88,7 @@ const FINANCE_AREAS = new Set([
   "supplier_journal",
   "item_journal",
   "opening_balance",
+  "bank_feed",
 ]);
 
 const RULE_PREFIXES = Object.keys(ROUTE_RULES).sort(

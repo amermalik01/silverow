@@ -10,6 +10,7 @@
 //   supplier_journal    Supplier Journal         view, create, edit, delete, post
 //   item_journal        Item Journal             view, create, edit, delete, post
 //   opening_balance     Opening Balances         view, create, edit, delete, post
+//   bank_feed           Bank Feed                view, create, edit, delete, post (post = approve entries, finalise reconciliations)
 //
 // "Finance (main area)" works as an umbrella: finance.<action> gives that action in every
 // finance area (e.g. finance.post can post any journal). Shared finance screens (posted
@@ -37,6 +38,7 @@ export const FINANCE_MODULES = {
   supplier_journal: { label: "Supplier Journal", actions: FINANCE_ACTIONS, prefix: "SJ" },
   item_journal: { label: "Item Journal", actions: FINANCE_ACTIONS, prefix: "IJ" },
   opening_balance: { label: "Opening Balances", actions: FINANCE_ACTIONS, prefix: "OB" },
+  bank_feed: { label: "Bank Feed", actions: FINANCE_ACTIONS, prefix: "BF-" },
 } as const;
 export type FinanceModule = keyof typeof FINANCE_MODULES;
 

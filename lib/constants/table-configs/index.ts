@@ -40,6 +40,7 @@ import { stockTransferColumnsConfig } from "./stock-transfer";
 import { sitesColumnsConfig } from "./sites";
 import { fixedAssetsColumnsConfig } from "./fixed-assets";
 import { payRunsConfig, payrollEmployeesConfig } from "./payroll";
+import { bankFeedAccountsConfig, bankFeedImportsConfig, bankFeedLinesConfig, bankFeedReconciliationsConfig } from "./bank-feed";
 
 export const DEFAULT_CONFIGS: Record<string, ColumnConfig[]> = {
   purchase_orders: purchaseOrdersConfig,
@@ -82,6 +83,11 @@ export const DEFAULT_CONFIGS: Record<string, ColumnConfig[]> = {
   my_expenses: myExpensesConfig,
   hr_pay_runs: payRunsConfig,
   hr_payroll_employees: payrollEmployeesConfig,
+
+  bank_feed_lines: bankFeedLinesConfig,
+  bank_feed_imports: bankFeedImportsConfig,
+  bank_feed_reconciliations: bankFeedReconciliationsConfig,
+  bank_feed_accounts: bankFeedAccountsConfig,
 
   posted_ledger_entries: postedLedgerEntriesConfig,
   party_ledger_activity: partyLedgerActivityColumnsConfig,
