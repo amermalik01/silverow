@@ -8,6 +8,8 @@
 //   grace_period_days          days after expiry the old password still signs in (to change it)
 //   max_failed_attempts        0 = no lock-out; wrong passwords in a row before the account locks
 //   lockout_minutes            0 = locked until an admin resets the password
+//   require_mfa                off | admins | all: who must use two-factor authentication
+//   mfa_grace_until            until this date they may still sign in without it (then must set it up)
 
 import { runQuery } from "@/lib/db";
 
@@ -22,6 +24,8 @@ export type PasswordPolicy = {
   grace_period_days: number;
   max_failed_attempts: number;
   lockout_minutes: number;
+  require_mfa: "off" | "admins" | "all";
+  mfa_grace_until: string | null;
 };
 
 export const DEFAULT_PASSWORD_POLICY: PasswordPolicy = {
@@ -35,6 +39,8 @@ export const DEFAULT_PASSWORD_POLICY: PasswordPolicy = {
   grace_period_days: 3,
   max_failed_attempts: 5,
   lockout_minutes: 15,
+  require_mfa: "off",
+  mfa_grace_until: null,
 };
 
 const cache = new Map<string, { at: number; policy: PasswordPolicy }>();
@@ -52,7 +58,7 @@ export class PasswordPolicyService {
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.policy;
     let policy = DEFAULT_PASSWORD_POLICY;
     try {
-      const { rows } = await runQuery<Record<string, unknown>>(`SELECT * FROM company_password_settings WHERE company_id = $1`, [companyId]);
+      const { rows } = await runQuery<Record<string, unknown>>(`SELECT *, to_char(mfa_grace_until, 'YYYY-MM-DD') AS mfa_grace_day FROM company_password_settings WHERE company_id = $1`, [companyId]);
       const r = rows[0];
       if (r) {
         policy = {
@@ -66,11 +72,14 @@ export class PasswordPolicyService {
           grace_period_days: int(r.grace_period_days, DEFAULT_PASSWORD_POLICY.grace_period_days),
           max_failed_attempts: int(r.max_failed_attempts, DEFAULT_PASSWORD_POLICY.max_failed_attempts),
           lockout_minutes: int(r.lockout_minutes, DEFAULT_PASSWORD_POLICY.lockout_minutes),
+          require_mfa: r.require_mfa === "admins" || r.require_mfa === "all" ? r.require_mfa : "off",
+          mfa_grace_until: r.mfa_grace_day ? String(r.mfa_grace_day) : null,
         };
       }
     } catch (err) {
-      // Table not created yet (run scripts/sql/2026-12-30_password_policy_and_sessions.sql): defaults apply
-      if ((err as { code?: string }).code !== "42P01") throw err;
+      // Table / columns not created yet (run the 2026-12-30 SQL scripts): defaults apply
+      const code = (err as { code?: string }).code;
+      if (code !== "42P01" && code !== "42703") throw err;
     }
     cache.set(companyId, { at: Date.now(), policy });
     return policy;
@@ -80,13 +89,14 @@ export class PasswordPolicyService {
     await runQuery(
       `INSERT INTO company_password_settings (company_id, min_length, require_uppercase, require_lowercase, require_number, require_symbol,
                                               expiry_time_days, reminder_start_days, grace_period_days, max_failed_attempts, lockout_minutes,
-                                              updated_at, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12)
+                                              require_mfa, mfa_grace_until, updated_at, updated_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13, $14::date, now(), $12)
        ON CONFLICT (company_id) DO UPDATE SET
          min_length = EXCLUDED.min_length, require_uppercase = EXCLUDED.require_uppercase, require_lowercase = EXCLUDED.require_lowercase,
          require_number = EXCLUDED.require_number, require_symbol = EXCLUDED.require_symbol, expiry_time_days = EXCLUDED.expiry_time_days,
          reminder_start_days = EXCLUDED.reminder_start_days, grace_period_days = EXCLUDED.grace_period_days,
          max_failed_attempts = EXCLUDED.max_failed_attempts, lockout_minutes = EXCLUDED.lockout_minutes,
+         require_mfa = EXCLUDED.require_mfa, mfa_grace_until = EXCLUDED.mfa_grace_until,
          updated_at = now(), updated_by = EXCLUDED.updated_by`,
       [
         companyId,
@@ -101,6 +111,8 @@ export class PasswordPolicyService {
         p.max_failed_attempts,
         p.lockout_minutes,
         userId,
+        p.require_mfa,
+        p.mfa_grace_until,
       ],
     );
     cache.delete(companyId);

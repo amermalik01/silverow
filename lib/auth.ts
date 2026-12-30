@@ -5,10 +5,14 @@
 // Every time the token is read (each API call, page load), the JWT callback checks the login is
 // still active, its company not suspended, and tv still current (SessionStateService, cached 30s):
 // a password reset, a block or a password change elsewhere signs this session out.
+//
+// Two-factor sign-in: email + password first; for a login with 2FA on, authorize() answers
+// "MFA_REQUIRED:<ticket>" and the login page sends { ticket, code } as a second sign-in.
 
 import { AuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { AuthError, AuthService } from "@/lib/services/auth/auth.service";
+import { MfaService } from "@/lib/services/auth/mfa.service";
 import { SessionStateService } from "@/lib/services/auth/session-state.service";
 import { UserService } from "@/lib/services/auth/user.service";
 
@@ -33,18 +37,35 @@ export const authOptions: AuthOptions = {
           label: "Password",
           type: "password",
         },
+
+        // Second step of a two-factor sign-in
+        ticket: { label: "Ticket", type: "text" },
+        code: { label: "Code", type: "text" },
       },
 
       async authorize(credentials, req) {
-        if (!credentials?.email || !credentials?.password) {
-          return null;
-        }
-
         try {
-          const user = await AuthService.validateUser(credentials.email, credentials.password, req?.headers ?? null);
+          if (credentials?.ticket) {
+            const outcome = await MfaService.redeemTicket(credentials.ticket, credentials.code ?? "");
+            if (outcome === "EXPIRED") throw new AuthError("MFA_EXPIRED");
+            if (!outcome) throw new Error("MFA_INVALID");
+            return await AuthService.completeMfa(outcome);
+          }
 
-          return user ?? null;
+          if (!credentials?.email || !credentials?.password) {
+            return null;
+          }
+
+          const result = await AuthService.validateUser(credentials.email, credentials.password, req?.headers ?? null);
+
+          if (result && "mfa_user_id" in result) {
+            const ticket = await MfaService.createTicket(result.mfa_user_id);
+            throw new Error(`MFA_REQUIRED:${ticket}`);
+          }
+
+          return result ?? null;
         } catch (err) {
+          if (err instanceof Error && (err.message === "MFA_INVALID" || err.message.startsWith("MFA_REQUIRED:"))) throw err;
           // Locked, rate-limited, expired, suspended: the login page explains the code
           if (err instanceof AuthError) throw new Error(err.code);
 
@@ -80,6 +101,8 @@ export const authOptions: AuthOptions = {
         token.sid = user.session_id;
         token.password_expires_at = user.password_expires_at ?? null;
         token.password_reminder_days = user.password_reminder_days ?? null;
+        token.mfa = Boolean(user.mfa);
+        token.mfa_setup_required = Boolean(user.mfa_setup_required);
         return token;
       }
 
@@ -102,6 +125,9 @@ export const authOptions: AuthOptions = {
       if (trigger === "update") {
         token.must_change_password = await UserService.mustChangePassword(token.sub);
         if (!token.must_change_password) token.password_expires_at = await UserService.passwordExpiresAt(token.sub);
+        if (token.mfa_setup_required) {
+          token.mfa_setup_required = (await MfaService.requirement(token.sub).catch(() => ({ enforcedNow: false }))).enforcedNow;
+        }
       }
 
       return token;
@@ -156,6 +182,8 @@ export const authOptions: AuthOptions = {
 
         session.user.password_expires_at = (token.password_expires_at as string | null | undefined) ?? null;
         session.user.password_reminder_days = (token.password_reminder_days as number | null | undefined) ?? null;
+        session.user.mfa = Boolean(token.mfa);
+        session.user.mfa_setup_required = Boolean(token.mfa_setup_required);
       }
       return session;
     },

@@ -163,6 +163,8 @@ const USER_SELECT = `
     COALESCE(NULLIF(e.display_name, ''), NULLIF(CONCAT_WS(' ', e.first_name, e.last_name), '')) AS employee_name,
     u.must_change_password,
     u.last_login_at,
+    COALESCE(u.mfa_enabled, false) AS mfa_enabled,
+    (u.locked_until IS NOT NULL AND u.locked_until > now()) AS is_locked,
     COALESCE(
       json_agg(json_build_object('id', r.id, 'name', r.name) ORDER BY r.name)
         FILTER (WHERE r.id IS NOT NULL),

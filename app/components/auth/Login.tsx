@@ -17,6 +17,8 @@ import { useRouter, useParams } from "next/navigation";
 import bgImage from "@/public/images/logos/nevico-login-bg-1.png";
 import Image from "next/image";
 
+import TwoFactorStep from "./TwoFactorStep";
+
 /** Sign-in refusals from the server (lib/services/auth/auth.service.ts). */
 const SIGN_IN_ERRORS: Record<string, string> = {
   ACCOUNT_LOCKED: "This account is locked after too many failed sign-ins. Try again later or ask your administrator to reset your password.",
@@ -53,6 +55,8 @@ export const Login = () => {
     }
   }, [status, session]);
 
+  const [mfaTicket, setMfaTicket] = useState<string | null>(null);
+
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -65,11 +69,23 @@ export const Login = () => {
     });
 
     if (!res?.ok) {
-      setError(SIGN_IN_ERRORS[res?.error ?? ""] ?? "Invalid email or password");
+      const reason = res?.error ?? "";
+      // Two-factor: the code step comes next (the ticket replaces the password)
+      if (reason.startsWith("MFA_REQUIRED:")) {
+        setMfaTicket(reason.slice("MFA_REQUIRED:".length));
+        setPassword("");
+        setLoading(false);
+        return;
+      }
+      setError(SIGN_IN_ERRORS[reason] ?? "Invalid email or password");
       setLoading(false);
       return;
     }
 
+    await goToWorkspace();
+  };
+
+  const goToWorkspace = async () => {
     const session = await getSession();
 
     if (session?.user?.is_platform_admin) {
@@ -228,6 +244,16 @@ export const Login = () => {
               </div>
             )}
 
+            {mfaTicket ? (
+              <TwoFactorStep
+                ticket={mfaTicket}
+                onBack={(message) => {
+                  setMfaTicket(null);
+                  setError(message ?? "");
+                }}
+                onSignedIn={() => void goToWorkspace()}
+              />
+            ) : (
             <form onSubmit={handleLogin} className="mt-6 space-y-4">
               <div>
                 <div>
@@ -261,6 +287,7 @@ export const Login = () => {
                     id="email1"
                     type="email"
                     placeholder="Enter your email"
+                    value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
                   />
@@ -332,6 +359,7 @@ export const Login = () => {
               </Button>
               {/* </div> */}
             </form>
+            )}
           </div>
 
           {/* Bottom Modules Section */}

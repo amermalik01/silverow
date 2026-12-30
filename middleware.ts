@@ -2,7 +2,7 @@
 //
 // Pages: signed in, right company, temporary password changed first.
 // API: each route checks the session and permissions itself; here only a login that must change
-// its password is held to the password and sign-in routes until it does.
+// its password, or set up two-factor authentication, is held to its own routes until it does.
 
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -19,6 +19,9 @@ export async function middleware(req: NextRequest) {
     const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
     if (token?.must_change_password && !API_WHILE_CHANGING_PASSWORD.some((p) => pathname.startsWith(p))) {
       return NextResponse.json({ error: "Change your password first." }, { status: 403 });
+    }
+    if (token?.mfa_setup_required && !API_WHILE_CHANGING_PASSWORD.some((p) => pathname.startsWith(p))) {
+      return NextResponse.json({ error: "Set up two-factor authentication first." }, { status: 403 });
     }
     return NextResponse.next();
   }
@@ -63,6 +66,17 @@ export async function middleware(req: NextRequest) {
     if (pathname !== profilePath) {
       const url = new URL(profilePath, req.url);
       url.searchParams.set("change-password", "1");
+      return NextResponse.redirect(url);
+    }
+  }
+
+  // TWO-FACTOR REQUIRED by the company and not set up yet: My Profile only.
+  if (token.mfa_setup_required && token.company_slug) {
+    const profilePath = `/${token.company_slug}/profile`;
+
+    if (pathname !== profilePath) {
+      const url = new URL(profilePath, req.url);
+      url.searchParams.set("setup-2fa", "1");
       return NextResponse.redirect(url);
     }
   }

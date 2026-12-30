@@ -13,7 +13,9 @@ import useSWR from "swr";
 import { toast } from "sonner";
 
 import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
+import ChangePasswordCard from "@/app/components/profile/ChangePasswordCard";
 import MyDayDialog, { describeRequest } from "@/app/components/profile/MyDayDialog";
+import TwoFactorCard from "@/app/components/profile/TwoFactorCard";
 import AttachmentLinks from "@/app/components/shared/AttachmentLinks";
 import MyDayCard from "@/app/components/hr/attendance/MyDayCard";
 import { STATE_STYLES, dayState, duration, shiftMonth } from "@/app/components/hr/attendance/attendanceUi";
@@ -248,6 +250,12 @@ export default function MyProfile() {
           )}
         </div>
       </section>
+
+      {/* SIGN-IN SECURITY: password and two-factor authentication */}
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <ChangePasswordCard email={profile.user.email} slug={slug} />
+        <TwoFactorCard email={profile.user.email} slug={slug} />
+      </div>
 
       {profile.is_company_admin && (
         <section className={`${cardClass} p-4`}>

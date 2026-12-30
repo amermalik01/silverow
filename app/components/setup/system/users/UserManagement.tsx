@@ -96,6 +96,7 @@ export default function UserManagement() {
   });
   const [resetFor, setResetFor] = useState<RbacUser | null>(null);
   const [statusFor, setStatusFor] = useState<RbacUser | null>(null);
+  const [mfaFor, setMfaFor] = useState<RbacUser | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -192,6 +193,35 @@ export default function UserManagement() {
     } finally {
       setBusyId(null);
       setStatusFor(null);
+    }
+  };
+
+  const resetMfa = async (user: RbacUser) => {
+    try {
+      setBusyId(user.id);
+      const res = await fetch(`/api/setup/users/${user.id}/mfa`, { method: "DELETE" });
+      if (!res.ok) throw new Error(await readError(res, "Could not reset two-factor authentication"));
+      toast.success(`Two-factor authentication is off for ${user.name || user.email}`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not reset two-factor authentication");
+    } finally {
+      setBusyId(null);
+      setMfaFor(null);
+    }
+  };
+
+  const unlock = async (user: RbacUser) => {
+    try {
+      setBusyId(user.id);
+      const res = await fetch(`/api/setup/users/${user.id}/unlock`, { method: "POST" });
+      if (!res.ok) throw new Error(await readError(res, "Could not unlock the login"));
+      toast.success(`${user.name || user.email} can sign in again`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not unlock the login");
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -354,6 +384,8 @@ export default function UserManagement() {
             onEdit={canEdit ? (user) => setEditor({ open: true, user, preset: null }) : null}
             onResetPassword={canEdit ? setResetFor : null}
             onToggleStatus={canEdit ? setStatusFor : null}
+            onResetMfa={canEdit ? setMfaFor : null}
+            onUnlock={canEdit ? (user) => void unlock(user) : null}
             busyId={busyId}
           />
         ) : (
@@ -407,6 +439,15 @@ export default function UserManagement() {
         loading={Boolean(busyId)}
         onCancel={() => setStatusFor(null)}
         onConfirm={() => statusFor && void toggleStatus(statusFor)}
+      />
+
+      <GeneralConfirmModal
+        isOpen={Boolean(mfaFor)}
+        title="Reset two-factor authentication?"
+        message={`${mfaFor?.name || mfaFor?.email} is signed out everywhere and signs in with the password only, then sets up two-factor again (required if the company asks for it). Only do this when they have lost their phone and their recovery codes.`}
+        loading={Boolean(busyId)}
+        onCancel={() => setMfaFor(null)}
+        onConfirm={() => mfaFor && void resetMfa(mfaFor)}
       />
     </div>
   );

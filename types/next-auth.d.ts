@@ -26,6 +26,10 @@ declare module "next-auth" {
       password_reminder_days?: number | null;
       /** The session was signed out (password changed elsewhere, login blocked, company suspended). */
       signed_out?: boolean;
+      /** Signed in with a second factor. */
+      mfa?: boolean;
+      /** The company requires two-factor and this login hasn't set it up: only My Profile opens. */
+      mfa_setup_required?: boolean;
     } & DefaultSession["user"];
   }
 
@@ -48,6 +52,8 @@ declare module "next-auth" {
     session_id?: string;
     password_expires_at?: string | null;
     password_reminder_days?: number | null;
+    mfa?: boolean;
+    mfa_setup_required?: boolean;
   }
 }
 
@@ -71,6 +77,8 @@ declare module "next-auth/jwt" {
     tv?: number;
     /** this session's random id */
     sid?: string;
+    mfa?: boolean;
+    mfa_setup_required?: boolean;
     /** set when the session was signed out; the token then carries nothing else */
     revoked?: boolean;
     password_expires_at?: string | null;

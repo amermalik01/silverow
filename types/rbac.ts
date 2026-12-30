@@ -77,6 +77,10 @@ export interface RbacUser {
   employee_name: string | null;
   must_change_password?: boolean;
   last_login_at?: string | null;
+  /** Two-factor authentication is on. */
+  mfa_enabled?: boolean;
+  /** Locked by failed sign-ins (company Password Settings). */
+  is_locked?: boolean;
   roles: RbacUserRole[];
 }
 

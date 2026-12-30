@@ -16,6 +16,10 @@ type Props = {
   onEdit: ((user: RbacUser) => void) | null;
   onResetPassword: ((user: RbacUser) => void) | null;
   onToggleStatus: ((user: RbacUser) => void) | null;
+  /** Turn off someone's two-factor authentication (lost phone). */
+  onResetMfa?: ((user: RbacUser) => void) | null;
+  /** Unlock a login locked by failed sign-ins. */
+  onUnlock?: ((user: RbacUser) => void) | null;
   busyId?: string | null;
 };
 
@@ -46,7 +50,11 @@ export function RoleChips({ user, compact = false }: { user: RbacUser; compact?:
   );
 }
 
-export function LoginStatusBadge({ user }: { user: Pick<RbacUser, "status" | "must_change_password"> }) {
+export function LoginStatusBadge({
+  user,
+}: {
+  user: Pick<RbacUser, "status" | "must_change_password"> & Partial<Pick<RbacUser, "mfa_enabled" | "is_locked">>;
+}) {
   const active = user.status === "active";
 
   return (
@@ -62,6 +70,18 @@ export function LoginStatusBadge({ user }: { user: Pick<RbacUser, "status" | "mu
         <span className={cn("size-1.5 rounded-full", active ? "bg-emerald-500" : "bg-slate-400")} />
         {active ? "Can sign in" : "Blocked"}
       </span>
+      {active && user.is_locked && (
+        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-700 dark:text-rose-400">
+          <Icon icon="tabler:lock-exclamation" width={11} />
+          Locked: failed sign-ins
+        </span>
+      )}
+      {user.mfa_enabled && (
+        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+          <Icon icon="tabler:shield-check" width={11} />
+          Two-factor on
+        </span>
+      )}
       {active && user.must_change_password && (
         <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-700 dark:text-amber-400">
           <Icon icon="tabler:key" width={11} />
@@ -79,6 +99,8 @@ export default function UserList({
   onEdit,
   onResetPassword,
   onToggleStatus,
+  onResetMfa,
+  onUnlock,
   busyId,
 }: Props) {
   return (
@@ -169,6 +191,30 @@ export default function UserList({
                         className={smallButton}
                       >
                         <Icon icon="tabler:key" width={14} />
+                      </button>
+                    )}
+                    {onUnlock && user.is_locked && (
+                      <button
+                        type="button"
+                        onClick={() => onUnlock(user)}
+                        disabled={protectedAdmin || busyId === user.id}
+                        title="Unlock (locked by failed sign-ins)"
+                        aria-label="Unlock"
+                        className={cn(smallButton, "border-rose-200 text-rose-700 hover:border-rose-400")}
+                      >
+                        <Icon icon="tabler:lock-open-2" width={14} />
+                      </button>
+                    )}
+                    {onResetMfa && user.mfa_enabled && (
+                      <button
+                        type="button"
+                        onClick={() => onResetMfa(user)}
+                        disabled={protectedAdmin || busyId === user.id}
+                        title="Reset two-factor (lost phone)"
+                        aria-label="Reset two-factor"
+                        className={smallButton}
+                      >
+                        <Icon icon="tabler:shield-off" width={14} />
                       </button>
                     )}
                     {onToggleStatus && (

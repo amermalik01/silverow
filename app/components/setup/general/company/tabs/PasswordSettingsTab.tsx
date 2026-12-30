@@ -1,7 +1,8 @@
 // app/components/setup/general/company/tabs/PasswordSettingsTab.tsx
 //
 // Setup › Company › Password Settings: the password rules of this company, applied at sign-in
-// (lock-out, expiry, grace period) and whenever a password is set (length, characters).
+// (lock-out, expiry, grace period) and whenever a password is set (length, characters), and who
+// must use two-factor authentication.
 
 "use client";
 
@@ -22,6 +23,8 @@ export interface PasswordSettingsData {
   grace_period_days: number;
   max_failed_attempts: number;
   lockout_minutes: number;
+  require_mfa: "off" | "admins" | "all";
+  mfa_grace_until: string | null;
 }
 
 type NumberKey = "min_length" | "expiry_time_days" | "reminder_start_days" | "grace_period_days" | "max_failed_attempts" | "lockout_minutes";
@@ -38,6 +41,8 @@ const DEFAULTS: PasswordSettingsData = {
   grace_period_days: 3,
   max_failed_attempts: 5,
   lockout_minutes: 15,
+  require_mfa: "off",
+  mfa_grace_until: null,
 };
 
 const API = "/api/setup/general/password-settings";
@@ -200,6 +205,61 @@ export default function PasswordSettingsTab() {
                 A password may not contain the user&apos;s email name. Resetting a user&apos;s password in Setup › Users also unlocks the account and signs
                 them out everywhere.
               </p>
+            </div>
+          )}
+        </section>
+
+        <section className={`${cardClass} xl:col-span-2`}>
+          <SectionTitle
+            icon="tabler:shield-check"
+            title="Two-Factor Authentication"
+            description="A code from an authenticator app at every sign-in, on top of the password."
+          />
+          {loading ? (
+            <div className="h-20 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" />
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-black dark:text-slate-200">Required for</p>
+                {[
+                  { value: "off", label: "No one", hint: "Anyone may turn it on from My Profile." },
+                  { value: "admins", label: "Company admins", hint: "Admins must set it up; others may." },
+                  { value: "all", label: "Everyone", hint: "Every login of the company must set it up." },
+                ].map((o) => (
+                  <label
+                    key={o.value}
+                    className={`flex items-start gap-3 rounded-lg border px-3 py-2 dark:border-slate-800 ${form.require_mfa === o.value ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/20" : "border-slate-200"} ${disabled ? "" : "cursor-pointer"}`}
+                  >
+                    <input
+                      type="radio"
+                      name="require_mfa"
+                      value={o.value}
+                      checked={form.require_mfa === o.value}
+                      disabled={disabled}
+                      onChange={() => setForm((prev) => ({ ...prev, require_mfa: o.value as PasswordSettingsData["require_mfa"] }))}
+                      className="mt-1 accent-emerald-700"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium text-black dark:text-slate-200">{o.label}</span>
+                      <span className="text-[11px] text-slate-500">{o.hint}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-black dark:text-slate-200">Set up by</p>
+                <input
+                  type="date"
+                  value={form.mfa_grace_until ?? ""}
+                  onChange={(e) => setForm((prev) => ({ ...prev, mfa_grace_until: e.target.value || null }))}
+                  disabled={disabled || form.require_mfa === "off"}
+                  className={`${inputClass} max-w-[220px]`}
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Until this date people can still sign in without it. Empty = from their next sign-in. After it, only My Profile opens until
+                  two-factor is set up. An admin can turn it off for someone who lost their phone in Setup › Users.
+                </p>
+              </div>
             </div>
           )}
         </section>

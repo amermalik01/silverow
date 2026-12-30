@@ -21,6 +21,11 @@ const policySchema = z
     grace_period_days: days(90),
     max_failed_attempts: z.coerce.number().int().min(0).max(50),
     lockout_minutes: z.coerce.number().int().min(0).max(10080),
+    require_mfa: z.enum(["off", "admins", "all"]).default("off"),
+    mfa_grace_until: z
+      .union([z.iso.date(), z.literal(""), z.null()])
+      .optional()
+      .transform((v) => v || null),
   })
   .refine((p) => !p.expiry_time_days || p.reminder_start_days < p.expiry_time_days, {
     path: ["reminder_start_days"],

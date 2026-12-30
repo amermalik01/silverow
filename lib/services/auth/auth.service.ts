@@ -7,18 +7,21 @@
 //   * an expired password signs in only during the grace period, and must then be changed,
 //   * logins of a suspended company can't sign in.
 // "No such user" takes as long as a wrong password, so response times don't reveal emails.
+// A login with two-factor authentication gets { mfa_user_id } after the password: the sign-in
+// is finished by completeMfa() once the code is checked (lib/auth.ts, MfaService).
 
 import { randomUUID } from "crypto";
 import bcrypt from "bcryptjs";
 
 import { pool } from "@/lib/db";
 import { clientIp, rateLimit, rateLimitReset } from "@/lib/auth/rate-limit";
-import { PasswordPolicyService } from "@/lib/services/auth/password-policy.service";
+import { MfaService } from "@/lib/services/auth/mfa.service";
+import { PasswordPolicyService, type PasswordPolicy } from "@/lib/services/auth/password-policy.service";
 import { ensureUserColumns } from "@/lib/services/auth/user-columns";
 import { UserService } from "@/lib/services/auth/user.service";
 
 /** Sign-in refusals the login page explains (thrown as the error message). */
-export type AuthErrorCode = "RATE_LIMITED" | "ACCOUNT_LOCKED" | "PASSWORD_EXPIRED" | "COMPANY_SUSPENDED";
+export type AuthErrorCode = "RATE_LIMITED" | "ACCOUNT_LOCKED" | "PASSWORD_EXPIRED" | "COMPANY_SUSPENDED" | "MFA_EXPIRED";
 
 export class AuthError extends Error {
   constructor(public code: AuthErrorCode) {
@@ -28,6 +31,20 @@ export class AuthError extends Error {
 
 const IP_LIMIT = { count: 30, seconds: 15 * 60 };
 const EMAIL_LIMIT = { count: 10, seconds: 15 * 60 };
+
+const USER_SELECT = `
+      SELECT
+        u.*,
+        c.slug AS company_slug,
+        c.status AS company_status,
+        cc.id AS base_currency_id,
+        curr.code AS base_currency_code,
+        curr.symbol AS base_currency_symbol,
+        (u.locked_until IS NOT NULL AND u.locked_until > now()) AS is_locked
+      FROM users u
+      LEFT JOIN companies c ON c.id = u.company_id
+      LEFT JOIN company_currencies cc ON cc.company_id = u.company_id AND cc.is_base = true AND cc.status = 1
+      LEFT JOIN currencies curr ON curr.id = cc.currency_id`;
 
 let dummyHash: string | null = null;
 const dummy = () => (dummyHash ??= bcrypt.hashSync(randomUUID(), 10));
@@ -44,25 +61,7 @@ export class AuthService {
     ]);
     if (!ipOk || !emailOk) throw new AuthError("RATE_LIMITED");
 
-    const result = await pool.query(
-      `
-      SELECT
-        u.*,
-        c.slug AS company_slug,
-        c.status AS company_status,
-        cc.id AS base_currency_id,
-        curr.code AS base_currency_code,
-        curr.symbol AS base_currency_symbol,
-        (u.locked_until IS NOT NULL AND u.locked_until > now()) AS is_locked
-      FROM users u
-      LEFT JOIN companies c ON c.id = u.company_id
-      LEFT JOIN company_currencies cc ON cc.company_id = u.company_id AND cc.is_base = true AND cc.status = 1
-      LEFT JOIN currencies curr ON curr.id = cc.currency_id
-      WHERE lower(u.email) = $1
-      AND u.status = 'active'
-      `,
-      [address],
-    );
+    const result = await pool.query(`${USER_SELECT} WHERE lower(u.email) = $1 AND u.status = 'active'`, [address]);
 
     const user = result.rows[0];
 
@@ -93,14 +92,46 @@ export class AuthService {
       return null;
     }
 
-    if (user.company_id && user.company_status === "suspended") throw new AuthError("COMPANY_SUSPENDED");
+    const checked = this.afterPassword(user, policy);
 
-    // Password expiry: within the grace period it signs in but must be changed first
+    // With two-factor the failed-attempt counter is only cleared after the code step, so wrong
+    // codes keep counting towards the lock-out however many times the password is entered.
+    await pool.query(
+      `UPDATE users
+          SET failed_login_count = CASE WHEN $3 THEN failed_login_count ELSE 0 END,
+              locked_until = CASE WHEN $3 THEN locked_until ELSE NULL END,
+              must_change_password = must_change_password OR $2
+        WHERE id = $1`,
+      [user.id, checked.mustChange, Boolean(user.mfa_enabled)],
+    );
+    if (!user.mfa_enabled) await rateLimitReset(`login:email:${address}`);
+
+    // Two-factor: the code step finishes the sign-in
+    if (user.mfa_enabled) return { mfa_user_id: String(user.id) } as const;
+
+    return this.sessionUser(user, policy, checked, false);
+  }
+
+  /** After the code step: the same checks again (the login may have changed in the meantime). */
+  static async completeMfa(userId: string) {
+    const result = await pool.query(`${USER_SELECT} WHERE u.id = $1 AND u.status = 'active'`, [userId]);
+    const user = result.rows[0];
+    if (!user) return null;
+    if (user.is_locked) throw new AuthError("ACCOUNT_LOCKED");
+    const policy = await PasswordPolicyService.get(user.company_id);
+    const checked = this.afterPassword(user, policy);
+    await pool.query(`UPDATE users SET failed_login_count = 0, locked_until = NULL WHERE id = $1`, [user.id]);
+    return this.sessionUser(user, policy, checked, true);
+  }
+
+  /** Company suspended, password expired (beyond the grace period, or must be changed now). */
+  private static afterPassword(user: Record<string, unknown>, policy: PasswordPolicy) {
+    if (user.company_id && user.company_status === "suspended") throw new AuthError("COMPANY_SUSPENDED");
     let mustChange = Boolean(user.must_change_password);
     const changedAt = user.password_changed_at
-      ? new Date(user.password_changed_at)
+      ? new Date(user.password_changed_at as string)
       : user.created_at
-        ? new Date(user.created_at)
+        ? new Date(user.created_at as string)
         : null;
     const expiresAt = PasswordPolicyService.expiresAt(policy, changedAt);
     if (expiresAt && expiresAt.getTime() <= Date.now()) {
@@ -108,38 +139,44 @@ export class AuthService {
       if (Date.now() > graceEnd) throw new AuthError("PASSWORD_EXPIRED");
       mustChange = true;
     }
+    return { mustChange, expiresAt };
+  }
 
-    await pool.query(
-      `UPDATE users
-          SET failed_login_count = 0, locked_until = NULL,
-              must_change_password = must_change_password OR $2
-        WHERE id = $1`,
-      [user.id, mustChange],
-    );
-    await rateLimitReset(`login:email:${address}`);
-    await UserService.markSignedIn(user.id);
+  private static async sessionUser(
+    user: Record<string, unknown>,
+    policy: PasswordPolicy,
+    checked: { mustChange: boolean; expiresAt: Date | null },
+    mfa: boolean,
+  ) {
+    const id = String(user.id);
+    await UserService.markSignedIn(id);
 
-    const roles = await this.getUserRoles(user.id);
-    const permissions = await this.getUserPermissions(user.id);
+    const [roles, permissions, requirement] = await Promise.all([
+      this.getUserRoles(id),
+      this.getUserPermissions(id),
+      MfaService.requirement(id).catch(() => ({ enforcedNow: false })),
+    ]);
 
     return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
+      id,
+      email: String(user.email),
+      name: (user.name as string) ?? null,
+      role: String(user.role ?? ""),
       roles,
       permissions,
-      company_id: user.company_id,
-      company_slug: user.company_slug,
-      is_platform_admin: user.is_platform_admin,
-      must_change_password: mustChange,
-      base_currency_id: user.base_currency_id ?? null,
-      base_currency_code: user.base_currency_code ?? null,
-      base_currency_symbol: user.base_currency_symbol ?? null,
+      company_id: (user.company_id as string) ?? null,
+      company_slug: (user.company_slug as string) ?? null,
+      is_platform_admin: Boolean(user.is_platform_admin),
+      must_change_password: checked.mustChange,
+      base_currency_id: (user.base_currency_id as string) ?? null,
+      base_currency_code: (user.base_currency_code as string) ?? null,
+      base_currency_symbol: (user.base_currency_symbol as string) ?? null,
       token_version: Number(user.token_version ?? 0),
       session_id: randomUUID(),
-      password_expires_at: expiresAt ? expiresAt.toISOString() : null,
+      password_expires_at: checked.expiresAt ? checked.expiresAt.toISOString() : null,
       password_reminder_days: policy.reminder_start_days,
+      mfa,
+      mfa_setup_required: !mfa && requirement.enforcedNow,
     };
   }
 
