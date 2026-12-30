@@ -23,6 +23,9 @@ import {
   addHistory,
   monthBounds,
   monthlyDepreciation,
+  periodIndex,
+  rbYearJoin,
+  reducingRate,
   nextMonthStart,
   nextNumber,
   num,
@@ -35,6 +38,9 @@ import {
 /* ------------------------------------------------------------------ */
 /* Select + mapping                                                    */
 /* ------------------------------------------------------------------ */
+
+/** The next month to depreciate: after the last posted run, else the first depreciation month. */
+const NEXT_PERIOD = `COALESCE((date_trunc('month', a.last_depreciation_date) + interval '1 month')::date, date_trunc('month', a.depreciation_start_date)::date)`;
 
 const ASSET_SELECT = `
   SELECT a.*,
@@ -49,7 +55,8 @@ const ASSET_SELECT = `
          dep.name AS department_name,
          ${EMPLOYEE_NAME} AS custodian_name,
          p.name AS supplier_name, p.supplier_code,
-         img.file_path AS image_url
+         img.file_path AS image_url,
+         ry.year_open_nbv, ry.year_open_period
     FROM fa_assets a
     JOIN fa_categories c ON c.id = a.category_id
     LEFT JOIN fa_sub_categories sc ON sc.id = a.sub_category_id
@@ -64,7 +71,8 @@ const ASSET_SELECT = `
          AND at.record_id::text = a.id::text AND at.mime_type LIKE 'image/%'
        ORDER BY at.created_at DESC
        LIMIT 1
-    ) img ON true`;
+    ) img ON true
+    ${rbYearJoin(NEXT_PERIOD)}`;
 
 type Row = Record<string, unknown>;
 
@@ -77,6 +85,9 @@ export function mapAsset(r: Row): FaAsset {
   const method = r.depreciation_method as FaAsset["depreciation_method"];
   const status = r.status as FaAssetStatus;
   const life = num(r.useful_life_years);
+  const last = (r.last_depreciation_date as string | null) ?? null;
+  const start = String(r.depreciation_start_date ?? "");
+  const nextPeriod = start ? (last ? nextMonthStart(last) : monthBounds(start).start) : "";
   const monthly =
     status === "ACTIVE"
       ? monthlyDepreciation({
@@ -88,10 +99,11 @@ export function mapAsset(r: Row): FaAsset {
           accumulated,
           rebaseAmount: r.reval_base == null ? null : num(r.reval_base),
           rebaseMonths: r.reval_months == null ? null : Number(r.reval_months),
+          periodIndex: nextPeriod ? periodIndex(start, nextPeriod) : 0,
+          yearOpeningNbv: r.year_open_nbv == null ? null : num(r.year_open_nbv),
+          yearOpeningIndex: r.year_open_period && start ? periodIndex(start, String(r.year_open_period)) : null,
         })
       : 0;
-  const last = (r.last_depreciation_date as string | null) ?? null;
-  const start = String(r.depreciation_start_date ?? "");
   const next = monthly > 0 ? monthBounds(last ? nextMonthStart(last) : start).end : null;
 
   return {
@@ -133,6 +145,10 @@ export function mapAsset(r: Row): FaAsset {
     reval_months: r.reval_months == null ? null : Number(r.reval_months),
     last_depreciation_date: last,
     monthly_depreciation: monthly,
+    reducing_rate_used:
+      method === "REDUCING_BALANCE"
+        ? reducingRate({ cost: carrying, residual, usefulLifeYears: life, reducingRate: r.reducing_rate == null ? null : num(r.reducing_rate) })
+        : null,
     next_depreciation_date: next,
     serial_no: (r.serial_no as string) ?? null,
     model: (r.model as string) ?? null,
@@ -567,7 +583,18 @@ export const FaAssetService = {
     let accumulated = asset.accumulated_depreciation;
     const carrying = asset.carrying_cost;
     let periodStart = asset.last_depreciation_date ? nextMonthStart(asset.last_depreciation_date) : monthBounds(asset.depreciation_start_date).start;
+    // Reducing balance: the book value each depreciation year's charge is worked from
+    const startDate = asset.depreciation_start_date;
+    const revaluedOn = asset.last_revaluation_date;
+    let yearOpen: { nbv: number; idx: number } | null = null;
+    for (const p of postedRows) {
+      if (revaluedOn && `${p.period}-01` <= revaluedOn) continue;
+      const idx = periodIndex(startDate, p.period);
+      if (!yearOpen || Math.floor(idx / 12) !== Math.floor(yearOpen.idx / 12)) yearOpen = { nbv: p.opening_nbv, idx };
+    }
     for (let i = 0; i < 600; i++) {
+      const idx = periodIndex(startDate, periodStart);
+      if (yearOpen && Math.floor(idx / 12) !== Math.floor(yearOpen.idx / 12)) yearOpen = null;
       const amount = monthlyDepreciation({
         method: asset.depreciation_method,
         cost: carrying,
@@ -577,9 +604,13 @@ export const FaAssetService = {
         accumulated,
         rebaseAmount: asset.reval_base,
         rebaseMonths: asset.reval_months,
+        periodIndex: idx,
+        yearOpeningNbv: yearOpen?.nbv ?? null,
+        yearOpeningIndex: yearOpen?.idx ?? null,
       });
       if (amount <= 0) break;
       const opening = round2(carrying - accumulated);
+      if (!yearOpen) yearOpen = { nbv: opening, idx };
       accumulated = round2(accumulated + amount);
       out.push({
         period: periodStart.slice(0, 7),

@@ -37,7 +37,7 @@ const PAGE_SIZE = 25;
 
 const thisMonth = () => format(new Date(), "yyyy-MM");
 
-type Filters = { period: string; categoryId: string; locationId: string; method: string; search: string; show: "due" | "all" };
+type Filters = { period: string; categoryId: string; locationId: string; method: string; search: string; show: "due" | "due_only" | "posted" | "all" };
 
 type Pending = { kind: "draft" | "run" | "post" | "delete"; run?: FaDepreciationRun } | null;
 
@@ -100,8 +100,12 @@ export default function DepreciationView({ slug }: { slug: string }) {
 
   /* ---------------- state ---------------- */
 
+  /* The month's draft (if any) and its posted runs: assets added after a run are posted in a further run */
   const run = data?.run ?? null;
-  const posted = run?.status === "POSTED";
+  const postedRuns = useMemo(() => data?.postedRuns ?? [], [data]);
+  const partPosted = postedRuns.length > 0;
+  /** Every asset due this month is posted */
+  const posted = partPosted && !run && (data?.summary.dueCount ?? 0) === 0;
   const lines = data?.lines ?? [];
   const pages = Math.max(1, Math.ceil(lines.length / PAGE_SIZE));
   const shown = lines.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -110,8 +114,18 @@ export default function DepreciationView({ slug }: { slug: string }) {
   const checks = useMemo(() => {
     if (!data) return [];
     const list: { ok: boolean; text: string }[] = [];
-    if (posted) list.push({ ok: true, text: `${data.period.label} is posted (${run?.journal_entry_no ?? run?.run_no}).` });
-    else list.push({ ok: data.summary.dueCount > 0, text: data.summary.dueCount > 0 ? `${data.summary.dueCount} asset(s) due this month.` : "No assets are due this month." });
+    for (const r of postedRuns) {
+      list.push({ ok: true, text: `${r.run_no} posted (${r.journal_entry_no ?? "—"}): ${money.precise(r.total_amount)} on ${r.asset_count} asset(s).` });
+    }
+    if (partPosted) {
+      list.push(
+        data.summary.dueCount > 0
+          ? { ok: true, text: `${data.summary.dueCount} asset(s) still due: a further run posts only these.` }
+          : { ok: true, text: `Every asset due in ${data.period.label} is posted.` },
+      );
+    } else {
+      list.push({ ok: data.summary.dueCount > 0, text: data.summary.dueCount > 0 ? `${data.summary.dueCount} asset(s) due this month.` : "No assets are due this month." });
+    }
     if (data.summary.behindCount > 0) {
       list.push({
         ok: false,
@@ -125,7 +139,7 @@ export default function DepreciationView({ slug }: { slug: string }) {
     }
     if (filtered && !posted) list.push({ ok: true, text: "Filters only change this view: a run always covers every due asset." });
     return list;
-  }, [data, posted, run, filtered]);
+  }, [data, posted, postedRuns, partPosted, filtered, money]);
 
   const blocked = Boolean(data && (data.missingAccounts.length > 0 || data.summary.dueCount === 0));
 
@@ -221,8 +235,14 @@ export default function DepreciationView({ slug }: { slug: string }) {
     {
       label: "Monthly Depreciation",
       icon: "tabler:trending-down",
-      value: s ? money.full(posted ? s.postedAmount : s.dueAmount) : "—",
-      aside: s ? { text: posted ? "Posted" : run ? "Draft" : "Not run", tone: posted ? ("good" as const) : ("warn" as const) } : undefined,
+      value: s ? money.full(s.postedAmount + s.dueAmount) : "—",
+      aside: s
+        ? {
+            text: posted ? "Posted" : partPosted ? `${money.full(s.postedAmount)} posted` : run ? "Draft" : "Not run",
+            hint: partPosted && !posted ? `${money.full(s.dueAmount)} due` : undefined,
+            tone: posted ? ("good" as const) : ("warn" as const),
+          }
+        : undefined,
     },
     { label: "Accumulated Depreciation", icon: "tabler:stack-2", value: s ? money.full(s.accumulated) : "—" },
     { label: "Net Book Value", icon: "tabler:scale", value: s ? money.full(s.nbv) : "—" },
@@ -238,7 +258,9 @@ export default function DepreciationView({ slug }: { slug: string }) {
       title: runOptions.postToGl ? "Run and post depreciation?" : "Run depreciation?",
       label: runOptions.postToGl ? "Run & Post" : "Run",
       body: runOptions.postToGl
-        ? `${money.precise(s?.dueAmount ?? 0)} of depreciation on ${s?.dueCount ?? 0} assets will be posted to the G/L for ${data?.period.label ?? ""}. Posted months can't be run again.`
+        ? `${money.precise(s?.dueAmount ?? 0)} of depreciation on ${s?.dueCount ?? 0} assets will be posted to the G/L for ${data?.period.label ?? ""}.${
+            partPosted ? ` Assets already posted this month (${s?.postedCount ?? 0}) are left out.` : ""
+          } Each asset is depreciated once a month.`
         : `A draft run for ${data?.period.label ?? ""} will be created. Post it from "Post Journal" when it is checked.`,
     },
     post: {
@@ -272,7 +294,7 @@ export default function DepreciationView({ slug }: { slug: string }) {
             onClick={() => setPending({ kind: "draft" })}
             disabled={busy || !data || posted || blocked || !access.canCreate}
             className={btnSecondary}
-            title={posted ? "This month is posted" : run ? "Recalculate and replace the draft" : "Save a draft run"}
+            title={posted ? "Every due asset is posted" : run ? "Recalculate and replace the draft" : partPosted ? "Save a draft of a further run for the assets still due" : "Save a draft run"}
           >
             <Icon icon="tabler:device-floppy" className="text-emerald-600" />
             Save Draft
@@ -282,14 +304,20 @@ export default function DepreciationView({ slug }: { slug: string }) {
             onClick={() => setPending({ kind: "post" })}
             disabled={busy || !run || posted || Boolean(data?.missingAccounts.length) || !access.canPost}
             className={btnSecondary}
-            title={!run ? "Save a draft first" : posted ? "Already posted" : "Post the draft run to the G/L"}
+            title={!run ? "Save a draft first" : "Post the draft run to the G/L"}
           >
             <Icon icon="tabler:send" className="text-emerald-600" />
             Post Journal
           </button>
-          <button type="button" onClick={() => setPending({ kind: "run" })} disabled={busy || !data || posted || blocked || !access.canCreate} className={btnPrimary}>
+          <button
+            type="button"
+            onClick={() => setPending({ kind: "run" })}
+            disabled={busy || !data || posted || blocked || !access.canCreate}
+            className={btnPrimary}
+            title={partPosted && !posted ? "Run the assets still due this month" : undefined}
+          >
             <Icon icon="tabler:player-play" />
-            Run Depreciation
+            {partPosted && !posted ? "Run Remaining" : "Run Depreciation"}
           </button>
         </div>
       </div>
@@ -382,6 +410,8 @@ export default function DepreciationView({ slug }: { slug: string }) {
             onChange={(v) => applyFilters({ show: v as Filters["show"] })}
             options={[
               { value: "due", label: "Due & Posted" },
+              { value: "due_only", label: "Due Only" },
+              { value: "posted", label: "Posted Only" },
               { value: "all", label: "All Assets" },
             ]}
           />
@@ -416,10 +446,27 @@ export default function DepreciationView({ slug }: { slug: string }) {
         </div>
       )}
 
-      {posted && run && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-          <Icon icon="tabler:circle-check" className="shrink-0" />
-          {data?.period.label} was posted on {formatDate(run.posting_date)} as journal {run.journal_entry_no} ({money.precise(run.total_amount)}).
+      {partPosted && data && (
+        <div
+          className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${
+            posted ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"
+          }`}
+        >
+          <Icon icon={posted ? "tabler:circle-check" : "tabler:alert-triangle"} className="mt-0.5 shrink-0" />
+          <div>
+            {postedRuns.map((r) => (
+              <p key={r.id}>
+                {data.period.label}: {r.run_no} posted on {formatDate(r.posting_date)} as journal {r.journal_entry_no} ({money.precise(r.total_amount)},{" "}
+                {r.asset_count} asset{r.asset_count === 1 ? "" : "s"}).
+              </p>
+            ))}
+            {!posted && data.summary.dueCount > 0 && (
+              <p className="font-semibold">
+                {data.summary.dueCount} asset{data.summary.dueCount === 1 ? " is" : "s are"} still due ({money.precise(data.summary.dueAmount)}). Use{" "}
+                {run ? "Post Journal" : "Run Remaining"} to post {data.summary.dueCount === 1 ? "it" : "them"}; posted assets are left out.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
@@ -465,7 +512,13 @@ export default function DepreciationView({ slug }: { slug: string }) {
                 ) : shown.length === 0 ? (
                   <tr>
                     <td colSpan={12} className="py-12 text-center text-slate-400">
-                      {filters.show === "due" ? "No assets are due or posted for this month." : "No depreciable assets found."}
+                      {filters.show === "due"
+                        ? "No assets are due or posted for this month."
+                        : filters.show === "due_only"
+                          ? "No assets are still due for this month."
+                          : filters.show === "posted"
+                            ? "No assets are posted for this month yet."
+                            : "No depreciable assets found."}
                     </td>
                   </tr>
                 ) : (

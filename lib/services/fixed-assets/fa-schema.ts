@@ -169,8 +169,10 @@ CREATE TABLE IF NOT EXISTS fa_depreciation_runs (
   CONSTRAINT fa_depreciation_runs_period CHECK (period_end >= period_start)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS fa_depreciation_runs_no_uq ON fa_depreciation_runs (company_id, run_no);
--- one run per month (a draft is replaced when the month is run again)
-CREATE UNIQUE INDEX IF NOT EXISTS fa_depreciation_runs_period_uq ON fa_depreciation_runs (company_id, period_start);
+-- a month can have several posted runs (assets added after a run are posted in a further run),
+-- but only one draft (a draft is replaced when the month is run again)
+CREATE UNIQUE INDEX IF NOT EXISTS fa_depreciation_runs_draft_uq ON fa_depreciation_runs (company_id, period_start) WHERE status = 'DRAFT';
+CREATE INDEX IF NOT EXISTS fa_depreciation_runs_period_idx ON fa_depreciation_runs (company_id, period_start);
 
 CREATE TABLE IF NOT EXISTS fa_depreciation_entries (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -262,6 +264,24 @@ export const FA_SEQUENCES = {
   revaluation: { module: "fa_revaluation", name: "Asset Revaluation", prefix: "REV-", padding: 4 },
 } as const;
 
+/** Several runs a month: replaces the one-run-per-month index (scripts/sql/2026-12-30_fa_partial_runs.sql). */
+export const FA_PARTIAL_RUNS_SQL = `
+DROP INDEX IF EXISTS fa_depreciation_runs_period_uq;
+CREATE UNIQUE INDEX IF NOT EXISTS fa_depreciation_runs_draft_uq ON fa_depreciation_runs (company_id, period_start) WHERE status = 'DRAFT';
+CREATE INDEX IF NOT EXISTS fa_depreciation_runs_period_idx ON fa_depreciation_runs (company_id, period_start);
+`;
+
+/** Fixed Assets settings: one row per company (Setup › Fixed Assets › Settings). */
+export const FA_SETTINGS_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS fa_settings (
+  company_id uuid PRIMARY KEY,
+  first_depreciation_month text NOT NULL DEFAULT 'PURCHASE_MONTH'
+    CHECK (first_depreciation_month IN ('PURCHASE_MONTH', 'NEXT_MONTH')),
+  updated_by uuid,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+`;
+
 let ready: Promise<void> | null = null;
 
 /** Creates the Fixed Assets tables once per server process. */
@@ -273,6 +293,12 @@ export function ensureFixedAssetSchema(): Promise<void> {
       // Revaluation columns / tables (fa-revaluation-schema.ts)
       const reval = await pool.query(`SELECT to_regclass('public.fa_revaluation_lines') IS NOT NULL AS ok`);
       if (!reval.rows[0]?.ok) await pool.query(FA_REVALUATION_SCHEMA_SQL);
+      const runs = await pool.query(
+        `SELECT to_regclass('public.fa_depreciation_runs_period_uq') IS NOT NULL OR to_regclass('public.fa_depreciation_runs_draft_uq') IS NULL AS stale`,
+      );
+      if (runs.rows[0]?.stale) await pool.query(FA_PARTIAL_RUNS_SQL);
+      const settings = await pool.query(`SELECT to_regclass('public.fa_settings') IS NOT NULL AS ok`);
+      if (!settings.rows[0]?.ok) await pool.query(FA_SETTINGS_SCHEMA_SQL);
     })().catch((error: unknown) => {
       ready = null;
       throw error;

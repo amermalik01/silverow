@@ -167,53 +167,37 @@ export function nextMonthStart(date: string): string {
 /* Depreciation maths                                                  */
 /* ------------------------------------------------------------------ */
 
-export type DepreciationBasis = {
-  method: "STRAIGHT_LINE" | "REDUCING_BALANCE" | "NONE";
-  cost: number;
-  residual: number;
-  usefulLifeYears: number;
-  /** Annual % for reducing balance; when empty a rate is derived from life and residual. */
-  reducingRate: number | null;
-  /** Depreciated so far (opening + posted runs). */
-  accumulated: number;
-  /**
-   * Straight line after a revaluation: the carrying amount at the revaluation and the months
-   * left then. The monthly charge becomes (rebaseAmount − residual) / rebaseMonths.
-   */
-  rebaseAmount?: number | null;
-  rebaseMonths?: number | null;
-};
-
-/** Annual reducing-balance rate (%): the given one, or the rate that reaches the residual over the life. */
-export function reducingRate(b: Pick<DepreciationBasis, "cost" | "residual" | "usefulLifeYears" | "reducingRate">): number {
-  if (b.reducingRate && b.reducingRate > 0) return b.reducingRate;
-  const life = Math.max(b.usefulLifeYears, 0.0833);
-  if (b.cost <= 0) return 0;
-  const floor = Math.max(b.residual, b.cost * 0.01); // a zero residual would never be reached
-  return round2((1 - Math.pow(floor / b.cost, 1 / life)) * 100);
-}
+export {
+  derivedReducingRate,
+  firstDepreciationDate,
+  monthIndex,
+  monthlyDepreciation,
+  periodIndex,
+  reducingRate,
+  type DepreciationBasis,
+  type FaFirstMonthRule,
+} from "@/lib/fixed-assets/depreciation";
 
 /**
- * Depreciation for one month. Straight line: (cost − residual) / months of life
- * (after a revaluation: (revalued amount − residual) / months left at the revaluation).
- * Reducing balance: opening NBV × annual rate / 12. Never takes the NBV below the residual.
+ * Reducing balance (see lib/fixed-assets/depreciation.ts): a LEFT JOIN LATERAL on asset `a`
+ * giving the book value the current depreciation year's charge is worked from —
+ * `ry.year_open_nbv` and `ry.year_open_period` — for the month starting at the SQL date
+ * expression `period`. That is the first posted month of the depreciation year (12 months
+ * from the first depreciation month) before `period`, after any revaluation. No row: the
+ * month charged opens the year.
  */
-export function monthlyDepreciation(b: DepreciationBasis): number {
-  if (b.method === "NONE") return 0;
-  const nbv = b.cost - b.accumulated;
-  const room = round2(nbv - b.residual);
-  if (room <= 0) return 0;
-  let amount: number;
-  if (b.method === "STRAIGHT_LINE") {
-    if (b.rebaseMonths != null && b.rebaseAmount != null) {
-      // Revalued: no months left means nothing more to depreciate
-      amount = b.rebaseMonths > 0 ? (b.rebaseAmount - b.residual) / b.rebaseMonths : 0;
-    } else {
-      const months = Math.max(1, Math.round(b.usefulLifeYears * 12));
-      amount = (b.cost - b.residual) / months;
-    }
-  } else {
-    amount = (nbv * reducingRate(b)) / 100 / 12;
-  }
-  return round2(Math.min(Math.max(0, amount), room));
+export function rbYearJoin(period: string): string {
+  const monthNo = (d: string) => `(EXTRACT(YEAR FROM ${d})::int * 12 + EXTRACT(MONTH FROM ${d})::int)`;
+  const diff = `GREATEST(${monthNo(period)} - ${monthNo("a.depreciation_start_date")}, 0)`;
+  const yearStart = `(date_trunc('month', a.depreciation_start_date) + make_interval(months => (${diff} / 12) * 12))::date`;
+  return `
+    LEFT JOIN LATERAL (
+      SELECT ye.opening_nbv::float8 AS year_open_nbv, ye.period_start::text AS year_open_period
+        FROM fa_depreciation_entries ye
+       WHERE ye.company_id = a.company_id AND ye.asset_id = a.id AND ye.status = 'POSTED'
+         AND ye.period_start >= ${yearStart} AND ye.period_start < ${period}
+         AND (a.last_revaluation_date IS NULL OR ye.period_start > a.last_revaluation_date)
+       ORDER BY ye.period_start
+       LIMIT 1
+    ) ry ON a.depreciation_method = 'REDUCING_BALANCE'`;
 }

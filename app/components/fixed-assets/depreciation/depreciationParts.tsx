@@ -62,26 +62,43 @@ export function RunSummaryCard({
   checks: { ok: boolean; text: string }[];
 }) {
   const run = data?.run ?? null;
+  const postedRuns = data?.postedRuns ?? [];
+  const badge = (posted: boolean) => (
+    <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${posted ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
+      {posted ? "Posted" : "Draft"}
+    </span>
+  );
   const rows: [string, ReactNode][] = [
     ["Period", data?.period.label ?? "—"],
     ["Assets Due", (data?.summary.dueCount ?? 0).toLocaleString("en-GB")],
     ["Depreciation Amount", money.precise(data?.summary.dueAmount ?? 0)],
-    ["Already Posted", money.precise(data?.summary.postedAmount ?? 0)],
     [
-      "Run",
-      run ? (
-        <span className="text-right">
-          <span className="font-semibold">{run.run_no}</span>{" "}
-          <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${run.status === "POSTED" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
-            {run.status === "POSTED" ? "Posted" : "Draft"}
-          </span>
-        </span>
-      ) : (
-        <span className="text-slate-400">Not run yet</span>
-      ),
+      "Already Posted",
+      postedRuns.length
+        ? `${money.precise(data?.summary.postedAmount ?? 0)} · ${data?.summary.postedCount ?? 0} asset${data?.summary.postedCount === 1 ? "" : "s"}`
+        : money.precise(0),
     ],
   ];
-  if (run?.journal_entry_no) rows.push(["Journal Entry", <span key="je" className="font-mono font-semibold text-emerald-800">{run.journal_entry_no}</span>]);
+  // Posted runs of the month (with their journals), then the draft of a further run
+  postedRuns.forEach((r, i) =>
+    rows.push([
+      postedRuns.length > 1 ? `Run ${i + 1}` : "Run",
+      <span key={r.id} className="text-right">
+        <span className="font-semibold">{r.run_no}</span> {badge(true)}
+        {r.journal_entry_no && <span className="block font-mono text-xs font-semibold text-emerald-800">{r.journal_entry_no}</span>}
+      </span>,
+    ]),
+  );
+  if (run) {
+    rows.push([
+      postedRuns.length ? "Further Run" : "Run",
+      <span key="draft" className="text-right">
+        <span className="font-semibold">{run.run_no}</span> {badge(false)}
+      </span>,
+    ]);
+  } else if (!postedRuns.length) {
+    rows.push(["Run", <span key="none" className="text-slate-400">Not run yet</span>]);
+  }
 
   const toggle = (key: keyof RunOptions) => onOptions({ ...options, [key]: !options[key] });
 

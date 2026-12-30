@@ -8,8 +8,14 @@ import { z } from "zod";
 
 import { EMPLOYEE_NAME } from "@/lib/services/hr/hr-scope";
 import { faCategorySchema, faListItemSchema, faSubCategorySchema } from "@/lib/validations/fixed-asset.schema";
-import type { FaCategory, FaListItem, FaListType, FaSubCategory } from "@/types/fixed-asset";
+import type { FaCategory, FaListItem, FaListType, FaSettings, FaSubCategory } from "@/types/fixed-asset";
 import { FixedAssetError, query, withTransaction } from "./fa-common";
+
+const DEFAULT_SETTINGS: FaSettings = { first_depreciation_month: "PURCHASE_MONTH" };
+
+const faSettingsSchema = z.object({
+  first_depreciation_month: z.enum(["PURCHASE_MONTH", "NEXT_MONTH"], { message: "Choose when depreciation starts." }),
+});
 
 const isUniqueViolation = (e: unknown) => typeof e === "object" && e !== null && (e as { code?: string }).code === "23505";
 
@@ -125,6 +131,26 @@ export const FaSetupService = {
       const r = await c.query(`DELETE FROM fa_setup_lists WHERE company_id = $1 AND list_type = $2 AND id = $3`, [companyId, type, id]);
       if (!r.rowCount) throw new FixedAssetError(`${FA_LIST_TYPES[type]} not found.`, 404);
     });
+  },
+
+  /* ---------------------------------------------------------- settings */
+
+  /** The company's Fixed Assets settings (defaults when none are saved). */
+  async getSettings(companyId: string): Promise<FaSettings> {
+    const rows = await query<FaSettings>(`SELECT first_depreciation_month FROM fa_settings WHERE company_id = $1`, [companyId]);
+    return rows[0] ? { ...DEFAULT_SETTINGS, ...rows[0] } : { ...DEFAULT_SETTINGS };
+  },
+
+  async saveSettings(companyId: string, userId: string | null, raw: unknown): Promise<FaSettings> {
+    const data = parse(faSettingsSchema, raw);
+    await query(
+      `INSERT INTO fa_settings (company_id, first_depreciation_month, updated_by, updated_at)
+       VALUES ($1, $2, $3, now())
+       ON CONFLICT (company_id) DO UPDATE SET first_depreciation_month = EXCLUDED.first_depreciation_month,
+              updated_by = EXCLUDED.updated_by, updated_at = now()`,
+      [companyId, data.first_depreciation_month, userId],
+    );
+    return FaSetupService.getSettings(companyId);
   },
 
   /* ---------------------------------------------------------- categories */

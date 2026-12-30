@@ -100,6 +100,12 @@ export const FA_DISPOSAL_TYPE_LABELS: Record<FaDisposalType, string> = {
 
 export type FaListItem = { id: string; list_type: FaListType; code: string | null; name: string; is_active: boolean };
 
+/** Setup › Fixed Assets › Settings. */
+export type FaSettings = {
+  /** PURCHASE_MONTH: a full month's depreciation in the month bought · NEXT_MONTH: starts the month after. */
+  first_depreciation_month: "PURCHASE_MONTH" | "NEXT_MONTH";
+};
+
 export type FaCategory = {
   id: string;
   code: string | null;
@@ -172,6 +178,8 @@ export type FaAsset = {
   last_depreciation_date: string | null;
   /** Depreciation for the next month at today's values. */
   monthly_depreciation: number;
+  /** Reducing balance: the annual rate in use (the one entered, or worked out from the life). */
+  reducing_rate_used: number | null;
   next_depreciation_date: string | null;
   serial_no: string | null;
   model: string | null;
@@ -333,13 +341,18 @@ export type FaDepreciationSchedule = {
     dueCount: number;
     dueAmount: number;
     postedAmount: number;
+    /** Assets already depreciated for the month (by any posted run). */
+    postedCount: number;
     /** Assets waiting for an earlier month to be run, and the earliest such month (YYYY-MM). */
     behindCount: number;
     behindFrom: string | null;
     accumulated: number;
     nbv: number;
   };
+  /** The month's draft run, if any. */
   run: FaDepreciationRun | null;
+  /** Runs posted for the month, oldest first (a further run posts assets added after one). */
+  postedRuns: FaDepreciationRun[];
   currencyCode: string;
   journalPreview: FaJournalPreviewLine[];
   /** Categories with due assets but no expense / accumulated depreciation account. */

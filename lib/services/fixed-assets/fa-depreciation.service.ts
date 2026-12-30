@@ -14,6 +14,8 @@ import {
   addHistory,
   monthBounds,
   monthlyDepreciation,
+  periodIndex,
+  rbYearJoin,
   nextMonthStart,
   nextNumber,
   num,
@@ -24,13 +26,16 @@ import {
 } from "./fa-common";
 import { postFaJournal, type FaGlLine } from "./fa-gl";
 
+export type FaScheduleShow = "due" | "due_only" | "posted" | "all";
+export const FA_SCHEDULE_SHOW: FaScheduleShow[] = ["due", "due_only", "posted", "all"];
+
 export type FaScheduleFilters = {
   categoryId?: string | null;
   locationId?: string | null;
   method?: string | null;
   search?: string | null;
-  /** due: due + posted this period · all: every depreciable asset */
-  show?: "due" | "all";
+  /** due: due + posted this period · due_only: not yet depreciated this period · posted · all: every depreciable asset */
+  show?: FaScheduleShow;
 };
 
 const RUN_SELECT = `
@@ -61,6 +66,8 @@ type AssetRow = {
   posted_amount: number | null;
   posted_accumulated: number | null;
   posted_opening: number | null;
+  year_open_nbv: number | null;
+  year_open_period: string | null;
 };
 
 async function assetsForPeriod(client: PoolClient | null, companyId: string, period: { start: string; end: string }, f: FaScheduleFilters) {
@@ -91,12 +98,14 @@ async function assetsForPeriod(client: PoolClient | null, companyId: string, per
            a.accumulated_depreciation::float8 AS accumulated_depreciation,
            a.depreciation_start_date::text AS depreciation_start_date, a.last_depreciation_date::text AS last_depreciation_date,
            img.file_path AS image_url,
-           pe.amount::float8 AS posted_amount, pe.accumulated_after::float8 AS posted_accumulated, pe.opening_nbv::float8 AS posted_opening
+           pe.amount::float8 AS posted_amount, pe.accumulated_after::float8 AS posted_accumulated, pe.opening_nbv::float8 AS posted_opening,
+           ry.year_open_nbv, ry.year_open_period
       FROM fa_assets a
       JOIN fa_categories c ON c.id = a.category_id
       LEFT JOIN fa_setup_lists loc ON loc.id = a.location_id
       LEFT JOIN fa_depreciation_entries pe
         ON pe.asset_id = a.id AND pe.period_start = $2::date AND pe.status = 'POSTED'
+      ${rbYearJoin("$2::date")}
       LEFT JOIN LATERAL (
         SELECT at.file_path FROM attachments at
          WHERE at.company_id = a.company_id AND at.module = 'fixed_asset'
@@ -147,6 +156,9 @@ function lineFor(a: AssetRow, period: { start: string; end: string }): FaDepreci
     accumulated: num(a.accumulated_depreciation),
     rebaseAmount: a.reval_base == null ? null : num(a.reval_base),
     rebaseMonths: a.reval_months == null ? null : Number(a.reval_months),
+    periodIndex: periodIndex(a.depreciation_start_date, period.start),
+    yearOpeningNbv: a.year_open_nbv == null ? null : num(a.year_open_nbv),
+    yearOpeningIndex: a.year_open_period ? periodIndex(a.depreciation_start_date, a.year_open_period) : null,
   });
   const opening = round2(num(a.purchase_cost) - num(a.accumulated_depreciation));
   const startsLater = a.depreciation_start_date > period.end;
@@ -227,14 +239,24 @@ export const FaDepreciationService = {
   async schedule(companyId: string, periodValue: string, filters: FaScheduleFilters = {}): Promise<FaDepreciationSchedule> {
     const period = monthBounds(periodValue);
     const assets = await assetsForPeriod(null, companyId, period, filters);
-    let lines = assets.map((a) => lineFor(a, period));
-    if ((filters.show ?? "due") === "due") lines = lines.filter((l) => l.state === "DUE" || l.state === "POSTED" || l.state === "BEHIND");
-    const behindLines = lines.filter((l) => l.state === "BEHIND");
+    const all = assets.map((a) => lineFor(a, period));
+    const show = filters.show ?? "due";
+    const lines =
+      show === "all"
+        ? all
+        : all.filter((l) =>
+            show === "posted" ? l.state === "POSTED" : show === "due_only" ? l.state === "DUE" || l.state === "BEHIND" : l.state !== "SCHEDULED" && l.state !== "COMPLETE",
+          );
+    // Totals and the run cover every asset, whichever are shown
+    const behindLines = all.filter((l) => l.state === "BEHIND");
     const behindFrom = behindLines.map((l) => l.next_run ?? "").filter(Boolean).sort()[0] ?? null;
 
-    const due = lines.filter((l) => l.state === "DUE");
+    const due = all.filter((l) => l.state === "DUE");
     const { preview, missing } = await journalLines(null, companyId, due, periodLabel(period.start));
-    const runs = await query<FaDepreciationRun>(`${RUN_SELECT} WHERE company_id = $1 AND period_start = $2::date`, [companyId, period.start]);
+    const runs = await query<FaDepreciationRun>(`${RUN_SELECT} WHERE company_id = $1 AND period_start = $2::date ORDER BY created_at`, [
+      companyId,
+      period.start,
+    ]);
     const totals = await query(
       `SELECT COALESCE(SUM(accumulated_depreciation), 0)::float8 AS accumulated, COALESCE(SUM(net_book_value), 0)::float8 AS nbv,
               (SELECT bc.code FROM company_currencies bcc JOIN currencies bc ON bc.id = bcc.currency_id
@@ -249,21 +271,23 @@ export const FaDepreciationService = {
       summary: {
         dueCount: due.length,
         dueAmount: round2(due.reduce((s, l) => s + l.amount, 0)),
-        postedAmount: round2(lines.filter((l) => l.state === "POSTED").reduce((s, l) => s + l.amount, 0)),
+        postedAmount: round2(all.filter((l) => l.state === "POSTED").reduce((s, l) => s + l.amount, 0)),
+        postedCount: all.filter((l) => l.state === "POSTED").length,
         behindCount: behindLines.length,
         behindFrom: behindFrom ? behindFrom.slice(0, 7) : null,
         accumulated: num(totals[0]?.accumulated),
         nbv: num(totals[0]?.nbv),
       },
       currencyCode: (totals[0]?.currency_code as string) || "GBP",
-      run: runs[0] ?? null,
+      run: runs.find((r) => r.status === "DRAFT") ?? null,
+      postedRuns: runs.filter((r) => r.status === "POSTED"),
       journalPreview: preview,
       missingAccounts: missing,
     };
   },
 
   async listRuns(companyId: string, limit = 24): Promise<FaDepreciationRun[]> {
-    return query<FaDepreciationRun>(`${RUN_SELECT} WHERE company_id = $1 ORDER BY period_start DESC LIMIT $2`, [companyId, limit]);
+    return query<FaDepreciationRun>(`${RUN_SELECT} WHERE company_id = $1 ORDER BY period_start DESC, created_at DESC LIMIT $2`, [companyId, limit]);
   },
 
   async getRun(companyId: string, id: string) {
@@ -281,7 +305,11 @@ export const FaDepreciationService = {
     return { run: runs[0], entries };
   },
 
-  /** Draft run for the month (replaces an earlier draft of the same month). */
+  /**
+   * Draft run for the month (replaces an earlier draft of the same month). Covers the assets
+   * due and not yet depreciated for the month, so after a posted run a further run picks up
+   * assets added or brought up to date since.
+   */
   async createRun(actor: FaActor, raw: unknown): Promise<FaDepreciationRun> {
     const parsed = faDepreciationRunSchema.safeParse(raw);
     if (!parsed.success) throw new FixedAssetError(parsed.error.issues[0]?.message ?? "Invalid run.", 422);
@@ -290,18 +318,24 @@ export const FaDepreciationService = {
 
     return withTransaction(async (c) => {
       await c.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext('fa_depreciation'))`, [actor.companyId]);
-      const existing = await c.query(`SELECT id, status, run_no FROM fa_depreciation_runs WHERE company_id = $1 AND period_start = $2::date`, [
-        actor.companyId,
-        period.start,
-      ]);
-      if (existing.rows[0]?.status === "POSTED") {
-        throw new FixedAssetError(`Depreciation for ${periodLabel(period.start)} is already posted (${existing.rows[0].run_no}).`, 409);
-      }
+      const existing = await c.query(
+        `SELECT id, status, run_no FROM fa_depreciation_runs WHERE company_id = $1 AND period_start = $2::date AND status = 'DRAFT'`,
+        [actor.companyId, period.start],
+      );
       if (existing.rows.length) await c.query(`DELETE FROM fa_depreciation_runs WHERE id = $1`, [existing.rows[0].id]);
 
       const assets = await assetsForPeriod(c, actor.companyId, period, {});
-      const due = assets.map((a) => lineFor(a, period)).filter((l) => l.state === "DUE" && l.amount > 0);
-      if (!due.length) throw new FixedAssetError(`No assets are due for depreciation in ${periodLabel(period.start)}.`, 422);
+      const lines = assets.map((a) => lineFor(a, period));
+      const due = lines.filter((l) => l.state === "DUE" && l.amount > 0);
+      if (!due.length) {
+        const posted = lines.some((l) => l.state === "POSTED");
+        throw new FixedAssetError(
+          posted
+            ? `Every asset due in ${periodLabel(period.start)} is already posted.`
+            : `No assets are due for depreciation in ${periodLabel(period.start)}.`,
+          422,
+        );
+      }
 
       const runNo = existing.rows[0]?.run_no ?? (await nextNumber(c, actor.companyId, "depreciation"));
       const total = round2(due.reduce((s, l) => s + l.amount, 0));

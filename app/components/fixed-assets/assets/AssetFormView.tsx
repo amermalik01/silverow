@@ -16,7 +16,9 @@ import AttachmentsTab from "@/app/components/shared/AttachmentsTab";
 import { useAttachmentUpload } from "@/app/components/shared/AttachmentPicker";
 import { DatePicker } from "@/components/ui/date-picker";
 import type { FaAsset, FaDepreciationMethod, FaHistoryEntry, FaScheduleRow, FaSubCategory } from "@/types/fixed-asset";
+import type { FaSettings } from "@/types/fixed-asset";
 import { FA_METHOD_LABELS } from "@/types/fixed-asset";
+import { derivedReducingRate, firstDepreciationDate, monthlyDepreciation, type FaFirstMonthRule } from "@/lib/fixed-assets/depreciation";
 
 import {
   AssetStatusBadge,
@@ -119,13 +121,6 @@ function fromAsset(a: FaAsset): FormState {
   };
 }
 
-/** First day of the month after a date (the usual start of depreciation). */
-function nextMonthStart(date: string): string {
-  const d = parseISO(date);
-  if (Number.isNaN(d.getTime())) return date;
-  return format(new Date(d.getFullYear(), d.getMonth() + 1, 1), "yyyy-MM-dd");
-}
-
 export default function AssetFormView({ slug, assetId, initialMode = "view" }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -149,6 +144,8 @@ export default function AssetFormView({ slug, assetId, initialMode = "view" }: P
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [supplierOpen, setSupplierOpen] = useState(false);
   const [defaultsTouched, setDefaultsTouched] = useState(false);
+  /* Setup › Fixed Assets › Settings: the default depreciation start for a purchase date */
+  const [firstMonthRule, setFirstMonthRule] = useState<FaFirstMonthRule>("PURCHASE_MONTH");
 
   const [schedule, setSchedule] = useState<FaScheduleRow[]>([]);
   const [history, setHistory] = useState<FaHistoryEntry[]>([]);
@@ -170,6 +167,24 @@ export default function AssetFormView({ slug, assetId, initialMode = "view" }: P
   const fmt = useMemo(() => makeFaMoney(currency), [currency]);
 
   /* ---------------- load ---------------- */
+
+  useEffect(() => {
+    if (isEdit) return;
+    let cancelled = false;
+    faFetch<FaSettings>("/api/setup/fixed-assets/settings")
+      .then((s) => {
+        if (cancelled) return;
+        setFirstMonthRule(s.first_depreciation_month);
+        // New asset not yet touched: start date follows the company's rule
+        setForm((f) => ({ ...f, depreciation_start_date: firstDepreciationDate(f.purchase_date, s.first_depreciation_month) }));
+      })
+      .catch(() => {
+        /* keep the default: depreciation starts in the month of purchase */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isEdit]);
 
   const loadAsset = useCallback(async () => {
     if (!assetId) return;
@@ -269,6 +284,11 @@ export default function AssetFormView({ slug, assetId, initialMode = "view" }: P
   };
 
   const hasPostedDepreciation = Boolean(asset && asset.last_depreciation_date);
+  /* Rate used when Annual Rate is left empty, shown greyed in the field */
+  const derivedRate =
+    asset && !form.reducing_rate && asset.reducing_rate == null && asset.reducing_rate_used != null && readOnly
+      ? asset.reducing_rate_used
+      : derivedReducingRate(Number(form.purchase_cost) || 0, Number(form.residual_value) || 0, Number(form.useful_life_years) || 0);
   const lockDepreciation = readOnly || hasPostedDepreciation || asset?.status === "DISPOSED";
 
   const validate = (): boolean => {
@@ -724,7 +744,7 @@ export default function AssetFormView({ slug, assetId, initialMode = "view" }: P
                     onChange={(d) => {
                       const v = d ? format(d, "yyyy-MM-dd") : "";
                       set("purchase_date", v);
-                      if (v && !isEdit && !defaultsTouched) set("depreciation_start_date", nextMonthStart(v));
+                      if (v && !isEdit && !defaultsTouched) set("depreciation_start_date", firstDepreciationDate(v, firstMonthRule));
                     }}
                   />
                 </Field>
@@ -804,7 +824,8 @@ export default function AssetFormView({ slug, assetId, initialMode = "view" }: P
                       value={form.reducing_rate}
                       disabled={lockDepreciation}
                       onChange={(e) => touchDefaults("reducing_rate", e.target.value)}
-                      placeholder="Worked out from the life"
+                      placeholder={derivedRate > 0 ? `${derivedRate.toFixed(2)} (from the life)` : "Worked out from the life"}
+                      title={form.reducing_rate ? undefined : "Left empty, the rate that takes the cost down to the residual value over the useful life is used."}
                       className={inputClass}
                     />
                   </Field>
@@ -957,8 +978,15 @@ function BookValue({ form, asset, money }: { form: FormState; asset: FaAsset | n
     const life = Number(form.useful_life_years) || 0;
     if (form.depreciation_method === "STRAIGHT_LINE" && life > 0) monthly = depreciable / (life * 12);
     else if (form.depreciation_method === "REDUCING_BALANCE" && life > 0 && cost > 0) {
-      const rate = form.reducing_rate ? Number(form.reducing_rate) / 100 : 1 - Math.pow(Math.max(residual, cost * 0.01) / cost, 1 / life);
-      monthly = Math.min((nbv * rate) / 12, Math.max(0, nbv - residual));
+      monthly = monthlyDepreciation({
+        method: "REDUCING_BALANCE",
+        cost,
+        residual,
+        usefulLifeYears: life,
+        reducingRate: form.reducing_rate ? Number(form.reducing_rate) : null,
+        accumulated,
+        periodIndex: 0,
+      });
     }
   }
 

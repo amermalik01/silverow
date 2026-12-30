@@ -22,7 +22,8 @@ import type { FaDepreciationMethod } from "@/types/fixed-asset";
 import type { ImportResult, ImportRow } from "@/types/import";
 
 import { FaAssetService } from "./fa-asset.service";
-import { ensureFaSequences, FixedAssetError, type FaActor } from "./fa-common";
+import { ensureFaSequences, firstDepreciationDate, FixedAssetError, type FaActor } from "./fa-common";
+import { FaSetupService } from "./fa-setup.service";
 import { ensureFixedAssetSchema, FA_SEQUENCES } from "./fa-schema";
 
 export const FA_IMPORT_TARGETS = [FA_IMPORT_TARGET] as const;
@@ -165,12 +166,6 @@ function day(v: Values, label: string): string | null {
   return value;
 }
 
-function nextMonthStart(date: string): string {
-  const [y, m] = date.split("-").map(Number);
-  const next = new Date(Date.UTC(y, m, 1));
-  return next.toISOString().slice(0, 10);
-}
-
 /* ------------------------------------------------------------------ import */
 
 export async function importFixedAssetRows(
@@ -188,6 +183,8 @@ export async function importFixedAssetRows(
   await ensureFixedAssetSchema();
   await ensureFaSequences(user.companyId);
   const actor: FaActor = { companyId: user.companyId, userId: user.userId, userName: user.userName };
+  // No start date in the file: the company's rule (Setup › Fixed Assets › Settings)
+  const { first_depreciation_month: firstMonth } = await FaSetupService.getSettings(user.companyId);
   const assetRows = rows.filter((r) => normalise(r.sheet) === normalise(FA_IMPORT_SHEET));
 
   return runAllOrNothing(target, assetRows, events, (client) => {
@@ -241,7 +238,7 @@ export async function importFixedAssetRows(
         const life = num(v, FA_COL.life) ?? old?.useful_life_years ?? category.default_useful_life_years;
         const rate = num(v, FA_COL.rate) ?? old?.reducing_rate ?? category.default_reducing_rate;
         const residual = num(v, FA_COL.residual) ?? old?.residual_value ?? Math.round(cost * (Number(category.default_residual_percent) || 0)) / 100;
-        const startDate = day(v, FA_COL.startDate) ?? old?.depreciation_start_date ?? nextMonthStart(purchaseDate);
+        const startDate = day(v, FA_COL.startDate) ?? old?.depreciation_start_date ?? firstDepreciationDate(purchaseDate, firstMonth);
         const opening = num(v, FA_COL.opening) ?? old?.opening_accumulated_depreciation ?? 0;
         const activeText = text(v[FA_COL.active]);
 

@@ -108,7 +108,7 @@ export function faImportTemplate(options: FaImportOptions = {}): ImportTemplate 
             label: FA_COL.startDate,
             kind: "date",
             example: "2025-05-01",
-            hint: "Empty starts on the 1st of the month after the purchase",
+            hint: "Empty follows Setup › Fixed Assets › Settings (default: the purchase date)",
           },
           {
             label: FA_COL.opening,

@@ -1,5 +1,5 @@
 // app/components/setup/fixed-assets/FixedAssetSetupForm.tsx
-// Setup › Fixed Assets: categories (with G/L accounts), sub-categories, locations and departments.
+// Setup › Fixed Assets: categories (with G/L accounts), sub-categories, locations, departments and settings.
 
 "use client";
 
@@ -10,9 +10,10 @@ import SetupDataGrid from "@/app/components/setup/SetupDataGrid";
 import { setupConfig } from "@/app/config/setupConfig";
 
 import FaCategorySetup from "./FaCategorySetup";
+import FaSettingsSetup from "./FaSettingsSetup";
 import FaSubCategorySetup from "./FaSubCategorySetup";
 
-type TabType = "categories" | "sub_categories" | "locations" | "departments";
+type TabType = "categories" | "sub_categories" | "locations" | "departments" | "settings";
 
 const tabs: { id: TabType; label: string; icon: string; hint: string }[] = [
   {
@@ -38,6 +39,12 @@ const tabs: { id: TabType; label: string; icon: string; hint: string }[] = [
     label: "Departments",
     icon: "solar:users-group-rounded-linear",
     hint: "Departments responsible for assets; used on the asset form and transfers.",
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    icon: "solar:settings-linear",
+    hint: "Company-wide Fixed Assets rules, such as when depreciation starts.",
   },
 ];
 
@@ -92,6 +99,7 @@ export default function FixedAssetSetupForm() {
         {activeTab === "sub_categories" && <FaSubCategorySetup />}
         {activeTab === "locations" && <SetupDataGrid key="locations" {...setupConfig.faLocations} />}
         {activeTab === "departments" && <SetupDataGrid key="departments" {...setupConfig.faDepartments} />}
+        {activeTab === "settings" && <FaSettingsSetup />}
       </div>
     </div>
   );
