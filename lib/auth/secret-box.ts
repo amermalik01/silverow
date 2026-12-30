@@ -16,7 +16,7 @@ function key(): Buffer {
   }
   const secret = process.env.NEXTAUTH_SECRET;
   if (!secret) throw new Error("Set MFA_ENCRYPTION_KEY (or NEXTAUTH_SECRET) to use two-factor authentication");
-  return createHash("sha256").update(`silverow-mfa:${secret}`).digest();
+  return createHash("sha256").update(`silvin-mfa:${secret}`).digest();
 }
 
 /** "v1:<iv>:<tag>:<data>", base64url parts. */

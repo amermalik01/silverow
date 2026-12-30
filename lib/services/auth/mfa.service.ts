@@ -31,7 +31,7 @@ export class MfaError extends Error {
   }
 }
 
-const ISSUER = "Silverow";
+const ISSUER = "Silvin";
 const PENDING_MINUTES = 15;
 const TICKET_MINUTES = 5;
 const TICKET_TRIES = 5;

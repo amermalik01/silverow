@@ -147,7 +147,7 @@ export default function TwoFactorCard({ email, slug }: { email: string; slug: st
     const url = URL.createObjectURL(new Blob([codesText()], { type: "text/plain" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "silverow-recovery-codes.txt";
+    a.download = "silvin-recovery-codes.txt";
     a.click();
     URL.revokeObjectURL(url);
   };
