@@ -56,7 +56,7 @@ export default function TwoFactorStep({
         <p>
           {recovery
             ? "Enter one of your recovery codes. Each code works once."
-            : "Open your authenticator app and enter the 6-digit code for Silverow."}
+            : "Open your authenticator app and enter the 6-digit code for Silvin."}
         </p>
       </div>
 

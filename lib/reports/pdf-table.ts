@@ -94,7 +94,7 @@ function fit(font: PDFFont, text: string, size: number, width: number): string {
 export async function buildTablePdf(opts: PdfTableOptions): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(opts.title);
-  pdf.setCreator("Silverow");
+  pdf.setCreator("Silvin");
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 

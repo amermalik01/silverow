@@ -93,8 +93,8 @@ export default function PasswordSettingsTab() {
     setForm((prev) => ({ ...prev, [key]: Number.isNaN(n) ? 0 : n }));
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const save = async () => {
+    if (!isEditing || saving) return;
     setSaving(true);
     try {
       const res = await fetch(API, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
@@ -114,7 +114,16 @@ export default function PasswordSettingsTab() {
   const disabled = !isEditing || saving;
 
   return (
-    <form onSubmit={handleSave} className="space-y-4">
+    // Saving only from the Save button (or Enter while editing). The Edit and Save buttons are
+    // separate elements (keys): otherwise React reuses the Edit button, turns it into a submit
+    // button during the click, and the form saves straight away.
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (isEditing) void save();
+      }}
+      className="space-y-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[12px] text-slate-500 dark:text-slate-400">
           Password rules for every user of this company: checked when a password is set and at every sign-in.
@@ -122,16 +131,16 @@ export default function PasswordSettingsTab() {
         <div className="flex items-center gap-2">
           {isEditing ? (
             <>
-              <button type="submit" className={primaryButtonClass} disabled={saving}>
+              <button key="save" type="button" onClick={() => void save()} className={primaryButtonClass} disabled={saving}>
                 <Icon icon="lucide:save" className="h-4 w-4" />
                 {saving ? "Saving…" : "Save Changes"}
               </button>
-              <button type="button" onClick={() => (setForm(saved), setIsEditing(false))} className={outlineButtonClass} disabled={saving}>
+              <button key="cancel" type="button" onClick={() => (setForm(saved), setIsEditing(false))} className={outlineButtonClass} disabled={saving}>
                 Cancel
               </button>
             </>
           ) : (
-            <button type="button" onClick={() => setIsEditing(true)} className={outlineButtonClass} disabled={loading}>
+            <button key="edit" type="button" onClick={() => setIsEditing(true)} className={outlineButtonClass} disabled={loading}>
               <Icon icon="lucide:pencil" className="h-4 w-4 text-emerald-600" />
               Edit
             </button>

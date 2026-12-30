@@ -142,7 +142,7 @@ export default function TwoFactorCard({ email, slug }: { email: string; slug: st
     }
   };
 
-  const codesText = () => `Silverow recovery codes for ${email}\nEach code works once.\n\n${codes.join("\n")}\n`;
+  const codesText = () => `Silvin recovery codes for ${email}\nEach code works once.\n\n${codes.join("\n")}\n`;
   const download = () => {
     const url = URL.createObjectURL(new Blob([codesText()], { type: "text/plain" }));
     const a = document.createElement("a");
