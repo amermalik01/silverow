@@ -1,9 +1,12 @@
 // app/api/table-config/route.ts
+//
+// Table column layouts, saved per signed-in user (user_id = the user's id; layouts were shared by
+// every company before). A user without a saved layout gets the built-in default.
 
 import { NextRequest, NextResponse } from "next/server";
 
 import { pool } from "@/lib/db";
-import { getCompanyId } from "@/lib/auth/getCompanyId";
+import { authorize } from "@/lib/auth/authorize";
 
 import { ColumnConfig } from "@/types/table";
 
@@ -132,18 +135,11 @@ export async function GET(request: NextRequest) {
 
   const moduleKey = searchParams.get("moduleKey") || "purchase_orders";
 
-  const companyId = await getCompanyId();
+  const auth = await authorize("signed-in");
+  if (!auth.ok) return auth.response;
+  const companyId = auth.ctx.companyId;
 
-  /*
-   * IMPORTANT:
-   *
-   * This is still your existing user
-   * implementation.
-   *
-   * We can replace this with your real
-   * authenticated user ID separately.
-   */
-  const userId = "DEFAULT_USER";
+  const userId = auth.ctx.userId;
 
   try {
     const result = await pool.query<ColumnConfig>(
@@ -200,6 +196,9 @@ export async function GET(request: NextRequest) {
 /* -------------------------------------------------------------------------- */
 
 export async function POST(request: NextRequest) {
+  const auth = await authorize("signed-in");
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await request.json();
 
@@ -208,7 +207,7 @@ export async function POST(request: NextRequest) {
       configs?: ColumnConfig[];
     };
 
-    const userId = "DEFAULT_USER";
+    const userId = auth.ctx.userId;
 
     /* ---------------------------------------------------------------------- */
     /* Basic Validation                                                       */

@@ -1,6 +1,7 @@
 // app/api/purchase-receipts/[id]/post/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
+import { authorize } from "@/lib/auth/authorize";
 import { PurchaseReceiptPostingService } from "@/lib/services/purchase-receipts/purchase-receipt-posting.service";
 
 interface RouteParams {
@@ -9,23 +10,14 @@ interface RouteParams {
   }>;
 }
 
-export async function POST(request: NextRequest, { params }: RouteParams) {
+export async function POST(_request: NextRequest, { params }: RouteParams) {
   try {
     const { id: receiptId } = await params;
 
-    // 1. Extract context headers for multi-tenant and audit separation
-    const companyId = request.headers.get("x-company-id");
-    const userId = request.headers.get("x-user-id") || undefined;
-
-    if (!companyId) {
-      return NextResponse.json(
-        {
-          error:
-            "Bad Request: Missing identification scope context header (x-company-id).",
-        },
-        { status: 400 },
-      );
-    }
+    // Company and user always from the session, never from request headers
+    const auth = await authorize("signed-in");
+    if (!auth.ok) return auth.response;
+    const { companyId, userId } = auth.ctx;
 
     if (!receiptId) {
       return NextResponse.json(

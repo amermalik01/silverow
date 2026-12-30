@@ -485,7 +485,9 @@ export class EmployeeService {
           throw new Error(
             created.reason === "email_taken"
               ? "This login email is already used by another login."
-              : "Could not create the login for this employee.",
+              : created.reason === "password_policy" && created.message
+                ? created.message
+                : "Could not create the login for this employee.",
           );
         }
       }

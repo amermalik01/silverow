@@ -1,6 +1,6 @@
 // lib/services/auth/user-columns.ts
 // Adds the login-management columns on first use (also in
-// scripts/sql/2026-12-08_user_login_management.sql).
+// scripts/sql/2026-12-08_user_login_management.sql and 2026-12-30_password_policy_and_sessions.sql).
 
 import { pool } from "@/lib/db";
 
@@ -13,7 +13,12 @@ export function ensureUserColumns(): Promise<void> {
         ALTER TABLE users
           ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false,
           ADD COLUMN IF NOT EXISTS last_login_at timestamptz,
-          ADD COLUMN IF NOT EXISTS password_changed_at timestamptz
+          ADD COLUMN IF NOT EXISTS password_changed_at timestamptz,
+          ADD COLUMN IF NOT EXISTS failed_login_count integer NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS last_failed_login_at timestamptz,
+          ADD COLUMN IF NOT EXISTS locked_until timestamptz,
+          ADD COLUMN IF NOT EXISTS token_version integer NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS keep_session_id text
       `);
 
       // One login per employee. Skipped (with a log) if old data has duplicates.

@@ -42,7 +42,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       parsed.data.must_change_password,
     );
 
-    if (!result.ok) return userErrorResponse(result.reason);
+    if (!result.ok) return userErrorResponse(result.reason, result.message);
 
     return NextResponse.json({ data: { id: result.id } });
   } catch (err) {

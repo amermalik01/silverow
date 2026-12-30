@@ -3,6 +3,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 
+import { getToken } from "next-auth/jwt";
+
 import { authorize } from "@/lib/auth/authorize";
 import { UserService } from "@/lib/services/auth/user.service";
 import { changeOwnPasswordSchema } from "@/lib/validations/user.schema";
@@ -43,13 +45,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // This session stays signed in; every other session of the login is signed out
+    const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+
     const result = await UserService.changeOwnPassword(
       auth.ctx.userId,
       parsed.data.current_password,
       parsed.data.new_password,
+      typeof token?.sid === "string" ? token.sid : null,
     );
 
-    if (!result.ok) return userErrorResponse(result.reason);
+    if (!result.ok) return userErrorResponse(result.reason, result.message);
 
     return NextResponse.json({ data: { ok: true } });
   } catch (err) {

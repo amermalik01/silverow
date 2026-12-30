@@ -3,10 +3,11 @@
 // Setup › Company › Bank Accounts: the one place bank and credit card accounts are kept. Parties,
 // orders, payments, journals and Bank Feed all use these records. Each links to its G/L account
 // (account_id; gl_no keeps the account code for older screens and reports).
+// Company admins only (reading too: full account numbers and IBANs). Changes go to the server log.
 
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
-import { getCompanyId } from "@/lib/auth/getCompanyId";
+import { authorize } from "@/lib/auth/authorize";
 
 type ParamType = string | number | boolean | null;
 
@@ -98,10 +99,10 @@ async function readBody(companyId: string, body: Record<string, unknown>) {
 
 export async function GET(req: NextRequest) {
   try {
-    const companyId = await getCompanyId();
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized access" }, { status: 401 });
-    }
+    // Company admins only: bank details are printed on invoices and used for payments
+    const auth = await authorize("admin");
+    if (!auth.ok) return auth.response;
+    const { companyId } = auth.ctx;
     const { searchParams } = new URL(req.url);
     return NextResponse.json(await listAccounts(companyId, searchParams.get("search") || ""));
   } catch (error) {
@@ -112,10 +113,10 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const companyId = await getCompanyId();
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized access" }, { status: 401 });
-    }
+    // Company admins only: bank details are printed on invoices and used for payments
+    const auth = await authorize("admin");
+    if (!auth.ok) return auth.response;
+    const { companyId, userId } = auth.ctx;
     const parsed = await readBody(companyId, await req.json());
     if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
@@ -126,6 +127,7 @@ export async function POST(req: NextRequest) {
        RETURNING *`,
       [companyId, ...parsed.values, parsed.glCode, parsed.accountId, parsed.accountType],
     );
+    console.info("[BANK ACCOUNTS] created", { companyId, userId, id: result.rows[0]?.id });
     return NextResponse.json(result.rows[0], { status: 201 });
   } catch (error) {
     if (pgCode(error) === "42703") {
@@ -138,10 +140,10 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
-    const companyId = await getCompanyId();
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized access" }, { status: 401 });
-    }
+    // Company admins only: bank details are printed on invoices and used for payments
+    const auth = await authorize("admin");
+    if (!auth.ok) return auth.response;
+    const { companyId, userId } = auth.ctx;
     const body = await req.json();
     const id = typeof body.id === "string" ? body.id : "";
     if (!id) {
@@ -184,6 +186,7 @@ export async function PUT(req: NextRequest) {
     if (result.rowCount === 0) {
       return NextResponse.json({ error: "Bank account not found" }, { status: 404 });
     }
+    console.info("[BANK ACCOUNTS] changed", { companyId, userId, id, glAccountChanged: (current.rows[0].account_id ?? null) !== parsed.accountId });
     return NextResponse.json(result.rows[0]);
   } catch (error) {
     if (pgCode(error) === "42703") {
@@ -196,10 +199,10 @@ export async function PUT(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const companyId = await getCompanyId();
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized access" }, { status: 401 });
-    }
+    // Company admins only: bank details are printed on invoices and used for payments
+    const auth = await authorize("admin");
+    if (!auth.ok) return auth.response;
+    const { companyId, userId } = auth.ctx;
 
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
@@ -208,7 +211,9 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Missing account ID" }, { status: 400 });
     }
 
-    await pool.query("DELETE FROM bank_accounts WHERE id::text = $1 AND company_id = $2", [id, companyId]);
+    const deleted = await pool.query("DELETE FROM bank_accounts WHERE id::text = $1 AND company_id = $2", [id, companyId]);
+    if (!deleted.rowCount) return NextResponse.json({ error: "Bank account not found" }, { status: 404 });
+    console.info("[BANK ACCOUNTS] deleted", { companyId, userId, id });
     return NextResponse.json({ success: true });
   } catch (error) {
     if (pgCode(error) === "23503") {

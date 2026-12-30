@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
       parsed.data,
     );
 
-    if (!result.ok) return userErrorResponse(result.reason);
+    if (!result.ok) return userErrorResponse(result.reason, result.message);
 
     return NextResponse.json({ data: { id: result.id } }, { status: 201 });
   } catch (err) {

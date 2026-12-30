@@ -3,20 +3,27 @@
 import { NextResponse } from "next/server";
 import { withFinancePermission } from "@/lib/services/finance/finance-access";
 import { pool } from "@/lib/db";
+import { getCompanyId } from "@/lib/auth/getCompanyId";
 
 async function handleGET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const companyId = await getCompanyId();
+  if (!companyId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const client = await pool.connect();
 
   const { id } = await params;
 
   try {
     const header = await client.query(
-      `SELECT * FROM journal_entries WHERE id = $1`,
-      [id],
+      `SELECT * FROM journal_entries WHERE id::text = $1 AND company_id = $2`,
+      [id, companyId],
     );
+    if (!header.rows.length) {
+      return NextResponse.json({ error: "Journal not found" }, { status: 404 });
+    }
 
     const lines = await client.query(
       `SELECT 
@@ -46,6 +53,9 @@ async function handlePUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const companyId = await getCompanyId();
+  if (!companyId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const client = await pool.connect();
   const body = await req.json();
 
@@ -56,10 +66,13 @@ async function handlePUT(
 
     // ❗ Prevent editing posted journal
     const check = await client.query(
-      `SELECT is_posted FROM journal_entries WHERE id = $1`,
-      [id],
+      `SELECT is_posted FROM journal_entries WHERE id::text = $1 AND company_id = $2 FOR UPDATE`,
+      [id, companyId],
     );
 
+    if (!check.rows.length) {
+      throw new Error("Journal not found");
+    }
     if (check.rows[0].is_posted) {
       throw new Error("Cannot edit posted journal");
     }
@@ -68,9 +81,9 @@ async function handlePUT(
       `
       UPDATE journal_entries
       SET entry_date=$1, reference=$2, description=$3
-      WHERE id=$4
+      WHERE id::text = $4 AND company_id = $5
       `,
-      [body.entry_date, body.reference, body.description, id],
+      [body.entry_date, body.reference, body.description, id, companyId],
     );
 
     // delete old lines
@@ -95,7 +108,7 @@ async function handlePUT(
     return NextResponse.json({ success: true });
   } catch (err) {
     await client.query("ROLLBACK");
-    return NextResponse.json({ error: err }, { status: 400 });
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Could not save the journal" }, { status: 400 });
   } finally {
     client.release();
   }

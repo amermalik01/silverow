@@ -2,12 +2,17 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
+import { authorize } from "@/lib/auth/authorize";
 import { getDefaultTableConfig } from "@/lib/constants/table-configs";
 
+// Resets the signed-in user's own layout of a table.
 export async function POST(req: NextRequest) {
+  const auth = await authorize("signed-in");
+  if (!auth.ok) return auth.response;
+
   const { searchParams } = new URL(req.url);
   const moduleKey = searchParams.get("moduleKey") || "";
-  const userId = "DEFAULT_USER";
+  const userId = auth.ctx.userId;
 
   try {
     await pool.query(

@@ -21,7 +21,9 @@ import {
   COMPANY_ADMIN_ROLES,
   companyAdminSql,
 } from "@/lib/services/auth/permission.service";
+import { PasswordPolicyService } from "@/lib/services/auth/password-policy.service";
 import { PermissionCacheService } from "@/lib/services/auth/permission-cache.service";
+import { SessionStateService } from "@/lib/services/auth/session-state.service";
 import { ensureUserColumns } from "@/lib/services/auth/user-columns";
 import type { CreateUserInput, UpdateUserInput } from "@/lib/validations/user.schema";
 import type { EmployeeOption, RbacUser } from "@/types/rbac";
@@ -34,9 +36,12 @@ export type UserFailReason =
   | "self_disable"
   | "last_admin"
   | "admin_only"
-  | "wrong_password";
+  | "wrong_password"
+  | "password_policy"
+  | "same_password";
 
-export type UserWriteResult = { ok: true; id: string } | { ok: false; reason: UserFailReason };
+/** `message` explains a password_policy failure (the company's Password Settings). */
+export type UserWriteResult = { ok: true; id: string } | { ok: false; reason: UserFailReason; message?: string };
 
 /** Who is making the change. */
 export interface UserActor {
@@ -186,12 +191,15 @@ export async function insertUser(
 
   if (employee !== "ok") return { ok: false, reason: employee };
 
+  const problem = await PasswordPolicyService.validate(companyId, input.password, { email: input.email, name: input.name });
+  if (problem) return { ok: false, reason: "password_policy", message: problem };
+
   const passwordHash = await bcrypt.hash(input.password, 10);
 
   const inserted = await client.query<{ id: string }>(
     `
-    INSERT INTO users (email, password_hash, name, company_id, role, status, employee_id, must_change_password)
-    VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
+    INSERT INTO users (email, password_hash, name, company_id, role, status, employee_id, must_change_password, password_changed_at)
+    VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, now())
     RETURNING id
     `,
     [
@@ -358,6 +366,11 @@ export class UserService {
 
       if (employee !== "ok") return { ok: false, reason: employee };
 
+      if (input.password) {
+        const problem = await PasswordPolicyService.validate(companyId, input.password, { email: input.email, name: input.name });
+        if (problem) return { ok: false, reason: "password_policy", message: problem };
+      }
+
       const passwordHash = input.password ? await bcrypt.hash(input.password, 10) : null;
       const signOut = passwordHash !== null || (row.status === "active" && input.status === "inactive");
       const newRole = adminChange ? (input.is_company_admin ? "admin" : "user") : null;
@@ -371,8 +384,12 @@ export class UserService {
             status = $6,
             password_hash = COALESCE($7, password_hash),
             must_change_password = CASE WHEN $7::text IS NOT NULL THEN $9 ELSE must_change_password END,
+            password_changed_at = CASE WHEN $7::text IS NOT NULL THEN now() ELSE password_changed_at END,
+            failed_login_count = CASE WHEN $7::text IS NOT NULL THEN 0 ELSE failed_login_count END,
+            locked_until = CASE WHEN $7::text IS NOT NULL THEN NULL ELSE locked_until END,
             role = COALESCE($10, role),
             token_version = token_version + CASE WHEN $8 THEN 1 ELSE 0 END,
+            keep_session_id = CASE WHEN $8 THEN NULL ELSE keep_session_id END,
             updated_at = now()
         WHERE id = $1 AND company_id = $2
         `,
@@ -395,7 +412,10 @@ export class UserService {
       return { ok: true, id: userId };
     });
 
-    if (result.ok) await PermissionCacheService.invalidateCompany(companyId);
+    if (result.ok) {
+      await PermissionCacheService.invalidateCompany(companyId);
+      await SessionStateService.forget([userId]);
+    }
 
     return result;
   }
@@ -411,13 +431,23 @@ export class UserService {
   ): Promise<UserWriteResult> {
     await ensureUserColumns();
 
+    const who = await runQuery<{ email: string; name: string }>(`SELECT email, name FROM users WHERE id = $1 AND company_id = $2`, [userId, companyId]);
+    if (!who.rows[0]) return { ok: false, reason: "not_found" };
+    const problem = await PasswordPolicyService.validate(companyId, password, who.rows[0]);
+    if (problem) return { ok: false, reason: "password_policy", message: problem };
+
+    // Also unlocks a login locked by failed sign-ins, and signs it out everywhere
     const hash = await bcrypt.hash(password, 10);
     const result = await runQuery<{ id: string }>(
       `
       UPDATE users
       SET password_hash = $3,
           must_change_password = $4,
+          password_changed_at = now(),
+          failed_login_count = 0,
+          locked_until = NULL,
           token_version = token_version + 1,
+          keep_session_id = NULL,
           updated_at = now()
       WHERE id = $1 AND company_id = $2
       RETURNING id
@@ -428,8 +458,22 @@ export class UserService {
     if (!result.rows[0]) return { ok: false, reason: "not_found" };
 
     await PermissionCacheService.invalidateCompany(companyId);
+    await SessionStateService.forget([userId]);
 
     return { ok: true, id: userId };
+  }
+
+  /**
+   * UNLOCK a login locked by failed sign-ins (password unchanged).
+   */
+  static async unlock(companyId: string, userId: string): Promise<UserWriteResult> {
+    await ensureUserColumns();
+    const result = await runQuery<{ id: string }>(
+      `UPDATE users SET failed_login_count = 0, locked_until = NULL, updated_at = now()
+        WHERE id = $1 AND company_id = $2 RETURNING id`,
+      [userId, companyId],
+    );
+    return result.rows[0] ? { ok: true, id: userId } : { ok: false, reason: "not_found" };
   }
 
   /**
@@ -472,6 +516,7 @@ export class UserService {
         UPDATE users
         SET status = $3,
             token_version = token_version + CASE WHEN $3 = 'inactive' THEN 1 ELSE 0 END,
+            keep_session_id = CASE WHEN $3 = 'inactive' THEN NULL ELSE keep_session_id END,
             updated_at = now()
         WHERE id = $1 AND company_id = $2
         `,
@@ -481,23 +526,28 @@ export class UserService {
       return { ok: true, id: userId };
     });
 
-    if (result.ok) await PermissionCacheService.invalidateCompany(companyId);
+    if (result.ok) {
+      await PermissionCacheService.invalidateCompany(companyId);
+      await SessionStateService.forget([userId]);
+    }
 
     return result;
   }
 
   /**
-   * CHANGE OWN PASSWORD (My Profile)
+   * CHANGE OWN PASSWORD (My Profile). Signs the login out of every other session; the session
+   * that made the change (sessionId) stays signed in.
    */
   static async changeOwnPassword(
     userId: string,
     currentPassword: string,
     newPassword: string,
+    sessionId: string | null = null,
   ): Promise<UserWriteResult> {
     await ensureUserColumns();
 
-    const current = await runQuery<{ password_hash: string }>(
-      `SELECT password_hash FROM users WHERE id = $1 AND status = 'active'`,
+    const current = await runQuery<{ password_hash: string; company_id: string | null; email: string; name: string }>(
+      `SELECT password_hash, company_id, email, name FROM users WHERE id = $1 AND status = 'active'`,
       [userId],
     );
 
@@ -509,6 +559,13 @@ export class UserService {
       return { ok: false, reason: "wrong_password" };
     }
 
+    if (await bcrypt.compare(newPassword, row.password_hash)) {
+      return { ok: false, reason: "same_password" };
+    }
+
+    const problem = await PasswordPolicyService.validate(row.company_id, newPassword, row);
+    if (problem) return { ok: false, reason: "password_policy", message: problem };
+
     const hash = await bcrypt.hash(newPassword, 10);
 
     await runQuery(
@@ -517,13 +574,30 @@ export class UserService {
       SET password_hash = $2,
           must_change_password = false,
           password_changed_at = now(),
+          token_version = token_version + 1,
+          keep_session_id = $3,
           updated_at = now()
       WHERE id = $1
       `,
-      [userId, hash],
+      [userId, hash, sessionId],
     );
 
+    await SessionStateService.forget([userId]);
+
     return { ok: true, id: userId };
+  }
+
+  /** When the password expires under the company's Password Settings (null = never). */
+  static async passwordExpiresAt(userId: string): Promise<string | null> {
+    await ensureUserColumns();
+    const { rows } = await runQuery<{ company_id: string | null; changed: string | null }>(
+      `SELECT company_id, COALESCE(password_changed_at, created_at) AS changed FROM users WHERE id = $1`,
+      [userId],
+    );
+    const r = rows[0];
+    if (!r) return null;
+    const policy = await PasswordPolicyService.get(r.company_id);
+    return PasswordPolicyService.expiresAt(policy, r.changed ? new Date(r.changed) : null)?.toISOString() ?? null;
   }
 
   /**

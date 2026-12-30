@@ -1,6 +1,7 @@
 // app/api/migration/templates/route.ts
 
 import * as XLSX from "xlsx";
+import { authorize } from "@/lib/auth/authorize";
 // import { pool } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -30,6 +31,9 @@ interface ExtendedWorkSheet extends XLSX.WorkSheet {
 }
 
 export async function GET() {
+  const auth = await authorize("data_migration.view");
+  if (!auth.ok) return auth.response;
+
   try {
     const allowedVatRates = [0, 5, 20];
     // Keys match exact Excel column headers visible to users

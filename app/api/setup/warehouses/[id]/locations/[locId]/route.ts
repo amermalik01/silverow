@@ -1,84 +1,36 @@
 // app/api/setup/warehouses/[id]/locations/[locId]/route.ts
+// Setup › Warehouses: change or delete a warehouse location. Company admins only; the warehouse
+// must belong to the signed-in company.
 
 import { NextResponse } from "next/server";
+
+import { authorize } from "@/lib/auth/authorize";
 import { apiHandler } from "@/lib/utils/apiHandler";
 import { locationSchema } from "@/lib/validations/location.schema";
-import {
-  updateWarehouseLocation,
-  deleteWarehouseLocation,
-} from "@/lib/services/warehouse.service";
+import { getWarehouseById, deleteWarehouseLocation, updateWarehouseLocation } from "@/lib/services/warehouse.service";
 
-export async function PUT(
-  req: Request,
-  { params }: { params: Promise<{ id: string; locId: string }> }
-) {
+type Context = { params: Promise<{ id: string; locId: string }> };
+
+const notFound = () => NextResponse.json({ success: false, message: "Warehouse not found" }, { status: 404 });
+
+export async function PUT(req: Request, { params }: Context) {
+  const auth = await authorize("admin");
+  if (!auth.ok) return auth.response;
   return apiHandler(async () => {
     const { id: warehouseId, locId } = await params;
-    const body = await req.json();
-    const parsed = locationSchema.partial().parse(body);
-
-    const updated = await updateWarehouseLocation(locId, warehouseId, parsed);
+    if (!(await getWarehouseById(warehouseId, auth.ctx.companyId))) return notFound();
+    const updated = await updateWarehouseLocation(locId, warehouseId, locationSchema.partial().parse(await req.json()));
     return NextResponse.json(updated);
   });
 }
 
-export async function DELETE(
-  req: Request,
-  { params }: { params: Promise<{ id: string; locId: string }> }
-) {
+export async function DELETE(_req: Request, { params }: Context) {
+  const auth = await authorize("admin");
+  if (!auth.ok) return auth.response;
   return apiHandler(async () => {
     const { id: warehouseId, locId } = await params;
+    if (!(await getWarehouseById(warehouseId, auth.ctx.companyId))) return notFound();
     await deleteWarehouseLocation(locId, warehouseId);
     return NextResponse.json({ success: true });
   });
 }
-
-
-
-/* import { pool } from "@/lib/db";
-import { NextResponse } from "next/server";
-import { locationSchema } from "@/lib/validations/location.schema";
-
-export async function PUT(
-  req: Request,
-  { params }: { params: Promise<{ id: string; locId: string  }> },
-) {
-
-  const { locId } = await params;
-
-  const body = await req.json();
-  const parsed = locationSchema.partial().parse(body);
-
-  const fields = Object.keys(parsed);
-  const values = Object.values(parsed);
-
-  const setClause = fields
-    .map((f, i) => `${f} = $${i + 1}`)
-    .join(", ");
-
-  const res = await pool.query(
-    `
-    UPDATE warehouse_locations
-    SET ${setClause}, updated_at = NOW()
-    WHERE id = $${fields.length + 1}
-    RETURNING *
-    `,
-    [...values, locId]
-  );
-
-  return NextResponse.json(res.rows[0]);
-}
-
-export async function DELETE(
-  req: Request,
-  { params }: { params: Promise<{ id: string; locId: string  }> },
-) {
-  const { locId } = await params;
-
-  await pool.query(
-    `DELETE FROM warehouse_locations WHERE id = $1`,
-    [locId]
-  );
-
-  return NextResponse.json({ success: true });
-} */

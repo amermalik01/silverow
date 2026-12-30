@@ -20,6 +20,12 @@ declare module "next-auth" {
       base_currency_id: string | null;
       base_currency_code: string | null;
       base_currency_symbol: string | null;
+      /** When the password expires (company Password Settings); null = never. */
+      password_expires_at?: string | null;
+      /** Reminders start this many days before. */
+      password_reminder_days?: number | null;
+      /** The session was signed out (password changed elsewhere, login blocked, company suspended). */
+      signed_out?: boolean;
     } & DefaultSession["user"];
   }
 
@@ -38,6 +44,10 @@ declare module "next-auth" {
     base_currency_id: string | null;
     base_currency_code: string | null;
     base_currency_symbol: string | null;
+    token_version?: number;
+    session_id?: string;
+    password_expires_at?: string | null;
+    password_reminder_days?: number | null;
   }
 }
 
@@ -57,5 +67,13 @@ declare module "next-auth/jwt" {
     base_currency_id: string | null;
     base_currency_code: string | null;
     base_currency_symbol: string | null;
+    /** users.token_version at sign-in */
+    tv?: number;
+    /** this session's random id */
+    sid?: string;
+    /** set when the session was signed out; the token then carries nothing else */
+    revoked?: boolean;
+    password_expires_at?: string | null;
+    password_reminder_days?: number | null;
   }
 }

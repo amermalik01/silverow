@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { ReactNode } from "react";
 import CompanyShell from "@/app/components/layout/CompanyShell";
+import PasswordExpiryReminder from "@/app/components/auth/PasswordExpiryReminder";
 
 interface LayoutProps {
   children: ReactNode;
@@ -16,7 +17,8 @@ export default async function CompanyLayout({ children, params }: LayoutProps) {
 
   const session = await getServerSession(authOptions);
 
-  if (!session) {
+  // No session, or a session that was signed out (password changed elsewhere, login blocked)
+  if (!session?.user?.id) {
     redirect("/login");
   }
   const session_slug = session?.user?.company_slug;
@@ -40,5 +42,10 @@ export default async function CompanyLayout({ children, params }: LayoutProps) {
     );
   }
 
-  return <CompanyShell>{children}</CompanyShell>;
+  return (
+    <CompanyShell>
+      <PasswordExpiryReminder />
+      {children}
+    </CompanyShell>
+  );
 }

@@ -17,6 +17,14 @@ import { useRouter, useParams } from "next/navigation";
 import bgImage from "@/public/images/logos/nevico-login-bg-1.png";
 import Image from "next/image";
 
+/** Sign-in refusals from the server (lib/services/auth/auth.service.ts). */
+const SIGN_IN_ERRORS: Record<string, string> = {
+  ACCOUNT_LOCKED: "This account is locked after too many failed sign-ins. Try again later or ask your administrator to reset your password.",
+  RATE_LIMITED: "Too many sign-in attempts. Please wait a few minutes and try again.",
+  PASSWORD_EXPIRED: "Your password has expired. Ask your administrator to set a new one.",
+  COMPANY_SUSPENDED: "Your company's account is suspended. Please contact support.",
+};
+
 export const Login = () => {
   const { data: session, status } = useSession();
 
@@ -57,7 +65,7 @@ export const Login = () => {
     });
 
     if (!res?.ok) {
-      setError("Invalid email or password");
+      setError(SIGN_IN_ERRORS[res?.error ?? ""] ?? "Invalid email or password");
       setLoading(false);
       return;
     }

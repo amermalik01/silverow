@@ -18,10 +18,13 @@ const USER_ERRORS: Record<FailedReason, { error: string; status: number }> = {
   },
   admin_only: { error: "Only a company admin can change company admin access", status: 403 },
   wrong_password: { error: "Your current password is not correct", status: 400 },
+  password_policy: { error: "The password does not meet the company's password rules", status: 400 },
+  same_password: { error: "Choose a password different from the current one", status: 400 },
 };
 
-export function userErrorResponse(reason: FailedReason) {
+/** `message` (a password-rule explanation) replaces the standard text when given. */
+export function userErrorResponse(reason: FailedReason, message?: string) {
   const { error, status } = USER_ERRORS[reason];
 
-  return NextResponse.json({ error }, { status });
+  return NextResponse.json({ error: message || error }, { status });
 }

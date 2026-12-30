@@ -2,14 +2,23 @@
 
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
+import { authorize } from "@/lib/auth/authorize";
+
+// Signed-in users of the party's own company only (the party is checked before anything else).
 
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const auth = await authorize("signed-in");
+  if (!auth.ok) return auth.response;
+
   const { id } = await params;
 
-  const account = await pool.query(`SELECT * FROM parties WHERE id=$1`, [id]);
+  const account = await pool.query(`SELECT * FROM parties WHERE id::text = $1 AND company_id = $2`, [id, auth.ctx.companyId]);
+  if (!account.rows.length) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
 
   const contacts = await pool.query(
     `SELECT * FROM party_contacts WHERE party_id=$1`,
@@ -32,7 +41,15 @@ export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const auth = await authorize("signed-in");
+  if (!auth.ok) return auth.response;
+
   const { id } = await params;
+
+  const owned = await pool.query(`SELECT 1 FROM parties WHERE id::text = $1 AND company_id = $2`, [id, auth.ctx.companyId]);
+  if (!owned.rows.length) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
 
   const body = await req.json();
 
@@ -55,7 +72,7 @@ export async function PUT(
         currency_id = $6,
         salesperson_id = $7,
         status = $8
-      WHERE id = $9
+      WHERE id = $9 AND company_id = $10
       `,
       [
         account.name,
@@ -67,6 +84,7 @@ export async function PUT(
         account.salesperson_id || null,
         account.status,
         id,
+        auth.ctx.companyId,
       ],
     );
 

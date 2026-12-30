@@ -53,7 +53,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       parsed.data,
     );
 
-    if (!result.ok) return userErrorResponse(result.reason);
+    if (!result.ok) return userErrorResponse(result.reason, result.message);
 
     return NextResponse.json({ data: { id: result.id } });
   } catch (err) {

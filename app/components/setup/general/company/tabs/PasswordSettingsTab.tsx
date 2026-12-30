@@ -1,126 +1,132 @@
 // app/components/setup/general/company/tabs/PasswordSettingsTab.tsx
+//
+// Setup › Company › Password Settings: the password rules of this company, applied at sign-in
+// (lock-out, expiry, grace period) and whenever a password is set (length, characters).
 
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
+import { toast } from "sonner";
 
-import {
-  SectionTitle,
-  cardClass,
-  inputClass,
-  outlineButtonClass,
-  primaryButtonClass,
-} from "./setupKit";
+import { SectionTitle, cardClass, inputClass, outlineButtonClass, primaryButtonClass } from "./setupKit";
 
 export interface PasswordSettingsData {
+  min_length: number;
+  require_uppercase: boolean;
+  require_lowercase: boolean;
+  require_number: boolean;
+  require_symbol: boolean;
   expiry_time_days: number;
   reminder_start_days: number;
   grace_period_days: number;
   max_failed_attempts: number;
+  lockout_minutes: number;
 }
 
-interface PasswordSettingsTabProps {
-  initialData?: Partial<PasswordSettingsData>;
-  onSave?: (data: PasswordSettingsData) => void;
-  onCancel?: () => void;
-}
+type NumberKey = "min_length" | "expiry_time_days" | "reminder_start_days" | "grace_period_days" | "max_failed_attempts" | "lockout_minutes";
+type SwitchKey = "require_uppercase" | "require_lowercase" | "require_number" | "require_symbol";
 
-const FIELDS: {
-  key: keyof PasswordSettingsData;
-  label: string;
-  hint: string;
-  unit?: string;
-  icon: string;
-}[] = [
-  {
-    key: "expiry_time_days",
-    label: "Password expiry",
-    hint: "Users must change their password after this many days.",
-    unit: "Days",
-    icon: "tabler:clock-hour-4",
-  },
-  {
-    key: "reminder_start_days",
-    label: "Expiry reminders start",
-    hint: "Daily reminders begin this many days before the password expires.",
-    unit: "Days",
-    icon: "tabler:bell-ringing",
-  },
-  {
-    key: "grace_period_days",
-    label: "Grace period after expiry",
-    hint: "Days the old password still works for the first login after expiry.",
-    unit: "Days",
-    icon: "tabler:hourglass",
-  },
-  {
-    key: "max_failed_attempts",
-    label: "Lock-out after failed logins",
-    hint: "Consecutive failed logins before the account is locked.",
-    unit: "Attempts",
-    icon: "tabler:lock",
-  },
+const DEFAULTS: PasswordSettingsData = {
+  min_length: 8,
+  require_uppercase: false,
+  require_lowercase: false,
+  require_number: false,
+  require_symbol: false,
+  expiry_time_days: 0,
+  reminder_start_days: 14,
+  grace_period_days: 3,
+  max_failed_attempts: 5,
+  lockout_minutes: 15,
+};
+
+const API = "/api/setup/general/password-settings";
+
+const NUMBER_FIELDS: { key: NumberKey; label: string; hint: string; unit: string; icon: string; max: number; min?: number }[] = [
+  { key: "min_length", label: "Minimum length", hint: "Shortest password allowed.", unit: "Characters", icon: "tabler:ruler-2", min: 6, max: 64 },
+  { key: "expiry_time_days", label: "Password expiry", hint: "Users must change their password after this many days. 0 = never.", unit: "Days", icon: "tabler:clock-hour-4", max: 3650 },
+  { key: "reminder_start_days", label: "Expiry reminders start", hint: "A daily reminder starts this many days before the password expires.", unit: "Days", icon: "tabler:bell-ringing", max: 365 },
+  { key: "grace_period_days", label: "Grace period after expiry", hint: "Days the expired password still signs in, only to change it. Afterwards an admin must reset it.", unit: "Days", icon: "tabler:hourglass", max: 90 },
+  { key: "max_failed_attempts", label: "Lock-out after failed logins", hint: "Wrong passwords in a row before the account is locked. 0 = never lock.", unit: "Attempts", icon: "tabler:lock", max: 50 },
+  { key: "lockout_minutes", label: "Lock-out time", hint: "How long a locked account stays locked. 0 = until an admin resets the password.", unit: "Minutes", icon: "tabler:lock-clock", max: 10080 },
 ];
 
-export default function PasswordSettingsTab({
-  initialData,
-  onSave,
-  onCancel,
-}: PasswordSettingsTabProps) {
+const SWITCHES: { key: SwitchKey; label: string; example: string }[] = [
+  { key: "require_uppercase", label: "A capital letter", example: "A–Z" },
+  { key: "require_lowercase", label: "A small letter", example: "a–z" },
+  { key: "require_number", label: "A number", example: "0–9" },
+  { key: "require_symbol", label: "A symbol", example: "! @ # $ …" },
+];
+
+export default function PasswordSettingsTab() {
   const [isEditing, setIsEditing] = useState(false);
+  const [saved, setSaved] = useState<PasswordSettingsData>(DEFAULTS);
+  const [form, setForm] = useState<PasswordSettingsData>(DEFAULTS);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  const defaultValues: PasswordSettingsData = {
-    expiry_time_days: initialData?.expiry_time_days ?? 999,
-    reminder_start_days: initialData?.reminder_start_days ?? 999,
-    grace_period_days: initialData?.grace_period_days ?? 999,
-    max_failed_attempts: initialData?.max_failed_attempts ?? 999,
+  useEffect(() => {
+    let live = true;
+    fetch(API, { cache: "no-store" })
+      .then(async (res) => {
+        const json = (await res.json().catch(() => ({}))) as { data?: PasswordSettingsData; error?: string };
+        if (!res.ok || !json.data) throw new Error(json.error || "Could not load the password settings");
+        if (live) {
+          setSaved(json.data);
+          setForm(json.data);
+        }
+      })
+      .catch((err) => live && toast.error(err instanceof Error ? err.message : "Could not load the password settings"))
+      .finally(() => live && setLoading(false));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const setNumber = (key: NumberKey, value: string) => {
+    const n = value === "" ? 0 : parseInt(value, 10);
+    setForm((prev) => ({ ...prev, [key]: Number.isNaN(n) ? 0 : n }));
   };
 
-  const [savedData, setSavedData] = useState<PasswordSettingsData>(defaultValues);
-  const [formData, setFormData] = useState<PasswordSettingsData>(defaultValues);
-
-  const handleChange = (field: keyof PasswordSettingsData, value: string) => {
-    const numValue = value === "" ? 0 : parseInt(value, 10);
-    setFormData((prev) => ({ ...prev, [field]: Number.isNaN(numValue) ? 0 : numValue }));
-  };
-
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavedData(formData);
-    setIsEditing(false);
-    onSave?.(formData);
-  };
-
-  const handleCancel = () => {
-    if (isEditing) {
-      setFormData(savedData);
+    setSaving(true);
+    try {
+      const res = await fetch(API, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+      const json = (await res.json().catch(() => ({}))) as { data?: PasswordSettingsData; error?: string };
+      if (!res.ok || !json.data) throw new Error(json.error || "Could not save the password settings");
+      setSaved(json.data);
+      setForm(json.data);
       setIsEditing(false);
-    } else {
-      onCancel?.();
+      toast.success("Password settings saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save the password settings");
+    } finally {
+      setSaving(false);
     }
   };
 
+  const disabled = !isEditing || saving;
+
   return (
     <form onSubmit={handleSave} className="space-y-4">
-      {/* Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[12px] text-slate-500 dark:text-slate-400">
-          Password rules applied to every user of this company.
+          Password rules for every user of this company: checked when a password is set and at every sign-in.
         </p>
         <div className="flex items-center gap-2">
           {isEditing ? (
             <>
-              <button type="submit" className={primaryButtonClass}>
+              <button type="submit" className={primaryButtonClass} disabled={saving}>
                 <Icon icon="lucide:save" className="h-4 w-4" />
-                Save Changes
+                {saving ? "Saving…" : "Save Changes"}
               </button>
-              <button type="button" onClick={handleCancel} className={outlineButtonClass}>
+              <button type="button" onClick={() => (setForm(saved), setIsEditing(false))} className={outlineButtonClass} disabled={saving}>
                 Cancel
               </button>
             </>
           ) : (
-            <button type="button" onClick={() => setIsEditing(true)} className={outlineButtonClass}>
+            <button type="button" onClick={() => setIsEditing(true)} className={outlineButtonClass} disabled={loading}>
               <Icon icon="lucide:pencil" className="h-4 w-4 text-emerald-600" />
               Edit
             </button>
@@ -128,43 +134,76 @@ export default function PasswordSettingsTab({
         </div>
       </div>
 
-      <section className={`${cardClass} max-w-3xl`}>
-        <SectionTitle
-          icon="tabler:shield-lock"
-          title="Password Policy"
-          description="Expiry, reminders and lock-out rules."
-        />
-
-        <div className="divide-y divide-slate-100 dark:divide-slate-800">
-          {FIELDS.map((field) => (
-            <div key={field.key} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-              <div className="flex min-w-0 items-start gap-3">
-                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
-                  <Icon icon={field.icon} className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-black dark:text-slate-200">{field.label}</p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{field.hint}</p>
+      <div className="grid max-w-5xl grid-cols-1 gap-4 xl:grid-cols-2">
+        <section className={cardClass}>
+          <SectionTitle icon="tabler:shield-lock" title="Password Policy" description="Expiry, reminders and lock-out rules." />
+          {loading ? (
+            <div className="h-48 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" />
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {NUMBER_FIELDS.map((field) => (
+                <div key={field.key} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
+                      <Icon icon={field.icon} className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-black dark:text-slate-200">{field.label}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{field.hint}</p>
+                    </div>
+                  </div>
+                  <div className="flex w-44 items-center">
+                    <input
+                      type="number"
+                      min={field.min ?? 0}
+                      max={field.max}
+                      value={form[field.key]}
+                      onChange={(e) => setNumber(field.key, e.target.value)}
+                      disabled={disabled}
+                      className={`${inputClass} rounded-r-none text-right tabular-nums`}
+                    />
+                    <span className="flex h-[34px] items-center rounded-r-lg border border-l-0 border-slate-300 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-500 dark:border-slate-700 dark:bg-slate-900">
+                      {field.unit}
+                    </span>
+                  </div>
                 </div>
-              </div>
-
-              <div className="flex w-44 items-center">
-                <input
-                  type="number"
-                  min={0}
-                  value={formData[field.key]}
-                  onChange={(e) => handleChange(field.key, e.target.value)}
-                  disabled={!isEditing}
-                  className={`${inputClass} rounded-r-none text-right tabular-nums`}
-                />
-                <span className="flex h-[34px] items-center rounded-r-lg border border-l-0 border-slate-300 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-500 dark:border-slate-700 dark:bg-slate-900">
-                  {field.unit}
-                </span>
-              </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </section>
+          )}
+        </section>
+
+        <section className={cardClass}>
+          <SectionTitle icon="tabler:forms" title="Password Must Contain" description="Checked for new logins, password resets and own password changes." />
+          {loading ? (
+            <div className="h-48 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" />
+          ) : (
+            <div className="space-y-2">
+              {SWITCHES.map((s) => (
+                <label
+                  key={s.key}
+                  className={`flex items-center justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2.5 dark:border-slate-800 ${disabled ? "opacity-80" : "cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60"}`}
+                >
+                  <span>
+                    <span className="block text-sm font-medium text-black dark:text-slate-200">{s.label}</span>
+                    <span className="text-[11px] text-slate-500">{s.example}</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={form[s.key]}
+                    disabled={disabled}
+                    onChange={(e) => setForm((prev) => ({ ...prev, [s.key]: e.target.checked }))}
+                    className="h-4 w-4 accent-emerald-700"
+                  />
+                </label>
+              ))}
+              <p className="pt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                A password may not contain the user&apos;s email name. Resetting a user&apos;s password in Setup › Users also unlocks the account and signs
+                them out everywhere.
+              </p>
+            </div>
+          )}
+        </section>
+      </div>
     </form>
   );
 }

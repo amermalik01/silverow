@@ -40,6 +40,16 @@ async function handlePUT(
 
     await client.query("BEGIN");
 
+    // The item must be the signed-in company's
+    const owned = await client.query(
+      `SELECT 1 FROM items WHERE id::text = $1 AND company_id = $2`,
+      [id, session.user.company_id],
+    );
+    if (!owned.rows.length) {
+      await client.query("ROLLBACK");
+      return NextResponse.json({ error: "Item not found" }, { status: 404 });
+    }
+
     /*
       ONLY ONE BASE UOM
     */
@@ -74,7 +84,7 @@ async function handlePUT(
 
             volume = $6
 
-          WHERE id = $7
+          WHERE id = $7 AND item_id::text = $8
 
           RETURNING *
         `,
@@ -92,6 +102,8 @@ async function handlePUT(
           body.volume || null,
 
           uomId,
+
+          id,
         ],
       );
 
@@ -134,15 +146,20 @@ async function handleDELETE(
       );
     }
 
-    const { uomId } =
+    const { id, uomId } =
       await params;
 
+    // Only a unit of an item of the signed-in company
     await pool.query(
       `
-        DELETE FROM item_uoms
-        WHERE id = $1
+        DELETE FROM item_uoms u
+         USING items i
+        WHERE u.id::text = $1
+          AND u.item_id = i.id
+          AND i.id::text = $2
+          AND i.company_id = $3
       `,
-      [uomId],
+      [uomId, id, session.user.company_id],
     );
 
     return NextResponse.json({

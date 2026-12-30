@@ -1,6 +1,7 @@
 // app/api/admin/companies/[id]/route.ts
 
 import { NextResponse } from "next/server";
+import { SessionStateService } from "@/lib/services/auth/session-state.service";
 import { pool, isDatabaseError } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -83,6 +84,9 @@ export async function PATCH(
     if (result.rowCount === 0) {
       return NextResponse.json({ error: "Company not found" }, { status: 404 });
     }
+
+    // Suspending (or reactivating) takes effect for signed-in users at once
+    await SessionStateService.forgetCompany(id);
 
     return NextResponse.json(result.rows[0]);
   } catch (error: unknown) {
