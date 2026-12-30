@@ -1,5 +1,5 @@
 // app/components/portal/payslips/MyPayslips.tsx
-// Employee Portal › My Payslips: payslips of paid pay runs, newest first.
+// Employee Portal › My Payslips: payslips released by Payroll (generated for a posted period), newest first.
 
 "use client";
 
@@ -28,7 +28,7 @@ export default function MyPayslips() {
         </span>
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">My Payslips</h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Your payslips once each pay run has been paid. Open one to print or save it as a PDF.</p>
+          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Your payslips appear here once payroll has generated them. Open one to view or download the PDF.</p>
         </div>
       </div>
       <ErrorNote message={error?.message} />

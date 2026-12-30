@@ -1,7 +1,7 @@
-// app/[slug]/hr/payroll/page.tsx
+// app/[slug]/hr/payroll/page.tsx — HR › Payroll: one page, UK manual entry.
 
-import PayrollDashboard from "@/app/components/hr/payroll/PayrollDashboard";
+import PayrollPage from "@/app/components/hr/payroll/PayrollPage";
 
-export default function PayrollPage() {
-  return <PayrollDashboard />;
+export default function Page() {
+  return <PayrollPage />;
 }

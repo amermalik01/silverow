@@ -1,4 +1,4 @@
-// app/api/me/payslips/route.ts — GET: my payslips (paid pay runs).
+// app/api/me/payslips/route.ts — GET: my payslips (posted periods whose payslips were generated).
 
 import { NextResponse } from "next/server";
 

@@ -1,16 +1,14 @@
-// app/api/hr/payroll/employees/route.ts — GET: the Payroll › Employees table (HR scope).
+// app/api/hr/payroll/employees/route.ts — GET ?periodId=&search= → employees not yet in the period (view)
 
-import { NextResponse } from "next/server";
+import { z } from "zod";
 
-import { PAYROLL_EMPLOYEE_COLUMNS, PayrollEmployeeService } from "@/lib/services/hr/payroll/payroll-employee.service";
-import { tableQuerySchema } from "@/lib/validations/hr/payroll.schema";
+import { PayrollPeriodService } from "@/lib/services/hr/payroll/payroll-period.service";
 
-import { ok, queryParams, withPayroll } from "../_shared";
+import { ok, withPayroll } from "../_shared";
 
-const querySchema = tableQuerySchema(PAYROLL_EMPLOYEE_COLUMNS, "employee_code");
+const periodId = z.string().uuid().nullable();
 
-export const GET = withPayroll("hr_payroll.view", "Could not load the payroll employees", async (req, _c: unknown, auth) => {
-  const parsed = querySchema.safeParse({ dir: "asc", ...queryParams(req) });
-  if (!parsed.success) return NextResponse.json({ error: "Those filters aren't valid" }, { status: 400 });
-  return ok(await PayrollEmployeeService.list(auth, parsed.data));
+export const GET = withPayroll("hr_payroll.view", "Could not load employees", async (req, _c: unknown, auth) => {
+  const q = new URL(req.url).searchParams;
+  return ok(await PayrollPeriodService.employeeOptions(auth, periodId.parse(q.get("periodId") || null), (q.get("search") ?? "").slice(0, 80)));
 });
