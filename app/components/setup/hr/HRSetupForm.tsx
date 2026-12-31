@@ -9,11 +9,19 @@ import { Icon } from "@iconify/react";
 import RoleManagement from "../system/roles/RoleManagement";
 import UserManagement from "../system/users/UserManagement";
 
+import ApprovalsTab from "./ApprovalsTab";
 import DepartmentsTab from "./departments";
 import DesignationsTab from "./designations";
 import EmployeeTypeTab from "./employee_type";
 
-type TabType = "roles" | "users" | "departments" | "designations" | "employee_type" | "";
+type TabType =
+  | "roles"
+  | "users"
+  | "departments"
+  | "designations"
+  | "employee_type"
+  | "approvals"
+  | "";
 
 const tabs: {
   id: TabType;
@@ -45,15 +53,20 @@ const tabs: {
     label: "Employment Type",
     icon: "solar:table-linear",
   },
+  {
+    id: "approvals",
+    label: "Approvals",
+    icon: "solar:shield-check-linear",
+  },
 ];
-
-
 
 export default function HRSetupForm() {
   // Deep link: /setup/hr?tab=users (e.g. "Users & Access" on an employee's Login card).
   const searchParams = useSearchParams();
   const urlTab = searchParams.get("tab");
-  const initialTab: TabType = tabs.some((t) => t.id === urlTab) ? (urlTab as TabType) : "roles";
+  const initialTab: TabType = tabs.some((t) => t.id === urlTab)
+    ? (urlTab as TabType)
+    : "roles";
 
   const [activeTab, setActiveTab] = useState<TabType>(initialTab);
 
@@ -137,7 +150,7 @@ export default function HRSetupForm() {
 
         {activeTab === "employee_type" && <EmployeeTypeTab />}
 
-        
+        {activeTab === "approvals" && <ApprovalsTab />}
       </div>
     </div>
   );
@@ -271,4 +284,3 @@ export default function HRSetupForm() {
     </div>
   );
 } */
-
