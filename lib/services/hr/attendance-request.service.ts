@@ -21,6 +21,7 @@ import type {
   MyAttendanceDayDetail,
 } from "@/types/hr/attendance";
 
+import { ApprovalEngine } from "@/lib/services/approvals/approval-engine";
 import { AttendanceError } from "./attendance-error";
 import { AttendanceService, fullDayLeaveOn, loadRules, writeAttendanceDay } from "./attendance.service";
 import { EMPLOYEE_NAME, resolveScope, scopeCondition, withTransaction, type ActorScope } from "./hr-scope";
@@ -237,7 +238,7 @@ export class AttendanceRequestService {
         throw new AttendanceError("That's already what your attendance shows for this day.", 400);
       }
 
-      const inserted = await client.query<{ id: string }>(
+      const inserted = await client.query<{ id: string; request_no: string }>(
         `
         INSERT INTO hr_attendance_requests (
           company_id, request_no, employee_id, attendance_date,
@@ -250,7 +251,7 @@ export class AttendanceRequestService {
           $7, $8, $9,
           $10, $11
         )
-        RETURNING id
+        RETURNING id, request_no
         `,
         [
           ctx.companyId,
@@ -266,6 +267,21 @@ export class AttendanceRequestService {
           ctx.userId,
         ],
       );
+
+      await ApprovalEngine.routeRequest(client, {
+        companyId: ctx.companyId,
+        documentType: "employee_attendance",
+        recordId: inserted.rows[0].id,
+        recordNo: inserted.rows[0].request_no,
+        title: `Attendance correction · ${date}`,
+        summary: input.reason,
+        requesterEmployeeId: employeeId,
+        requesterUserId: ctx.userId,
+        metadata: {
+          attendance_date: date,
+          requested_status: input.requested_status,
+        },
+      });
 
       return inserted.rows[0].id;
     });
@@ -292,7 +308,77 @@ export class AttendanceRequestService {
          WHERE id = $1 AND company_id = $2`,
         [id, ctx.companyId, ctx.userId],
       );
+
+      await ApprovalEngine.syncStatus(client, {
+        companyId: ctx.companyId,
+        documentType: "employee_attendance",
+        recordId: id,
+        status: "cancelled",
+        action: "cancelled",
+        actorUserId: ctx.userId,
+        note: "Withdrawn before a decision",
+      });
     });
+  }
+
+  static async decideInTransaction(
+    client: PoolClient,
+    ctx: AuthContext,
+    id: string,
+    input: AttendanceRequestDecisionInput,
+    actorEmployeeId: string | null,
+  ): Promise<{ status: "approved" | "rejected"; attendanceId: string | null }> {
+    const result = await client.query<AttendanceChangeRequest>(
+      `${REQUEST_SELECT} WHERE q.id = $1 AND q.company_id = $2 FOR UPDATE OF q`,
+      [id, ctx.companyId],
+    );
+    const current = result.rows[0];
+    if (!current) throw new AttendanceError("This change request no longer exists.", 404);
+    if (current.status !== "pending") {
+      throw new AttendanceError(`This request has already been ${current.status}.`, 409);
+    }
+
+    let attendanceId: string | null = null;
+
+    if (input.action === "approve") {
+      const existing = await client.query<{ break_minutes: number }>(
+        `SELECT break_minutes FROM hr_attendance
+         WHERE company_id = $1 AND employee_id = $2 AND attendance_date = $3 AND voided_at IS NULL`,
+        [ctx.companyId, current.employee_id, current.attendance_date],
+      );
+      const span = current.requested_check_out
+        ? minutes(current.requested_check_out) - minutes(current.requested_check_in)
+        : 0;
+      const keptBreak = existing.rows[0]?.break_minutes ?? 0;
+      const writeScope: ActorScope = { kind: "company", employeeId: actorEmployeeId };
+
+      attendanceId = await writeAttendanceDay(
+        client,
+        ctx,
+        writeScope,
+        current.employee_id,
+        current.attendance_date,
+        {
+          status: current.requested_status,
+          check_in: current.requested_check_in,
+          check_out: current.requested_check_out,
+          break_minutes: span > keptBreak ? keptBreak : 0,
+        },
+        `Changed on request ${current.request_no}: ${current.reason}`.slice(0, 500),
+      );
+    }
+
+    const next: "approved" | "rejected" = input.action === "approve" ? "approved" : "rejected";
+
+    await client.query(
+      `UPDATE hr_attendance_requests
+       SET status = $3, decided_by = $4, decided_at = now(), decision_note = NULLIF($5, ''),
+           attendance_id = COALESCE($6, attendance_id), updated_at = now()
+       WHERE id = $1 AND company_id = $2`,
+      [id, ctx.companyId, next, ctx.userId, input.note, attendanceId],
+    );
+
+    return { status: next, attendanceId };
   }
 
   /** HR approves (writes the day) or rejects a request. */
@@ -309,51 +395,20 @@ export class AttendanceRequestService {
       if (!ctx.isAdmin && scope.employeeId && current.employee_id === scope.employeeId) {
         throw new AttendanceError("You can't approve or reject your own request. Ask your manager or HR.", 403);
       }
-      if (current.status !== "pending") {
-        throw new AttendanceError(`This request has already been ${current.status}.`, 409);
-      }
 
-      let attendanceId: string | null = null;
+      const decided = await AttendanceRequestService.decideInTransaction(client, ctx, id, input, scope.employeeId);
 
-      if (input.action === "approve") {
-        // Keep the break already recorded if it still fits inside the new times.
-        const existing = await client.query<{ break_minutes: number }>(
-          `SELECT break_minutes FROM hr_attendance
-           WHERE company_id = $1 AND employee_id = $2 AND attendance_date = $3 AND voided_at IS NULL`,
-          [ctx.companyId, current.employee_id, current.attendance_date],
-        );
-        const span = current.requested_check_out
-          ? minutes(current.requested_check_out) - minutes(current.requested_check_in)
-          : 0;
-        const keptBreak = existing.rows[0]?.break_minutes ?? 0;
+      await ApprovalEngine.syncStatus(client, {
+        companyId: ctx.companyId,
+        documentType: "employee_attendance",
+        recordId: id,
+        status: decided.status,
+        action: decided.status,
+        actorUserId: ctx.userId,
+        note: input.note,
+      });
 
-        attendanceId = await writeAttendanceDay(
-          client,
-          ctx,
-          scope,
-          current.employee_id,
-          current.attendance_date,
-          {
-            status: current.requested_status,
-            check_in: current.requested_check_in,
-            check_out: current.requested_check_out,
-            break_minutes: span > keptBreak ? keptBreak : 0,
-          },
-          `Changed on request ${current.request_no}: ${current.reason}`.slice(0, 500),
-        );
-      }
-
-      const next: AttendanceRequestStatus = input.action === "approve" ? "approved" : "rejected";
-
-      await client.query(
-        `UPDATE hr_attendance_requests
-         SET status = $3, decided_by = $4, decided_at = now(), decision_note = NULLIF($5, ''),
-             attendance_id = COALESCE($6, attendance_id), updated_at = now()
-         WHERE id = $1 AND company_id = $2`,
-        [id, ctx.companyId, next, ctx.userId, input.note, attendanceId],
-      );
-
-      return { status: next, attendanceId };
+      return decided;
     });
 
     return {

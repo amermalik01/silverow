@@ -19,15 +19,3 @@ export function useAllowedMenu(slug: string | null | undefined): MenuItem[] {
     [slug, canOpen, isEmployee],
   );
 }
-
-// export function useAllowedMenu(slug: string | null | undefined): MenuItem[] {
-//   const { canOpen } = usePermissions();
-
-//   return useMemo(
-//     () =>
-//       slug
-//         ? filterMenu(getCompanySidebarItems(slug), (url) => canOpen(url, slug))
-//         : [],
-//     [slug, canOpen],
-//   );
-// }

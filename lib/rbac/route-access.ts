@@ -9,8 +9,22 @@ export interface ClientAccess {
   permissions: Set<string>;
 }
 
-// Open to everyone signed in. My Profile is self-service: own details, check-in and leave.
-const OPEN_PATHS = new Set(["/", "/dashboard", "/profile"]);
+// Open to everyone signed in. My Profile and the Employee Portal are self-service: only the person's own records.
+const OPEN_PATHS = new Set([
+  "/",
+  "/dashboard",
+  "/profile",
+  "/portal/approvals",
+  "/portal/notifications",
+  "/portal/attendance",
+  "/portal/leave",
+  "/portal/benefits",
+  "/portal/documents",
+  "/portal/expenses",
+]);
+
+/** Pages under an open path that are open too, e.g. a new claim. */
+const OPEN_PREFIXES = ["/portal/expenses/"];
 
 const ROUTE_RULES: Record<string, RouteRequirement> = {
   "/finance/chart-of-accounts": "chart_of_accounts.view",

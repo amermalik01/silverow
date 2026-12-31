@@ -40,6 +40,7 @@ import {
   withTransaction,
   type ActorScope,
 } from "./hr-scope";
+import { ApprovalEngine } from "@/lib/services/approvals/approval-engine";
 import { LeaveError, type AttendanceClash } from "./leave-error";
 import { LeaveSettingsService } from "./leave-settings.service";
 import { LeaveTypeService } from "./leave-type.service";
@@ -615,7 +616,7 @@ export class LeaveService {
     return withTransaction(async (client) => {
       const { period, days } = await validateRequest(client, ctx.companyId, scope, input, null);
 
-      const inserted = await client.query<{ id: string }>(
+      const inserted = await client.query<{ id: string; leave_no: string }>(
         `
         INSERT INTO hr_leave_requests (
           company_id, leave_no, employee_id, leave_type_id, start_date, end_date,
@@ -625,7 +626,7 @@ export class LeaveService {
           $1, get_next_sequence($1, 'hr_leave'), $2, $3, $4, $5,
           $6, $7, $8, $9::date[], $10, NULLIF($11, ''), 'pending', $12
         )
-        RETURNING id
+        RETURNING id, leave_no
         `,
         [
           ctx.companyId,
@@ -643,7 +644,38 @@ export class LeaveService {
         ],
       );
 
-      return inserted.rows[0].id;
+      const leaveId = inserted.rows[0].id;
+      const leaveNo = inserted.rows[0].leave_no;
+      const metaRes = await client.query<{ employee_name: string; leave_type_name: string }>(
+        `
+        SELECT ${EMPLOYEE_NAME} AS employee_name, t.name AS leave_type_name
+        FROM employees e
+        INNER JOIN hr_leave_types t ON t.id = $3
+        WHERE e.id = $1 AND e.company_id = $2
+        `,
+        [input.employee_id, ctx.companyId, input.leave_type_id],
+      );
+      const meta = metaRes.rows[0];
+
+      await ApprovalEngine.routeRequest(client, {
+        companyId: ctx.companyId,
+        documentType: "employee_leave",
+        recordId: leaveId,
+        recordNo: leaveNo,
+        title: `${meta?.leave_type_name ?? "Leave"} · ${formatLeaveDays(days)}`,
+        summary: `${meta?.employee_name ?? "Employee"} (${period.start_date} to ${period.end_date})`,
+        requesterEmployeeId: input.employee_id,
+        requesterUserId: ctx.userId,
+        metadata: {
+          leave_type_name: meta?.leave_type_name ?? null,
+          start_date: period.start_date,
+          end_date: period.end_date,
+          total_days: days,
+          duration_type: period.duration_type,
+        },
+      });
+
+      return leaveId;
     });
   }
 
@@ -710,6 +742,16 @@ export class LeaveService {
         `,
         [id, ctx.companyId, ctx.userId],
       );
+
+      await ApprovalEngine.syncStatus(client, {
+        companyId: ctx.companyId,
+        documentType: "employee_leave",
+        recordId: id,
+        status: "cancelled",
+        action: "cancelled",
+        actorUserId: ctx.userId,
+        note: "Withdrawn before a decision",
+      });
     });
   }
 
@@ -782,6 +824,51 @@ export class LeaveService {
     );
   }
 
+  static async decideInTransaction(
+    client: PoolClient,
+    ctx: AuthContext,
+    id: string,
+    input: LeaveDecisionInput,
+  ): Promise<"approved" | "rejected" | "cancelled"> {
+    const result = await client.query<{ id: string; employee_id: string; status: LeaveStatus }>(
+      `
+      SELECT id, employee_id, status
+      FROM hr_leave_requests
+      WHERE id = $1 AND company_id = $2
+      FOR UPDATE
+      `,
+      [id, ctx.companyId],
+    );
+    const current = result.rows[0];
+    if (!current) throw new LeaveError("This leave request no longer exists.", 404);
+
+    const next: "approved" | "rejected" | "cancelled" =
+      input.action === "approve" ? "approved" : input.action === "reject" ? "rejected" : "cancelled";
+
+    if ((input.action === "approve" || input.action === "reject") && current.status !== "pending") {
+      throw new LeaveError(`This request has already been ${current.status}.`, 409);
+    }
+
+    if (input.action === "cancel" && current.status !== "approved") {
+      throw new LeaveError("Only approved leave can be cancelled.", 409);
+    }
+
+    if (input.action === "approve") {
+      await LeaveService.settleAttendance(client, ctx, id, input.convert_attendance);
+    }
+
+    await client.query(
+      `
+      UPDATE hr_leave_requests
+      SET status = $3, decided_by = $4, decided_at = now(), decision_note = NULLIF($5, ''), updated_at = now()
+      WHERE id = $1 AND company_id = $2
+      `,
+      [id, ctx.companyId, next, ctx.userId, input.note],
+    );
+
+    return next;
+  }
+
   static async decide(ctx: AuthContext, id: string, input: LeaveDecisionInput): Promise<LeaveStatus> {
     const scope = await resolveScope(ctx);
 
@@ -792,29 +879,17 @@ export class LeaveService {
         throw new LeaveError("You can't approve or reject your own leave. Ask your manager or HR.", 403);
       }
 
-      const next: LeaveStatus =
-        input.action === "approve" ? "approved" : input.action === "reject" ? "rejected" : "cancelled";
+      const next = await LeaveService.decideInTransaction(client, ctx, id, input);
 
-      if ((input.action === "approve" || input.action === "reject") && current.status !== "pending") {
-        throw new LeaveError(`This request has already been ${current.status}.`, 409);
-      }
-
-      if (input.action === "cancel" && current.status !== "approved") {
-        throw new LeaveError("Only approved leave can be cancelled.", 409);
-      }
-
-      if (input.action === "approve") {
-        await LeaveService.settleAttendance(client, ctx, id, input.convert_attendance);
-      }
-
-      await client.query(
-        `
-        UPDATE hr_leave_requests
-        SET status = $3, decided_by = $4, decided_at = now(), decision_note = NULLIF($5, ''), updated_at = now()
-        WHERE id = $1 AND company_id = $2
-        `,
-        [id, ctx.companyId, next, ctx.userId, input.note],
-      );
+      await ApprovalEngine.syncStatus(client, {
+        companyId: ctx.companyId,
+        documentType: "employee_leave",
+        recordId: id,
+        status: next,
+        action: next,
+        actorUserId: ctx.userId,
+        note: input.note,
+      });
 
       return next;
     });

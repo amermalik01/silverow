@@ -28,6 +28,7 @@ import type {
   ExpenseReceipt,
 } from "@/types/hr/expense";
 
+import { ApprovalEngine } from "@/lib/services/approvals/approval-engine";
 import { ExpenseError } from "./expense-error";
 import { ExpenseSettingsService } from "./expense-settings.service";
 import { EMPLOYEE_NAME, resolveScope, scopeCondition, withTransaction, type ActorScope, type Condition } from "./hr-scope";
@@ -541,6 +542,46 @@ export class ExpenseService {
         `,
         [id, ctx.companyId, rule.to, ctx.userId],
       );
+
+      if (action === "submit") {
+        const metaRes = await client.query<{
+          claim_no: string;
+          title: string;
+          purpose: string | null;
+          total: number;
+          currency: string;
+          employee_id: string;
+        }>(
+          `SELECT claim_no, title, purpose, total::float8 AS total, currency, employee_id
+           FROM hr_expense_claims WHERE id = $1 AND company_id = $2`,
+          [id, ctx.companyId],
+        );
+        const meta = metaRes.rows[0];
+        if (meta) {
+          await ApprovalEngine.routeRequest(client, {
+            companyId: ctx.companyId,
+            documentType: "employee_expenses",
+            recordId: id,
+            recordNo: meta.claim_no,
+            title: meta.title,
+            summary: meta.purpose,
+            requesterEmployeeId: meta.employee_id,
+            requesterUserId: ctx.userId,
+            amount: meta.total,
+            currency: meta.currency,
+          });
+        }
+      } else if (action === "withdraw" || action === "cancel") {
+        await ApprovalEngine.syncStatus(client, {
+          companyId: ctx.companyId,
+          documentType: "employee_expenses",
+          recordId: id,
+          status: "cancelled",
+          action: "cancelled",
+          actorUserId: ctx.userId,
+          note: action === "withdraw" ? "Withdrawn before a decision" : "Cancelled",
+        });
+      }
     });
   }
 
@@ -560,6 +601,12 @@ export class ExpenseService {
         );
       }
 
+      const nextStatus: "pending" | "approved" | "rejected" = reopen
+        ? "pending"
+        : input.action === "approve"
+          ? "approved"
+          : "rejected";
+
       await client.query(
         `
         UPDATE hr_expense_claims
@@ -568,8 +615,18 @@ export class ExpenseService {
             decided_at = CASE WHEN $3::varchar = 'pending' THEN NULL ELSE now() END
         WHERE id = $1 AND company_id = $2
         `,
-        [id, ctx.companyId, reopen ? "pending" : input.action === "approve" ? "approved" : "rejected", input.note, ctx.userId],
+        [id, ctx.companyId, nextStatus, input.note, ctx.userId],
       );
+
+      await ApprovalEngine.syncStatus(client, {
+        companyId: ctx.companyId,
+        documentType: "employee_expenses",
+        recordId: id,
+        status: nextStatus,
+        action: nextStatus === "pending" ? "reopened" : nextStatus,
+        actorUserId: ctx.userId,
+        note: input.note,
+      });
     });
   }
 
