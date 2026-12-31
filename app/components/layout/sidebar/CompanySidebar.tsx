@@ -103,10 +103,10 @@ const CompanySidebar = ({
 
   const slug = session?.user?.company_slug;
 
-  const allMenuItems = useAllowedMenu(slug);
-
-  // const allMenuItems: SidebarSection[] =
-  //   sections ?? (slug ? getCompanySidebarItems(slug) : []);
+  /* Company users: their company menu, filtered by role. The platform admin area passes its
+     own menu (Dashboard, Companies) in `sections`; platform admins have no company. */
+  const companyMenuItems = useAllowedMenu(slug);
+  const allMenuItems: SidebarSection[] = sections ?? companyMenuItems;
 
   const menuItems = allMenuItems.filter(
     (section) => section.heading !== "Management",
