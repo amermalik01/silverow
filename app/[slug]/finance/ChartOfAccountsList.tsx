@@ -1,130 +1,146 @@
 // app/[slug]/finance/ChartOfAccountsList.tsx
+// Chart of Accounts: one screen (no page scroll). Search, Account Type and Status filters, a
+// table that scrolls inside the card with a sticky header, sortable columns, row selection for
+// export, and the ledger entries of a posting account.
 
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { Icon } from "@iconify/react";
+import * as XLSX from "xlsx";
+import { toast } from "sonner";
 
 import LedgerDrilldownModal from "@/app/components/finance/LedgerDrilldownModal";
 import AccountFormModal from "@/app/components/finance/AccountFormModal";
-import { useLoader } from "@/app/context/LoaderContext";
-import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 import { GeneralConfirmModal } from "@/app/components/shared/modals/GeneralConfirmModal";
 import { useFinanceAccess } from "@/app/components/finance/hooks/useFinanceAccess";
-import { toast } from "sonner";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import Breadcrumbs from "@/app/components/layout/shared/breadcrumb/BreadcrumbComp";
 
-type GLAccountType =
-  | "Category"
-  | "Sub-Category"
-  | "Heading"
-  | "Posting"
-  | "End Total";
+type GLAccountType = "Category" | "Sub-Category" | "Heading" | "Posting" | "End Total";
 
 interface GLAccountNode {
   id: string;
   code: string;
   name: string;
   gl_account_type: GLAccountType;
-  category_name?: string;
-  sub_category_name?: string;
-  vat_rate_name?: string;
-  range_start_code?: string;
-  range_end_code?: string;
+  status?: string | null;
+  category_name?: string | null;
+  vat_rate_name?: string | null;
+  range_start_code?: string | null;
+  range_end_code?: string | null;
   display_debit: number;
   display_credit: number;
 }
 
 type TypeFilter = "ALL" | "POSTING" | "STRUCTURE" | "TOTALS";
+type StatusFilter = "ALL" | "ACTIVE" | "INACTIVE";
+type SortKey = "code" | "name" | "type" | "group" | "debit" | "credit";
 
-const TYPE_FILTERS: { value: TypeFilter; label: string; icon: string }[] = [
-  { value: "ALL", label: "All", icon: "tabler:list-tree" },
-  { value: "POSTING", label: "Posting", icon: "tabler:file-dollar" },
-  { value: "STRUCTURE", label: "Headings", icon: "tabler:heading" },
-  { value: "TOTALS", label: "Totals", icon: "tabler:sum" },
+const TYPE_FILTERS: { value: TypeFilter; label: string }[] = [
+  { value: "ALL", label: "All Types" },
+  { value: "POSTING", label: "Posting" },
+  { value: "STRUCTURE", label: "Headings" },
+  { value: "TOTALS", label: "Totals" },
 ];
 
-const matchesType = (type: GLAccountType, filter: TypeFilter) => {
-  switch (filter) {
-    case "POSTING":
-      return type === "Posting";
-    case "STRUCTURE":
-      return type === "Category" || type === "Sub-Category" || type === "Heading";
-    case "TOTALS":
-      return type === "End Total";
-    default:
-      return true;
-  }
-};
+const matchesType = (type: GLAccountType, filter: TypeFilter) =>
+  filter === "POSTING"
+    ? type === "Posting"
+    : filter === "STRUCTURE"
+      ? type === "Category" || type === "Sub-Category" || type === "Heading"
+      : filter === "TOTALS"
+        ? type === "End Total"
+        : true;
 
-const formatAmount = (value: number) =>
-  value.toLocaleString("en-GB", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+const isActive = (a: GLAccountNode) => (a.status ?? "Active").toLowerCase() === "active";
 
-/** Net balance of a row: positive = debit, negative = credit. */
-const netOf = (acc: GLAccountNode) =>
-  Number(acc.display_debit || 0) - Number(acc.display_credit || 0);
+const money = (v: number) => v.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Net balance: positive = debit, negative = credit. */
+const netOf = (a: GLAccountNode) => Number(a.display_debit || 0) - Number(a.display_credit || 0);
+const debitOf = (a: GLAccountNode) => Math.max(0, netOf(a));
+const creditOf = (a: GLAccountNode) => Math.max(0, -netOf(a));
+const hasBalance = (t: GLAccountType) => t === "Posting" || t === "End Total";
 
 /* Row look per account type (hierarchy). */
 const ROW_STYLE: Record<GLAccountType, string> = {
-  Category:
-    "bg-emerald-50/70 dark:bg-emerald-950/25 font-bold text-emerald-950 dark:text-emerald-100",
-  "Sub-Category":
-    "bg-slate-50/70 dark:bg-slate-900/50 font-semibold text-black dark:text-slate-100",
-  Heading: "font-semibold text-black dark:text-slate-200",
-  Posting: "text-black dark:text-slate-300",
-  "End Total":
-    "bg-slate-50 dark:bg-slate-900/60 font-bold text-black dark:text-slate-100 border-y border-slate-200 dark:border-slate-700",
+  Category: "bg-emerald-50/70 font-bold text-emerald-950 dark:bg-emerald-950/25 dark:text-emerald-100",
+  "Sub-Category": "bg-slate-50/70 font-semibold text-slate-900 dark:bg-slate-900/50 dark:text-slate-100",
+  Heading: "font-semibold text-slate-900 dark:text-slate-200",
+  Posting: "text-slate-800 dark:text-slate-300",
+  "End Total": "bg-slate-50 font-bold text-slate-900 dark:bg-slate-900/60 dark:text-slate-100",
 };
 
 const NAME_INDENT: Record<GLAccountType, string> = {
   Category: "pl-0",
-  "Sub-Category": "pl-4",
-  Heading: "pl-8",
-  Posting: "pl-12",
-  "End Total": "pl-8",
+  "Sub-Category": "pl-3",
+  Heading: "pl-6",
+  Posting: "pl-9",
+  "End Total": "pl-6",
 };
 
-const TYPE_BADGE: Record<GLAccountType, string> = {
-  Category:
-    "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/50 dark:text-emerald-300 dark:border-emerald-800",
-  "Sub-Category":
-    "bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-900",
-  Heading:
-    "bg-slate-100 text-black border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
-  Posting:
-    "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-900",
-  "End Total":
-    "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900",
+const TYPE_LABEL: Record<GLAccountType, string> = {
+  Category: "Category",
+  "Sub-Category": "Sub-Category",
+  Heading: "Header",
+  Posting: "Detail",
+  "End Total": "Total",
 };
 
-const TYPE_ICON: Record<GLAccountType, string> = {
-  Category: "tabler:folder-filled",
-  "Sub-Category": "tabler:folder",
-  Heading: "tabler:heading",
-  Posting: "tabler:point-filled",
-  "End Total": "tabler:sum",
-};
+const selectCls =
+  "h-10 w-full cursor-pointer appearance-none rounded-xl border border-slate-200 bg-white pl-3 pr-9 text-sm text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100";
+const outlineBtn =
+  "inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-800 shadow-2xs transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
+const iconBtn =
+  "flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-emerald-50 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-35 dark:text-slate-400 dark:hover:bg-emerald-950/40";
 
 export default function ChartOfAccountsList() {
   const params = useParams<{ slug?: string }>();
   const slug = typeof params?.slug === "string" ? params.slug : "";
-  const basePath = `/${slug}/finance/chart-of-accounts`;
 
   const [accounts, setAccounts] = useState<GLAccountNode[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
   const [reloadKey, setReloadKey] = useState(0);
-  const { show, hide } = useLoader();
 
-  // Role permissions (Chart of Accounts): Add / Edit / Delete buttons.
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ACTIVE");
+  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "code", dir: "asc" });
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+
   const access = useFinanceAccess("chart_of_accounts");
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; code: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [accountModal, setAccountModal] = useState<{ mode: "create" } | { mode: "edit"; id: string; subtitle: string } | null>(null);
+  const [ledgerFor, setLedgerFor] = useState<{ id: string; name: string; code: string } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/finance/accounts", { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Request failed (${res.status})`);
+        const data = await res.json();
+        if (cancelled) return;
+        setAccounts(Array.isArray(data) ? data : []);
+        setLoadError(null);
+      })
+      .catch((err) => {
+        console.error("Failed to load chart of accounts.", err);
+        if (!cancelled) setLoadError("Could not load the chart of accounts.");
+      })
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const reload = () => {
+    setLoading(true);
+    setReloadKey((k) => k + 1);
+  };
 
   const deleteAccount = async () => {
     if (!deleteTarget) return;
@@ -135,7 +151,7 @@ export default function ChartOfAccountsList() {
       if (!res.ok) throw new Error(data.error || "The account could not be deleted.");
       toast.success(`Account ${deleteTarget.code} deleted.`);
       setDeleteTarget(null);
-      setReloadKey((k) => k + 1);
+      reload();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "The account could not be deleted.");
     } finally {
@@ -143,283 +159,282 @@ export default function ChartOfAccountsList() {
     }
   };
 
-  /* Create / edit account modal */
-  const [accountModal, setAccountModal] = useState<
-    { mode: "create" } | { mode: "edit"; id: string; subtitle: string } | null
-  >(null);
+  /* ---------------- filtering and sorting ---------------- */
 
-  const [selectedAccount, setSelectedAccount] = useState<{
-    id: string;
-    name: string;
-    code: string;
-  } | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadAccounts() {
-      try {
-        setLoading(true);
-        setLoadError(null);
-        show("Fetching Accounts...");
-        const res = await fetch("/api/finance/accounts");
-        if (!res.ok) throw new Error(`Request failed (${res.status})`);
-        const data = await res.json();
-        if (!cancelled) setAccounts(Array.isArray(data) ? data : []);
-      } catch (err) {
-        console.error("Failed to load chart of accounts.", err);
-        if (!cancelled) setLoadError("Could not load the chart of accounts.");
-      } finally {
-        if (!cancelled) setLoading(false);
-        hide();
+  const rows = useMemo(() => {
+    const term = search.toLowerCase().trim();
+    const list = accounts.filter((a) => {
+      if (!matchesType(a.gl_account_type, typeFilter)) return false;
+      if (statusFilter === "ACTIVE" && !isActive(a)) return false;
+      if (statusFilter === "INACTIVE" && isActive(a)) return false;
+      if (!term) return true;
+      return [a.code, a.name, a.category_name, a.vat_rate_name, TYPE_LABEL[a.gl_account_type]].some((v) => (v ?? "").toLowerCase().includes(term));
+    });
+    const dir = sort.dir === "asc" ? 1 : -1;
+    const val = (a: GLAccountNode): string | number => {
+      switch (sort.key) {
+        case "name":
+          return a.name.toLowerCase();
+        case "type":
+          return TYPE_LABEL[a.gl_account_type];
+        case "group":
+          return (a.category_name ?? "").toLowerCase();
+        case "debit":
+          return hasBalance(a.gl_account_type) ? debitOf(a) : -1;
+        case "credit":
+          return hasBalance(a.gl_account_type) ? creditOf(a) : -1;
+        default:
+          return a.code;
       }
-    }
-
-    loadAccounts();
-    return () => {
-      cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reloadKey]);
+    return [...list].sort((a, b) => {
+      const x = val(a);
+      const y = val(b);
+      const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "en-GB", { numeric: true });
+      return c * dir || a.code.localeCompare(b.code, "en-GB", { numeric: true });
+    });
+  }, [accounts, search, typeFilter, statusFilter, sort]);
 
-  /* ---------- Summary tiles (posting accounts carry the balances) ---------- */
-  const summary = useMemo(() => {
-    const posting = accounts.filter((a) => a.gl_account_type === "Posting");
+  const totals = useMemo(() => {
     let debit = 0;
     let credit = 0;
-    posting.forEach((acc) => {
-      const net = netOf(acc);
-      if (net > 0) debit += net;
-      else credit += Math.abs(net);
+    for (const a of rows) {
+      if (a.gl_account_type !== "Posting") continue;
+      debit += debitOf(a);
+      credit += creditOf(a);
+    }
+    return { debit, credit };
+  }, [rows]);
+
+  const filtered = Boolean(search.trim()) || typeFilter !== "ALL" || statusFilter !== "ACTIVE";
+  const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
+
+  const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "debit" || key === "credit" ? "desc" : "asc" }));
+
+  const toggleRow = (id: string) =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
     });
-    return {
-      total: accounts.length,
-      posting: posting.length,
-      debit,
-      credit,
-    };
-  }, [accounts]);
 
-  const typeCounts = useMemo(() => {
-    const counts: Record<TypeFilter, number> = {
-      ALL: accounts.length,
-      POSTING: 0,
-      STRUCTURE: 0,
-      TOTALS: 0,
-    };
-    accounts.forEach((acc) => {
-      (["POSTING", "STRUCTURE", "TOTALS"] as TypeFilter[]).forEach((f) => {
-        if (matchesType(acc.gl_account_type, f)) counts[f] += 1;
-      });
-    });
-    return counts;
-  }, [accounts]);
+  const resetFilters = () => {
+    setSearch("");
+    setTypeFilter("ALL");
+    setStatusFilter("ACTIVE");
+    setSort({ key: "code", dir: "asc" });
+    setSelected(new Set());
+  };
 
-  const filteredAccounts = useMemo(() => {
-    const term = searchTerm.toLowerCase().trim();
-    return accounts.filter((acc) => {
-      if (!matchesType(acc.gl_account_type, typeFilter)) return false;
-      if (!term) return true;
-      return (
-        acc.code.toLowerCase().includes(term) ||
-        acc.name.toLowerCase().includes(term) ||
-        (acc.category_name || "").toLowerCase().includes(term)
-      );
-    });
-  }, [accounts, searchTerm, typeFilter]);
+  /* ---------------- export ---------------- */
 
-  const openLedger = (acc: GLAccountNode) =>
-    setSelectedAccount({ id: acc.id, name: acc.name, code: acc.code });
+  const exportRows = (format: "xlsx" | "csv", onlySelected: boolean) => {
+    const list = onlySelected ? rows.filter((r) => selected.has(r.id)) : rows;
+    if (!list.length) {
+      toast.info("There are no accounts to export.");
+      return;
+    }
+    const aoa: (string | number)[][] = [
+      ["Code", "Account Name", "Account Type", "Account Group", "VAT", "Totaling Range", "Debit (£)", "Credit (£)", "Status"],
+      ...list.map((a) => [
+        a.code,
+        a.name,
+        TYPE_LABEL[a.gl_account_type],
+        a.category_name ?? "",
+        a.vat_rate_name ?? "",
+        a.range_start_code || a.range_end_code ? `${a.range_start_code ?? a.code}..${a.range_end_code ?? ""}` : "",
+        hasBalance(a.gl_account_type) ? Math.round(debitOf(a) * 100) / 100 : "",
+        hasBalance(a.gl_account_type) ? Math.round(creditOf(a) * 100) / 100 : "",
+        isActive(a) ? "Active" : (a.status ?? "Inactive"),
+      ]),
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = [{ wch: 10 }, { wch: 36 }, { wch: 13 }, { wch: 24 }, { wch: 14 }, { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 10 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Chart of Accounts");
+    XLSX.writeFile(wb, `Chart_of_Accounts.${format}`, { bookType: format });
+  };
 
-  const kpis = [
-    {
-      label: "Total Accounts",
-      value: summary.total.toLocaleString("en-GB"),
-      icon: "tabler:list-tree",
-      tone: "border-emerald-200/80 bg-emerald-50/40 dark:border-emerald-900/60 dark:bg-emerald-950/20",
-      iconTone: "bg-emerald-600/15 text-emerald-800 dark:text-emerald-300",
-    },
-    {
-      label: "Posting Accounts",
-      value: summary.posting.toLocaleString("en-GB"),
-      icon: "tabler:file-dollar",
-      tone: "border-sky-200/80 bg-sky-50/40 dark:border-sky-900/60 dark:bg-sky-950/20",
-      iconTone: "bg-sky-600/15 text-sky-700 dark:text-sky-300",
-    },
-    {
-      label: "Total Debit",
-      value: formatAmount(summary.debit),
-      icon: "tabler:arrow-down-left",
-      tone: "border-teal-200/80 bg-teal-50/40 dark:border-teal-900/60 dark:bg-teal-950/20",
-      iconTone: "bg-teal-600/15 text-teal-700 dark:text-teal-300",
-    },
-    {
-      label: "Total Credit",
-      value: formatAmount(summary.credit),
-      icon: "tabler:arrow-up-right",
-      tone: "border-violet-200/80 bg-violet-50/40 dark:border-violet-900/60 dark:bg-violet-950/20",
-      iconTone: "bg-violet-600/15 text-violet-700 dark:text-violet-300",
-    },
-  ];
+  /* ---------------- render ---------------- */
 
-  const thClass =
-    "px-3 py-3 text-[12px] font-semibold tracking-wider text-emerald-50 border-r border-emerald-700/60 last:border-r-0";
+  const th = "whitespace-nowrap px-3 py-2.5 text-left text-[12px] font-semibold text-slate-700 dark:text-slate-300";
+  const sortHead = (k: SortKey, label: string, right?: boolean) => (
+    <button
+      type="button"
+      onClick={() => toggleSort(k)}
+      className={`inline-flex items-center gap-1 hover:text-emerald-800 dark:hover:text-emerald-300 ${right ? "flex-row-reverse" : ""}`}
+      title={`Sort by ${label}`}
+    >
+      {label}
+      <Icon
+        icon={sort.key === k ? (sort.dir === "asc" ? "tabler:sort-ascending" : "tabler:sort-descending") : "tabler:arrows-sort"}
+        className={`h-3.5 w-3.5 ${sort.key === k ? "text-emerald-700" : "text-slate-400"}`}
+      />
+    </button>
+  );
 
   return (
+    // One screen: the page fills the space under the header and only the table scrolls
     <div className="space-y-5">
-      <Breadcrumbs
-        items={[{ label: "Chart of Accounts", href: basePath }, { label: "List" }]}
-      />
-
+          <Breadcrumbs items={[{ label: `Chart of Accounts`, href: '' }]} />
+    <div className="flex h-[calc(100dvh-5.5rem)] min-h-[520px] flex-col gap-3">
       {/* Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
-            Chart of Accounts
-          </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            General ledger structure: categories, headings, posting accounts and
-            totals.
-          </p>
+      <div className="flex shrink-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-3">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <Icon icon="tabler:stack-2" className="h-7 w-7" />
+          </span>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white">Chart of Accounts</h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400">Manage your general ledger accounts.</p>
+          </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setReloadKey((k) => k + 1)}
-            className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-black shadow-2xs transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-            title="Reload accounts"
-          >
-            <Icon
-              icon="tabler:refresh"
-              className={`h-4.5 w-4.5 ${loading ? "animate-spin" : ""}`}
-            />
-            Refresh
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className={outlineBtn} disabled={!rows.length}>
+                <Icon icon="tabler:upload" className="h-4.5 w-4.5" />
+                Export
+                <Icon icon="tabler:chevron-down" className="h-4 w-4" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuLabel className="text-xs text-slate-500">{filtered ? "Shown accounts" : "All accounts"} ({rows.length})</DropdownMenuLabel>
+              <DropdownMenuItem onSelect={() => exportRows("xlsx", false)}>
+                <Icon icon="tabler:file-spreadsheet" className="mr-2 h-4 w-4 text-emerald-600" />
+                Excel (.xlsx)
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => exportRows("csv", false)}>
+                <Icon icon="tabler:file-type-csv" className="mr-2 h-4 w-4 text-emerald-600" />
+                CSV (.csv)
+              </DropdownMenuItem>
+              {selected.size > 0 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs text-slate-500">Selected ({selected.size})</DropdownMenuLabel>
+                  <DropdownMenuItem onSelect={() => exportRows("xlsx", true)}>
+                    <Icon icon="tabler:file-spreadsheet" className="mr-2 h-4 w-4 text-emerald-600" />
+                    Selected to Excel
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
           {access.canCreate && (
-          <button
-            type="button"
-            onClick={() => setAccountModal({ mode: "create" })}
-            className="flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900"
-          >
-            <Icon icon="tabler:plus" className="text-base" />
-            New Account
-          </button>
+            <button
+              type="button"
+              onClick={() => setAccountModal({ mode: "create" })}
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-900"
+            >
+              <Icon icon="tabler:plus" className="h-4.5 w-4.5" />
+              New Account
+            </button>
           )}
         </div>
       </div>
 
-      {/* KPI tiles */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {kpis.map((kpi) => (
-          <div
-            key={kpi.label}
-            className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 ${kpi.tone}`}
-          >
-            <div
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${kpi.iconTone}`}
+      {/* Filters */}
+      <div className="grid shrink-0 grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+        <div className="relative">
+          <Icon icon="tabler:search" className="pointer-events-none absolute left-3 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by code, account name, group or VAT…"
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+              title="Clear search"
             >
-              <Icon icon={kpi.icon} className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-[11px] text-black dark:text-slate-400">
-                {kpi.label}
-              </p>
-              <p className="truncate text-base font-bold tabular-nums text-black dark:text-slate-100">
-                {loading ? "—" : kpi.value}
-              </p>
-            </div>
-          </div>
-        ))}
+              <Icon icon="tabler:x" className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        <label className="block">
+          <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-400">Account Type</span>
+          <span className="relative block">
+            <select className={selectCls} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}>
+              {TYPE_FILTERS.map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+            <Icon icon="tabler:chevron-down" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+          </span>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-400">Status</span>
+          <span className="relative block">
+            <select className={selectCls} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
+              <option value="ALL">All</option>
+            </select>
+            <Icon icon="tabler:chevron-down" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+          </span>
+        </label>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={resetFilters} className={outlineBtn} title="Reset filters, sorting and selection">
+            <Icon icon="tabler:rotate" className="h-4.5 w-4.5" />
+            Reset
+          </button>
+          <button type="button" onClick={reload} className={`${outlineBtn} px-2.5`} title="Reload accounts">
+            <Icon icon="tabler:refresh" className={`h-4.5 w-4.5 ${loading ? "animate-spin" : ""}`} />
+          </button>
+        </div>
       </div>
 
-      {/* Table card */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
-        {/* Toolbar */}
-        <div className="flex flex-col gap-3 border-b border-slate-200/90 px-4 py-3 dark:border-slate-800 lg:flex-row lg:items-center lg:justify-between">
-          <div className="relative w-full max-w-md">
-            <Icon
-              icon="tabler:search"
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-            />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search by G/L no., account name or category…"
-              className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
-            {searchTerm && (
-              <button
-                type="button"
-                onClick={() => setSearchTerm("")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
-                title="Clear search"
-              >
-                <Icon icon="tabler:x" className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex w-fit items-center gap-1 rounded-xl border border-[#d5e2d2] bg-[#eef3ec] p-1 text-xs dark:border-slate-700 dark:bg-slate-800">
-              {TYPE_FILTERS.map((f) => {
-                const active = typeFilter === f.value;
-                return (
-                  <button
-                    key={f.value}
-                    type="button"
-                    onClick={() => setTypeFilter(f.value)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-all duration-200 ${
-                      active
-                        ? "bg-[#d5e2d2] font-semibold text-[#36543b] shadow-sm dark:bg-[#45634a] dark:text-white"
-                        : "text-[#6b806c] hover:bg-[#e1eadf] hover:text-[#36543b] dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
-                    }`}
-                  >
-                    <Icon icon={f.icon} className="h-3.5 w-3.5" />
-                    {f.label}
-                    <span
-                      className={`rounded-full px-1.5 text-[10px] tabular-nums ${
-                        active
-                          ? "bg-white/70 text-[#36543b] dark:bg-white/10 dark:text-white"
-                          : "bg-white/50 dark:bg-slate-700"
-                      }`}
-                    >
-                      {typeCounts[f.value]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {filteredAccounts.length} of {accounts.length} accounts
-            </span>
-          </div>
-        </div>
-
-        {/* Table */}
-        <div className="max-h-[calc(100vh-370px)] min-h-[320px] overflow-auto">
-          <table className="w-full min-w-[980px] table-fixed border-collapse text-left text-xs">
-            <thead className="sticky top-0 z-10">
-              <tr className="bg-emerald-800 dark:bg-emerald-900">
-                <th className={`${thClass} w-[10%] pl-4`}>G/L No.</th>
-                <th className={`${thClass} w-[27%]`}>Account Name</th>
-                <th className={`${thClass} w-[13%]`}>Category</th>
-                <th className={`${thClass} w-[11%]`}>Type</th>
-                <th className={`${thClass} w-[8%]`}>VAT</th>
-                <th className={`${thClass} w-[11%]`}>Totaling Range</th>
-                <th className={`${thClass} w-[9%] text-right`}>Debit</th>
-                <th className={`${thClass} w-[9%] text-right`}>Credit</th>
-                <th className={`${thClass} w-[7%] text-center`}>Actions</th>
+      {/* Table: the only part that scrolls */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#11161D]">
+        <div className="min-h-0 flex-1 overflow-auto">
+          <table className="w-full min-w-[1100px] border-collapse text-[13px]">
+            <thead className="sticky top-0 z-10 bg-slate-50 shadow-[inset_0_-1px_0_rgb(226_232_240)] dark:bg-slate-900 dark:shadow-[inset_0_-1px_0_rgb(30_41_59)]">
+              <tr>
+                <th className={`${th} w-10 pl-4`}>
+                  <input
+                    type="checkbox"
+                    aria-label="Select all shown accounts"
+                    className="h-4 w-4 accent-emerald-700"
+                    checked={allSelected}
+                    onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))}
+                  />
+                </th>
+                <th className={`${th} w-[90px]`}>
+                  {sortHead("code", "Code")}
+                </th>
+                <th className={th}>
+                  {sortHead("name", "Account Name")}
+                </th>
+                <th className={`${th} w-[120px]`}>
+                  {sortHead("type", "Account Type")}
+                </th>
+                <th className={`${th} w-[170px]`}>
+                  {sortHead("group", "Account Group")}
+                </th>
+                <th className={`${th} w-[110px]`}>VAT</th>
+                <th className={`${th} w-[130px]`}>Totaling Range</th>
+                <th className={`${th} w-[120px] text-right`}>
+                  {sortHead("debit", "Debit (£)", true)}
+                </th>
+                <th className={`${th} w-[120px] text-right`}>
+                  {sortHead("credit", "Credit (£)", true)}
+                </th>
+                <th className={`${th} w-[90px] text-center`}>Status</th>
+                <th className={`${th} w-[84px] pr-4 text-center`}>Actions</th>
               </tr>
             </thead>
-
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
               {loading && accounts.length === 0 ? (
-                Array.from({ length: 8 }).map((_, i) => (
+                Array.from({ length: 12 }).map((_, i) => (
                   <tr key={`sk-${i}`} className="animate-pulse">
-                    {Array.from({ length: 9 }).map((__, j) => (
+                    {Array.from({ length: 11 }).map((__, j) => (
                       <td key={j} className="px-3 py-3">
                         <div className="h-3 rounded bg-slate-200/80 dark:bg-slate-800" />
                       </td>
@@ -428,174 +443,141 @@ export default function ChartOfAccountsList() {
                 ))
               ) : loadError ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-12 text-center">
-                    <div className="flex flex-col items-center gap-2 text-sm text-red-600 dark:text-red-400">
+                  <td colSpan={11} className="px-4 py-14 text-center">
+                    <div className="flex flex-col items-center gap-2 text-sm text-rose-600">
                       <Icon icon="tabler:alert-triangle" className="h-6 w-6" />
                       {loadError}
-                      <button
-                        type="button"
-                        onClick={() => setReloadKey((k) => k + 1)}
-                        className="mt-1 rounded-lg border border-red-200 bg-white px-3 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 dark:border-red-900 dark:bg-slate-900"
-                      >
+                      <button type="button" onClick={reload} className="mt-1 rounded-lg border border-rose-200 px-3 py-1 text-xs font-semibold hover:bg-rose-50">
                         Try again
                       </button>
                     </div>
                   </td>
                 </tr>
-              ) : filteredAccounts.length === 0 ? (
+              ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-12 text-center">
-                    <div className="flex flex-col items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
-                      <Icon
-                        icon="tabler:database-search"
-                        className="h-7 w-7 text-slate-300 dark:text-slate-600"
-                      />
-                      No accounts match your search or filter.
+                  <td colSpan={11} className="px-4 py-14 text-center">
+                    <div className="flex flex-col items-center gap-2 text-sm text-slate-500">
+                      <Icon icon="tabler:database-search" className="h-7 w-7 text-slate-300" />
+                      No accounts match your search or filters.
+                      {filtered && (
+                        <button type="button" onClick={resetFilters} className="text-xs font-semibold text-emerald-700 hover:underline">
+                          Reset filters
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
               ) : (
-                filteredAccounts.map((acc) => {
-                  const type = acc.gl_account_type;
+                rows.map((a) => {
+                  const type = a.gl_account_type;
                   const isPosting = type === "Posting";
-                  const net = netOf(acc);
-                  const showRange = ["End Total", "Heading", "Category"].includes(type);
-
+                  const showRange = type === "End Total" || type === "Heading" || type === "Category";
+                  const d = debitOf(a);
+                  const c = creditOf(a);
                   return (
                     <tr
-                      key={acc.id}
-                      className={`group transition-colors hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20 ${ROW_STYLE[type] ?? ""}`}
+                      key={a.id}
+                      className={`transition-colors hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20 ${ROW_STYLE[type] ?? ""} ${selected.has(a.id) ? "!bg-emerald-50 dark:!bg-emerald-950/30" : ""}`}
                     >
-                      <td className="px-3 py-2.5 pl-4 font-mono font-semibold tracking-wide text-slate-900 dark:text-slate-100">
-                        {acc.code}
+                      <td className="px-3 py-2 pl-4">
+                        <input type="checkbox" aria-label={`Select ${a.code}`} className="h-4 w-4 accent-emerald-700" checked={selected.has(a.id)} onChange={() => toggleRow(a.id)} />
                       </td>
-
-                      <td className="px-3 py-2.5">
-                        <div className={`flex min-w-0 items-center gap-1.5 ${NAME_INDENT[type] ?? ""}`}>
-                          <Icon
-                            icon={TYPE_ICON[type] ?? "tabler:point"}
-                            className={`h-3.5 w-3.5 shrink-0 ${
-                              isPosting
-                                ? "h-2.5 w-2.5 text-emerald-500"
-                                : type === "End Total"
-                                  ? "text-amber-600"
-                                  : "text-emerald-700 dark:text-emerald-400"
-                            }`}
-                          />
+                      <td className="whitespace-nowrap px-3 py-2 font-mono font-semibold">{a.code}</td>
+                      <td className="max-w-0 px-3 py-2">
+                        <div className={`truncate ${NAME_INDENT[type] ?? ""}`}>
                           {isPosting ? (
                             <button
                               type="button"
-                              onClick={() => openLedger(acc)}
-                              className="truncate text-left font-medium text-emerald-700 hover:text-emerald-900 hover:underline dark:text-emerald-400 dark:hover:text-emerald-300"
+                              onClick={() => setLedgerFor({ id: a.id, name: a.name, code: a.code })}
+                              className="truncate text-left font-medium text-emerald-800 hover:underline dark:text-emerald-400"
                               title="Open ledger entries"
                             >
-                              {acc.name}
+                              {a.name}
                             </button>
                           ) : (
-                            <span
-                              className={`truncate ${
-                                type === "Category" ? " tracking-wide" : ""
-                              }`}
-                            >
-                              {acc.name}
-                            </span>
+                            <span title={a.name}>{a.name}</span>
                           )}
                         </div>
                       </td>
-
-                      <td className="truncate px-3 py-2.5 font-normal text-black dark:text-slate-400">
-                        {acc.category_name || "—"}
+                      <td className="whitespace-nowrap px-3 py-2 font-normal">{TYPE_LABEL[type] ?? type}</td>
+                      <td className="max-w-0 truncate px-3 py-2 font-normal" title={a.category_name ?? ""}>
+                        {a.category_name || "—"}
                       </td>
-
-                      <td className="px-3 py-2.5">
+                      <td className="max-w-0 truncate px-3 py-2 font-normal text-slate-700 dark:text-slate-400">{a.vat_rate_name || "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[12px] font-normal text-slate-700 dark:text-slate-400">
+                        {showRange && (a.range_start_code || a.range_end_code) ? `${a.range_start_code || a.code}..${a.range_end_code || ""}` : "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                        {hasBalance(type) ? (
+                          isPosting && d > 0 ? (
+                            <button type="button" onClick={() => setLedgerFor({ id: a.id, name: a.name, code: a.code })} className="hover:text-emerald-800 hover:underline">
+                              {money(d)}
+                            </button>
+                          ) : (
+                            money(d)
+                          )
+                        ) : (
+                          <span className="text-slate-300 dark:text-slate-700">—</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                        {hasBalance(type) ? (
+                          isPosting && c > 0 ? (
+                            <button type="button" onClick={() => setLedgerFor({ id: a.id, name: a.name, code: a.code })} className="hover:text-emerald-800 hover:underline">
+                              {money(c)}
+                            </button>
+                          ) : (
+                            money(c)
+                          )
+                        ) : (
+                          <span className="text-slate-300 dark:text-slate-700">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-center">
                         <span
-                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold ${TYPE_BADGE[type] ?? ""}`}
+                          className={`inline-flex rounded-md px-2.5 py-0.5 text-xs font-semibold ${
+                            isActive(a)
+                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"
+                              : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                          }`}
                         >
-                          {type}
+                          {isActive(a) ? "Active" : a.status || "Inactive"}
                         </span>
                       </td>
-
-                      <td className="truncate px-3 py-2.5 font-normal text-black dark:text-slate-400">
-                        {acc.vat_rate_name || "—"}
-                      </td>
-
-                      <td className="px-3 py-2.5 font-mono text-[11px] font-normal text-black dark:text-slate-400">
-                        {showRange ? (
-                          <span className="inline-flex items-center gap-1">
-                            {acc.range_start_code || acc.code}
-                            <Icon icon="tabler:arrow-right" className="h-3 w-3" />
-                            {acc.range_end_code || "End"}
-                          </span>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                        {isPosting && net > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => openLedger(acc)}
-                            className="font-semibold text-teal-700 hover:underline dark:text-teal-400"
-                          >
-                            {formatAmount(net)}
-                          </button>
-                        ) : (
-                          <span className="text-slate-300 dark:text-slate-700">—</span>
-                        )}
-                      </td>
-
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                        {isPosting && net < 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => openLedger(acc)}
-                            className="font-semibold text-violet-700 hover:underline dark:text-violet-400"
-                          >
-                            {formatAmount(Math.abs(net))}
-                          </button>
-                        ) : (
-                          <span className="text-slate-300 dark:text-slate-700">—</span>
-                        )}
-                      </td>
-
-                      <td className="px-3 py-2.5">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openLedger(acc)}
-                            disabled={!isPosting}
-                            title={isPosting ? "View ledger entries" : "Ledger is available for posting accounts"}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:border-emerald-500 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-slate-200 disabled:hover:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
-                          >
-                            <Icon icon="tabler:report-search" className="h-3.5 w-3.5" />
-                          </button>
+                      <td className="px-3 py-2 pr-4">
+                        <div className="flex items-center justify-center gap-0.5">
                           {access.canEdit && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAccountModal({
-                                mode: "edit",
-                                id: acc.id,
-                                subtitle: `${acc.code} · ${acc.name}`,
-                              })
-                            }
-                            title="Edit account"
-                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
-                          >
-                            <Icon icon="tabler:edit" className="h-3.5 w-3.5" />
-                          </button>
-                          )}
-                          {access.canDelete && (
                             <button
                               type="button"
-                              onClick={() => setDeleteTarget({ id: acc.id, code: acc.code, name: acc.name })}
-                              title="Delete account"
-                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:border-rose-400 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+                              title="Edit account"
+                              className={iconBtn}
+                              onClick={() => setAccountModal({ mode: "edit", id: a.id, subtitle: `${a.code} · ${a.name}` })}
                             >
-                              <Icon icon="tabler:trash" className="h-3.5 w-3.5" />
+                              <Icon icon="tabler:pencil" className="h-4 w-4" />
                             </button>
                           )}
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button type="button" aria-label="More actions" className={iconBtn}>
+                                <Icon icon="tabler:dots" className="h-4 w-4" />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem disabled={!isPosting} onSelect={() => setLedgerFor({ id: a.id, name: a.name, code: a.code })}>
+                                <Icon icon="tabler:report-search" className="mr-2 h-4 w-4" />
+                                {isPosting ? "Ledger entries" : "Ledger (posting accounts only)"}
+                              </DropdownMenuItem>
+                              {access.canDelete && (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem className="text-rose-700" onSelect={() => setDeleteTarget({ id: a.id, code: a.code, name: a.name })}>
+                                    <Icon icon="tabler:trash" className="mr-2 h-4 w-4" />
+                                    Delete account
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </div>
                       </td>
                     </tr>
@@ -604,6 +586,29 @@ export default function ChartOfAccountsList() {
               )}
             </tbody>
           </table>
+        </div>
+        {/* Footer: counts and totals of the posting accounts shown */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200/90 bg-slate-50/70 px-4 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
+          <span className="tabular-nums">
+            {rows.length.toLocaleString("en-GB")} of {accounts.length.toLocaleString("en-GB")} accounts
+            {selected.size > 0 && (
+              <>
+                {" "}
+                · <strong className="text-emerald-800">{selected.size} selected</strong>{" "}
+                <button type="button" className="font-semibold text-emerald-700 hover:underline" onClick={() => setSelected(new Set())}>
+                  Clear
+                </button>
+              </>
+            )}
+          </span>
+          <span className="flex gap-4 tabular-nums">
+            <span>
+              Total Debit <strong className="text-slate-900 dark:text-slate-100">£{money(totals.debit)}</strong>
+            </span>
+            <span>
+              Total Credit <strong className="text-slate-900 dark:text-slate-100">£{money(totals.credit)}</strong>
+            </span>
+          </span>
         </div>
       </div>
 
@@ -615,7 +620,7 @@ export default function ChartOfAccountsList() {
           onClose={() => setAccountModal(null)}
           onSaved={() => {
             setAccountModal(null);
-            setReloadKey((k) => k + 1);
+            reload();
           }}
         />
       )}
@@ -625,8 +630,8 @@ export default function ChartOfAccountsList() {
         title="Delete Account"
         message={
           <span>
-            Delete account <strong>{deleteTarget?.code} · {deleteTarget?.name}</strong>? Accounts that have sub-accounts or are
-            used anywhere can&apos;t be deleted; set them to inactive instead.
+            Delete account <strong>{deleteTarget?.code} · {deleteTarget?.name}</strong>? Accounts that have sub-accounts or are used anywhere can&apos;t be
+            deleted; set them to inactive instead.
           </span>
         }
         onConfirm={() => void deleteAccount()}
@@ -634,14 +639,8 @@ export default function ChartOfAccountsList() {
         loading={deleting}
       />
 
-      {selectedAccount && (
-        <LedgerDrilldownModal
-          accountId={selectedAccount.id}
-          accountName={selectedAccount.name}
-          accountCode={selectedAccount.code}
-          onClose={() => setSelectedAccount(null)}
-        />
-      )}
+      {ledgerFor && <LedgerDrilldownModal accountId={ledgerFor.id} accountName={ledgerFor.name} accountCode={ledgerFor.code} onClose={() => setLedgerFor(null)} />}
+    </div>
     </div>
   );
 }
